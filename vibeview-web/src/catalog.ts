@@ -1,0 +1,53 @@
+import {feedback} from './feedback.ts';
+import {copyInputs,overlay} from './molangHost.ts';
+import type {ScriptContext} from './controller.ts';
+import {emptySimulation,stepSimulation} from './scheduler.ts';
+import {previewKey} from './library.ts';
+import {environment} from './playback.ts';
+import type {Target} from './types';
+
+export function catalogActions(target:Target,animation?:string){
+    return {
+        base:previewKey(target,animation||'idle',true),
+        hover:previewKey(target,'hover'),
+        fade:previewKey(target,'hover_fadeout'),
+        focus:previewKey(target,'focus'),
+    };
+}
+
+// Equivalent to the catalog's cap, gui_hover and gui_focus controllers.
+// Each card owns its clock, variables and responses, independent of the viewer.
+export class CatalogPreview {
+    private readonly context:ScriptContext={
+        feedback:feedback(),inputs:environment('idle',new Map()),variables:new Map(),overrides:new Map(),dynamics:new Map(),
+    };
+    private age=0;
+    private frame=emptySimulation();
+    private hovered=false;
+    private leave=-Infinity;
+    private readonly target:Target;
+    private readonly actions:ReturnType<typeof catalogActions>;
+    constructor(target:Target,actions:ReturnType<typeof catalogActions>,disableRotation=false){
+        this.target=target;
+        this.actions=actions;
+        this.context.inputs.set('ctrl.idle',0).set('ysm.rendering_in_inventory',1).set('ysm.rendering_in_paperdoll',0)
+            .set('ysm.person_view',2).set('ysm.head_yaw',0).set('ysm.head_pitch',0)
+            .set('query.body_y_rotation',disableRotation?180:200).set('query.is_first_person',0);
+    }
+
+    sample(delta:number,hovered:boolean,focused:boolean){
+        const {inputs,variables,dynamics}=this.context;
+        this.age+=Math.max(0,delta);
+        inputs.set('query.life_time',this.age).set('query.time_stamp',this.age*20);
+        if(this.hovered && !hovered)this.leave=this.age;
+        this.hovered=hovered;
+        const {base,fade,hover,focus}=this.actions;
+        const hovering=hovered?hover:fade && this.age-this.leave<this.target.animations[fade].duration?fade:'';
+        const focusing=focused?focus:'';
+        this.frame=stepSimulation({target:this.target,context:this.context,clock:this.age,previous:this.frame,
+            action:'',gui:{base,fade,hover:hovering,focus:focusing}});
+        const values=Object.assign(overlay(copyInputs(inputs),new Map(variables)),{responses:dynamics});
+        return {tints:this.context.feedback!.tints,layers:this.frame.layers,pose:this.frame.pose,time:this.age,age:this.age,values,
+            hover:hovering||undefined,focus:focusing||undefined};
+    }
+}

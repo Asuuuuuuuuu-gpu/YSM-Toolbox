@@ -1,0 +1,66 @@
+/* Only the controls receive input. The space between them still rotates the camera. */
+.stage .touch-pad {
+  --pad-inset:clamp(10px,4cqw,24px);
+  --group:clamp(108px,30cqw,134px);
+  --stick:clamp(90px,min(28cqw,29cqh),120px);
+  --rim:color-mix(in srgb,var(--muted) 36%,transparent);
+  display:grid; grid-template-columns:var(--group) 1fr var(--group); grid-template-rows:var(--stick) 38px;
+  align-items:center; justify-items:center; row-gap:12px;
+  inset:auto var(--pad-inset) 12px; max-width:none; text-shadow:none;
+  -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none;
+}
+.stage[data-contrast=true] .touch-pad { background:none; padding:0 }
+/* Viewport.fit reads these insets. The drawing surface still covers the full stage. */
+.stage:has(.touch-pad) .canvas { padding-block:36px 54px }
+.stage:has(.touch-pad) .canvas canvas { position:absolute; inset:0 }
+.stage:has(.touch-pad) .viewport-actions { inset:10px auto auto 10px }
+.touch-pad button,.touch-stick {
+  pointer-events:auto; touch-action:none; cursor:pointer; color:var(--ink);
+  border:1px solid var(--rim);
+}
+.touch-pad svg { fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round; pointer-events:none }
+.touch-stick {
+  width:var(--stick); aspect-ratio:1; position:relative; border-radius:50%;
+  background:color-mix(in srgb,var(--panel) 67%,transparent); color:var(--muted);
+  box-shadow:inset 0 0 0 5px color-mix(in srgb,var(--muted) 6%,transparent),var(--shadow);
+}
+.touch-stick svg { position:absolute; inset:0; width:100%; height:100%; stroke-width:1.9 }
+.touch-stick-thumb {
+  display:grid; place-items:center; position:absolute; top:30%; left:30%; width:40%; height:40%;
+  border-radius:50%; pointer-events:none; background:var(--panel); border:1px solid var(--rim);
+  box-shadow:0 2px 6px #12213426; transition:transform .12s var(--ease);
+}
+.touch-stick-thumb::before { content:""; width:22%; height:22%; border-radius:50%; background:var(--signal) }
+.touch-stick[data-moving=true] { border-color:var(--signal); color:var(--signal) }
+.touch-stick[data-moving=true] .touch-stick-thumb { background:var(--accent); border-color:transparent; transition:none }
+.touch-stick[data-moving=true] .touch-stick-thumb::before { background:white }
+
+.touch-vertical { grid-column:3; position:relative; width:100%; height:100% }
+.touch-pad .touch-vertical button {
+  position:absolute;
+  flex-direction:column; justify-content:center; gap:1px;
+  font:600 11px/1.2 var(--display); height:auto; aspect-ratio:1; --cut:8px;
+}
+.touch-vertical svg { width:19px; height:19px; stroke-width:1.8 }
+.touch-vertical button.touch-up { width:54%; top:2%; right:0; font-size:12px }
+.touch-vertical .touch-down { width:44%; bottom:0; left:0 }
+.touch-vertical::before { content:""; position:absolute; width:24px; height:16px; top:7%; left:7%; background:var(--dots) }
+.touch-vertical::after { content:""; position:absolute; width:21px; height:8px; bottom:4%; right:5%; background:var(--hatch) }
+.touch-toggles { display:flex; gap:5px; width:100%; height:100% }
+.touch-toggles button,.touch-pad .touch-stop {
+  justify-content:center; flex:1; height:100%; font:550 12px/1 var(--display); --cut:5px;
+}
+.touch-pad .touch-stop { color:var(--sub); gap:4px; width:60px; font-size:11px }
+.touch-stop svg { width:14px; height:14px; fill:currentColor; stroke:none }
+@container (max-width:310px) {
+  .touch-pad .touch-stop span { display:none }
+  .touch-pad .touch-stop { width:38px; padding:0 }
+}
+@container (max-height:270px) {
+  .stage .touch-pad { --stick:86px; --group:106px; bottom:8px; row-gap:7px; grid-template-rows:var(--stick) 35px }
+  .stage:has(.touch-pad) .canvas { padding-block:28px 43px }
+}
+@container (max-height:194px) {
+  .stage .touch-pad { --stick:74px; --group:100px; bottom:5px; row-gap:5px; grid-template-rows:var(--stick) 32px }
+  .stage:has(.touch-pad) .canvas { padding-block:26px 36px }
+}

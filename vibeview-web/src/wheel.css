@@ -1,0 +1,160 @@
+/* The open wheel uses the viewport as its backdrop. Keep the path and
+   parameter editor on glass, leaving the gaps between sectors transparent. */
+.stage { container-type:size; --wheel-width:clamp(236px,min(46cqw,100cqh - 142px),540px); --wheel-inset:18px }
+.wheel-pane {
+  position:absolute; right:var(--wheel-inset); top:var(--wheel-inset); z-index:4; pointer-events:none;
+  width:min(var(--wheel-width),100% - 2 * var(--wheel-inset)); max-height:calc(100% - 2 * var(--wheel-inset));
+  display:flex; flex-direction:column; align-items:flex-end;
+}
+.wheel-pane :is(.wheel-launch,.wheel-sheet,.wheel-head) { pointer-events:auto; color:var(--ink) }
+.wheel-pane :is(.wheel-sheet:not(:has(.wheel-disc)),.wheel-sheet:has(.wheel-disc) .wheel-head) {
+  background:color-mix(in srgb,var(--panel) 80%,transparent); border:1px solid var(--edge-ink);
+  box-shadow:inset 0 1px 0 var(--glint),var(--shadow); backdrop-filter:blur(18px) saturate(135%);
+}
+.wheel-launch { border:1px solid var(--edge-ink); display:flex; align-items:center; justify-content:center; gap:9px; height:35px; font-size:12px; font-weight:600; padding:7px 12px }
+.wheel-launch span { margin-left:8px }
+.wheel-launch svg { color:var(--signal) }
+.wheel-pane i { background:var(--signal); width:6px; height:6px; display:inline-block }
+.wheel-pane.open .wheel-launch {
+  position:absolute; right:0; top:0; padding:0; width:36px; height:36px; z-index:3;
+  color:var(--signal); background:var(--panel); box-shadow:none;
+}
+.wheel-pane.open .wheel-launch:hover { border-color:var(--signal); background:var(--soft) }
+.wheel-sheet { width:100%; min-height:0; overflow:auto; overscroll-behavior:contain; font-size:12px; scrollbar-width:thin }
+.wheel-sheet:not(:has(.wheel-disc)) { padding:0 14px 12px }
+.wheel-sheet button { font-size:12px; padding:5px 8px }
+.wheel-head,.wheel-head>div,.wheel-current,.form-variable,.field-caption,.range-notes { display:flex; align-items:center; gap:6px }
+.wheel-head { padding:4px 8px 4px 11px; min-height:36px; border-bottom:1px solid var(--line) }
+.wheel-sheet:has(.wheel-disc) .wheel-head { margin-right:42px }
+.wheel-sheet:not(:has(.wheel-disc)) .wheel-head { padding:5px 36px 5px 0 }
+.wheel-head strong { flex:1; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.wheel-head>div { font:12px var(--mono); color:var(--sub) }
+.wheel-head button { height:26px; min-width:26px; padding:0; line-height:1; font-size:17px; background:none; border-color:transparent }
+.wheel-head button:enabled:hover { background:var(--soft); color:var(--signal) }
+.wheel-head>div span { min-width:5ch; text-align:center; color:var(--signal); font-weight:600 }
+.wheel-pane { --segment:linear-gradient(150deg,#2b4055da,#182939c9); --vacant:#4766832c; --dash:#53657972 }
+main[data-theme=night] .wheel-pane { --segment:linear-gradient(145deg,#536c84e8,#374e64ed); --vacant:#94b8dd29; --dash:#b1cee976 }
+@media(min-width:701px) {
+  main[data-theme=day] .stage[data-contrast=true] .wheel-pane { --segment:linear-gradient(145deg,#536c84e8,#374e64ed); --vacant:#94b8dd29; --dash:#b1cee976 }
+  main[data-theme=night] .stage[data-contrast=true] .wheel-pane { --segment:linear-gradient(150deg,#2b4055da,#182939c9); --vacant:#4766832c; --dash:#53657972 }
+}
+.wheel-disc {
+  --wheel-hint:#c7e7ff;
+  container-type:inline-size; position:relative; width:100%; aspect-ratio:1; margin:12px auto;
+  user-select:none; isolation:isolate; filter:drop-shadow(0 5px 7px #0d25371a);
+  --octagon:polygon(50% 0,85.355% 14.645%,100% 50%,85.355% 85.355%,50% 100%,14.645% 85.355%,0 50%,14.645% 14.645%);
+}
+.wheel-cell {
+  position:absolute; display:grid; grid-template-columns:var(--label-x) 0 1fr; grid-template-rows:var(--label-y) 0 1fr;
+  background:var(--segment); color:#f6faff;
+  transition:background-color .15s,filter .15s;
+}
+main[data-theme=night] .wheel-cell { background:linear-gradient(145deg,#485e72e6,#293e52de) }
+.wheel-disc .wheel-cell.absent { background:var(--vacant); pointer-events:none }
+.wheel-cell.absent::after { content:""; grid-area:2 / 2; place-self:center; width:9px; height:2px; background:var(--dash) }
+.wheel-disc .wheel-cell:not(.absent):is(:hover,:focus-within) { background:linear-gradient(150deg,#2b658f,#163958); color:white }
+.wheel-disc .wheel-cell.chosen,.wheel-disc .wheel-cell.chosen:is(:hover,:focus-within) {
+  background:linear-gradient(145deg,#2878da,#104698); color:white;
+}
+.wheel-disc .wheel-cell.chosen::after {
+  content:""; position:absolute; inset:0; background:var(--marker); pointer-events:none;
+  clip-path:var(--rim);
+}
+.wheel-content {
+  grid-area:2 / 2; place-self:center; display:grid; justify-items:center; align-content:center;
+  gap:1px; width:19.5cqw; line-height:1.22;
+}
+.wheel-disc button { display:grid; justify-items:center; align-content:center; gap:2px; padding:0; border:0; line-height:1.22; background:none; color:inherit }
+.wheel-disc .wheel-item { width:100%; font-size:clamp(10px,3.9cqw,17px); font-weight:620; text-align:center; overflow-wrap:anywhere }
+/* This overlay is relative to the clipped cell. The button's own focus box
+   stays around the horizontal caption. The separate gear sits above it. */
+.wheel-item::before { content:""; position:absolute; inset:0 }
+.wheel-item span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; max-width:100%; min-width:0; text-wrap:balance }
+.wheel-item b { font-size:clamp(10px,3.05cqw,13px); font-weight:500; color:var(--wheel-hint) }
+.wheel-cell.chosen .wheel-item span { color:white }
+.wheel-disc button:focus-visible { outline:2px solid var(--wheel-hint); outline-offset:2px }
+.wheel-disc .wheel-gear { position:relative; z-index:1; width:clamp(26px,8cqw,36px); height:clamp(18px,6.2cqw,28px); color:var(--wheel-hint) }
+.wheel-gear svg { width:clamp(14px,4.6cqw,19px); height:auto }
+.wheel-disc .wheel-gear:is(:hover,:focus-visible) { background:#ffffff35 }
+.wheel-disc .wheel-center {
+  position:absolute; inset:37.45%; clip-path:var(--octagon); background:#1a2838f5; color:var(--wheel-hint);
+  font-size:clamp(10px,3.5cqw,15px); font-weight:600; gap:4px;
+}
+.wheel-disc .wheel-center:disabled { background:color-mix(in srgb,var(--panel) 74%,transparent); opacity:1; color:var(--muted) }
+.wheel-disc .wheel-center:enabled:is(:hover,:focus-visible) { background:var(--accent); color:white }
+.wheel-note,.wheel-control p,.range-notes,.form-variable { color:var(--sub); font-size:11px; line-height:1.6; overflow-wrap:anywhere }
+.wheel-note { min-height:32px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:5px 9px; text-align:center; background:var(--glass) }
+.stage[data-contrast=true] .wheel-note { background:var(--panel) }
+.wheel-control { padding:12px 0; border-bottom:1px solid var(--line) }
+.wheel-control:last-child { border:0 }
+.field-caption,.range-notes,.form-variable { justify-content:space-between }
+.field-caption strong { font-size:13px; overflow-wrap:anywhere }
+.wheel-control input[type=range] { width:100%; margin:10px 0 0 }
+.wheel-control input[type=checkbox] { width:16px; height:16px }
+.form-variable { margin-top:6px }
+.form-variable code { font-family:var(--mono); min-width:0 }
+.form-variable button { padding:0; border:none; background:none; color:var(--signal); flex:none }
+.wheel-options { display:flex; flex-wrap:wrap; gap:4px; margin:9px 0 }
+.wheel-options button[aria-pressed=true] { background:var(--accent); color:var(--ink-accent); border-color:var(--accent) }
+.wheel-current { background:var(--panel); padding:3px 8px }
+.wheel-current button { flex:none }
+.wheel-current span { flex:1; min-width:0; font:12px var(--mono); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+
+/* Keep the projected model centred in the free area next to the octagon. */
+@media(min-width:701px){
+  .stage:has(.wheel-pane.open) .canvas { padding-right:calc(var(--wheel-width) + var(--wheel-inset)) }
+  .stage:has(.wheel-pane.open) .viewport-actions { inset:var(--wheel-inset) auto auto var(--wheel-inset) }
+  .stage:has(.wheel-pane.open) .movement-pad { visibility:hidden }
+}
+@media(max-width:930px),(max-height:610px) {
+  .stage { --wheel-inset:10px }
+  .wheel-sheet:has(.wheel-disc) .wheel-head { padding-inline:7px 4px }
+  .wheel-disc { margin:7px auto }
+}
+@media(min-width:701px) and (max-width:930px) {
+  .workspace:has(.wheel-pane.open) .inspector { display:none }
+  .workspace:has(.wheel-pane.open) .stage { grid-column:1/-1 }
+}
+@media(max-width:700px) and (min-height:500px) {
+  .workspace:has(.wheel-pane.open) { --sheet-height:min(430px,49dvh,100dvh - 340px); grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) var(--sheet-height) }
+  .workspace:has(.wheel-pane.open) .inspector { visibility:hidden }
+  .workspace:has(.wheel-pane.open) .stage { overflow:visible; z-index:1 }
+  .stage .canvas { overflow:hidden }
+  .stage .wheel-pane.open { display:contents }
+  .stage .wheel-pane.open .wheel-launch { top:10px; right:10px }
+  .stage .wheel-pane.open .wheel-sheet { position:absolute; top:100%; left:0; width:100%; height:var(--sheet-height); padding:6px 14px 9px; background:var(--bg); border:0; border-top:1px solid var(--line); box-shadow:none }
+  .wheel-head,.wheel-forms,.wheel-note,.wheel-current { max-width:420px; margin-inline:auto }
+  .stage .wheel-disc { width:min(335px,calc(var(--sheet-height) - 96px),100%); margin:6px auto }
+  .stage .wheel-pane.open .wheel-head { margin:0 auto; min-height:30px; padding:2px 4px 2px 9px }
+  .stage .wheel-pane.open .wheel-current { padding:5px 8px; border:0; background:var(--panel) }
+  .stage .wheel-pane.open .wheel-current button { padding:2px 5px; border:none }
+  .stage .movement-pad { bottom:4px }
+  .stage .movement-status { margin-bottom:0 }
+  .stage .movement-pad .travel-speed { display:none }
+  .stage .movement-pad .movement-title { height:17px }
+  .stage .movement-keys,.stage .movement-modes { flex-wrap:nowrap }
+  .stage .wheel-pane.open~.movement-pad { visibility:hidden }
+}
+@media(max-width:1020px){
+  .stage:has(.movement-title[aria-expanded=true]):not(:has(.wheel-pane.open)) .canvas { padding-bottom:46px }
+}
+/* In a short portrait window, keep all eight sectors in view by putting
+   navigation next to the disc. Configuration forms remain full width. */
+@media(max-width:700px) and (min-height:500px) and (max-height:625px) {
+  .stage .wheel-pane.open .wheel-sheet:has(.wheel-disc) {
+    display:grid; padding:5px 8px; align-items:center; justify-content:center;
+    grid-template-columns:min(100% - 111px,var(--sheet-height) - 14px) minmax(104px,166px);
+    grid-template-rows:1fr 1fr; gap:7px;
+  }
+  .stage .wheel-pane.open .wheel-disc { grid-area:1/1/3/2; width:100%; margin:0 }
+  .stage .wheel-pane.open .wheel-sheet:has(.wheel-disc) .wheel-head {
+    grid-area:1/2; align-self:end; flex-wrap:wrap; width:100%; padding:5px 3px; gap:3px;
+  }
+  .wheel-head strong { text-align:center; font-size:12px }
+  .wheel-head>div { width:100%; justify-content:space-between; gap:0; font-size:11px }
+  .wheel-head button { min-width:24px; height:24px }
+  .wheel-disc~:is(.wheel-note,.wheel-current) { grid-area:2/2; align-self:start; width:100%; white-space:normal }
+  .wheel-disc~.wheel-current { flex-wrap:wrap }
+  .wheel-disc~.wheel-current button { width:100% }
+  .wheel-note { max-height:5.2em; padding:5px }
+}

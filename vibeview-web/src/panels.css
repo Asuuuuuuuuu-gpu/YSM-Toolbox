@@ -1,0 +1,95 @@
+/* Controls in the model inspector and movement overlay */
+.simulation .stats { overflow-wrap:anywhere; line-height:1.5 }
+.jolt-panel { padding:10px 11px; border:1px solid var(--line); background:var(--field); margin:0 0 16px; font-size:12px; line-height:1.75; overflow-wrap:anywhere }
+.jolt-title,.jolt-angle,.jolt-key { display:flex; align-items:center; gap:8px }
+.jolt-title { justify-content:space-between }
+.jolt-title strong { font-family:var(--display); letter-spacing:.04em; font-size:14px }
+.jolt-title label.check { display:flex; gap:5px; align-items:center; margin:0; cursor:pointer; color:var(--ink) }
+.jolt-panel p { margin:8px 0 0; color:var(--sub) }
+.jolt-angle { border-top:1px solid var(--line); margin-top:10px; padding-top:9px }
+.jolt-angle span { color:var(--sub); font-family:var(--mono); flex:1 }
+.jolt-angle output { font:600 16px var(--mono); color:var(--ink) }
+.jolt-key i { width:8px; height:8px }
+.jolt-key i+i { margin-left:9px }
+.physics-panel { line-height:1.7; margin-bottom:18px; width:100% }
+.physics-panel p { margin:0 0 16px; font-size:13px }
+.physics-panel dl { margin:12px 0; font:12px/1.6 var(--mono) }
+.physics-panel dl div { display:flex; justify-content:space-between; align-items:baseline; gap:10px; padding:4px 0 }
+.physics-panel dt { overflow-wrap:anywhere; color:var(--sub) }
+.physics-panel dd { margin:0; font-variant-numeric:tabular-nums }
+@media(max-width:700px) {
+  .physics-panel { margin:0 }
+  .physics-panel p { display:block; margin-bottom:8px }
+}
+.variable { display:flex; align-items:end; flex-wrap:wrap; gap:6px; margin-block:14px }
+.variable .stats { flex-basis:100%; overflow-wrap:anywhere }
+.variable label { flex:1; min-width:0; margin:0; overflow-wrap:anywhere }
+.variables input { min-width:0; width:100% }
+.variable button { font-size:12px }@media(max-width:700px) {
+  .simulation,.variables { width:100% }
+  .simulation label,.variables label { width:100% }
+  .simulation .stats,.variables .stats { display:block }
+}
+
+.equipment { margin:12px 0 16px; font-size:12px }
+.equipment>button { display:flex; justify-content:space-between; align-items:center; width:100% }
+.equipment>button span { color:var(--accent) }
+.equipment label { margin:12px 0; gap:6px }
+.equipment input,.equipment select { min-width:0; width:100%; border:1px solid var(--line); background:var(--field); color:var(--ink); padding:8px }
+.gear-presets { display:flex; flex-wrap:wrap; gap:5px }
+.gear-presets button { padding:5px 8px }
+.variable label { overflow-wrap:anywhere }
+.hit-trigger { display:flex; width:100%; align-items:center; justify-content:space-between; margin:12px 0 }
+.equipment .check { display:flex; gap:8px; align-items:center }
+.equipment .check input { width:auto }
+.action-tracks { font-size:12px; margin:12px 0; border:1px solid var(--line); padding:10px }
+.action-tracks div { display:grid; grid-template-columns:1fr auto; gap:4px 8px; padding:7px 0; border-top:1px solid var(--line); margin-top:8px; color:var(--sub) }
+.action-tracks code { grid-column:1/-1; color:var(--ink); overflow-wrap:anywhere; font:12px/1.5 var(--mono) }
+.action-tracks span { overflow-wrap:anywhere }
+.tool-details { margin:12px 0; font-size:12px; padding:0; border-block:1px solid var(--line); overflow-wrap:anywhere }
+.tool-details[open] { padding-bottom:12px }
+.tool-details>summary { padding:12px 0; cursor:pointer; font-weight:600 }
+.tool-switch,.field-pair { display:flex; gap:6px; align-items:center }
+.field-pair label,.tool-switch button { min-width:0; flex:1; margin:6px 0 }
+.tool-switch button { font-size:12px; padding:6px 4px }
+.tool-switch button[aria-pressed=true] { border-color:var(--signal); color:var(--ink); background:var(--field) }
+.world-panel label { margin:10px 0; gap:5px }
+.world-panel .check { display:flex; align-items:center }
+.world-panel :is(textarea,input:not([type=checkbox])) { width:100%; min-width:0; font:12px/1.5 var(--mono); resize:vertical; padding:8px; border:1px solid var(--line); color:var(--ink); background:var(--field) }
+.world-panel select { min-width:0; padding:7px }
+.world-panel fieldset { min-width:0; margin:12px 0; border:1px solid var(--line) }
+.world-panel legend { color:var(--sub); padding:0 5px }
+.world-panel .stats { line-height:1.65 }
+.diagnostics { overflow-wrap:anywhere; margin-block:14px; font-size:12px; line-height:1.65 }
+.diagnostics summary { cursor:pointer; font-weight:600; margin-block:9px }
+.diagnostics input[type=search] { width:100%; min-width:0 }
+.diagnostics article { padding:9px 0; border-top:1px solid var(--line) }
+.diagnostics :is(code,strong,small) { display:block }
+.diagnostics code { font:12px/1.5 var(--mono); max-height:120px; overflow:auto; white-space:pre-wrap }
+.diagnostics i { display:inline-block; width:10px; height:10px; margin-right:6px; border:1px solid var(--line) }
+.diagnostics details { max-height:280px; overflow:auto }
+.movement-pad { position:absolute; left:20px; bottom:15px; z-index:2; user-select:none; max-width:calc(100% - 40px); font:11px/1.45 var(--display); color:var(--sub); text-shadow:0 0 4px var(--ground); pointer-events:none }
+.movement-pad button { display:inline-flex; gap:4px; align-items:center; padding:0; min-width:0; height:21px; background:none; border:0; font:inherit; text-shadow:inherit; pointer-events:auto; touch-action:none }
+.movement-pad :is(button:hover,button[aria-pressed=true]) { color:var(--signal) }
+.movement-pad kbd { display:inline-flex; align-items:center; justify-content:center; font:600 10.5px var(--mono); color:var(--ink); vertical-align:middle; min-width:14px; padding:0 2px; height:15px; background:color-mix(in srgb,var(--panel) 70%,transparent); box-shadow:0 0 0 1px color-mix(in srgb,var(--sub) 15%,transparent) }
+.movement-pad button[aria-pressed=true] kbd { background:var(--accent); color:white; text-shadow:none }
+.movement-status,.movement-keys,.movement-modes,.directions,.travel-speed { display:flex; align-items:center; column-gap:12px; flex-wrap:wrap }
+.movement-status { margin-bottom:2px }
+.movement-title { color:var(--signal) }
+.movement-title svg { margin-right:2px }
+.directions { column-gap:2px }
+.directions button:last-child { margin-right:3px }
+.travel-speed { font:10.5px var(--mono); gap:7px; color:var(--sub) }
+.travel-speed output { font:10.5px var(--mono); font-variant-numeric:tabular-nums; color:inherit }
+.movement-pad .stop-movement { padding-left:9px; height:12px; border-left:1px solid var(--line); border-radius:0 }
+@media(max-width:850px),(max-height:610px){
+ .movement-pad { left:10px; bottom:8px; max-width:calc(100% - 20px); font-size:10px }
+ .movement-keys,.movement-status,.movement-modes { column-gap:8px }
+ .travel-speed,.travel-speed output { font-size:10px }
+}
+.effect-list form { padding-bottom:10px }
+.effect-list label { margin:9px 0; min-width:0; overflow-wrap:anywhere }
+.effect-list input,.effect-list select { width:100%; min-width:0; padding:7px; background:var(--field); border:1px solid var(--line); color:var(--ink) }
+.effect-row,.effect-add { display:flex; align-items:center; gap:7px; border-top:1px solid var(--line) }
+.effect-row label,.effect-add label { display:grid; grid-template-columns:minmax(0,1fr) 64px; align-items:center; flex:1 }
+.effect-row button,.effect-add button { flex:none; padding:7px; font-size:12px }

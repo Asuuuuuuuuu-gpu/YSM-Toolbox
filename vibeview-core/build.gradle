@@ -1,0 +1,69 @@
+plugins {
+    id 'application'
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        url = 'https://maven.minecraftforge.net'
+        content { includeModule 'net.minecraftforge', 'fmlcore' }
+    }
+}
+java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+dependencies {
+    implementation 'com.google.code.gson:gson:2.10.1'
+    implementation files('libs/ysm-3.0-snap2.jar')
+    implementation files('libs/ysm-jolt-physics.jar')
+    implementation 'it.unimi.dsi:fastutil:8.5.9'
+    runtimeOnly 'io.netty:netty-buffer:4.1.82.Final'
+    runtimeOnly('net.minecraftforge:fmlcore:1.20.1-47.4.3') { transitive = false }
+    runtimeOnly 'com.electronwill.night-config:core:3.6.4'
+    runtimeOnly 'com.google.guava:guava:31.1-jre'
+    runtimeOnly 'commons-io:commons-io:2.11.0'
+    runtimeOnly 'org.apache.maven:maven-artifact:3.8.5'
+    runtimeOnly 'org.slf4j:slf4j-api:2.0.1'
+    runtimeOnly 'net.java.dev.jna:jna:5.12.1'
+    runtimeOnly 'org.lwjgl:lwjgl:3.3.1'
+    runtimeOnly 'org.lwjgl:lwjgl:3.3.1:natives-windows'
+    runtimeOnly 'org.apache.logging.log4j:log4j-api:2.19.0'
+    runtimeOnly 'org.apache.logging.log4j:log4j-core:2.19.0'
+    implementation 'org.joml:joml:1.10.5'
+}
+application { mainClass = 'vibeview.core.InspectModel' }
+tasks.register('checkPreviewExpression', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vibeview.core.PreviewExpressionCheck'
+}
+tasks.register('checkModelExport', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vibeview.core.ModelExportCheck'
+    args file(providers.gradleProperty('nativeLib').getOrElse('native/ysm.dll'))
+    if (project.hasProperty('physicsSample')) args file(project.property('physicsSample')), file('native/toolbox-physics.dll')
+}
+tasks.register('physicsClasspath', Sync) {
+    from configurations.compileClasspath
+    exclude 'ysm-jolt-physics.jar'
+    into layout.buildDirectory.dir('physics-classpath')
+}
+tasks.register('checkJolt', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vibeview.core.JoltWorldCheck'
+    args file('native/toolbox-physics.dll')
+    if (project.hasProperty('physicsSample')) args file(project.property('physicsSample'))
+}
+tasks.register('checkDesktopFiles', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'vibeview.core.DesktopFilesCheck'
+}
+tasks.named('check') { dependsOn 'checkDesktopFiles', 'checkPreviewExpression', 'checkModelExport', 'checkJolt' }
+tasks.named('run') {
+    args file(providers.gradleProperty('nativeLib').getOrElse('native/ysm.dll')),
+         file(providers.gradleProperty('sample').getOrElse('../../YesSteveModel/src/verification/test/resources/molang-instruction-fixtures/v32-origin33-single.ysm'))
+}
+
+

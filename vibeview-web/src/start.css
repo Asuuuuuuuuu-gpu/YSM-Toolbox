@@ -1,0 +1,113 @@
+/* The launcher's width follows the title, even with long paths in the history. */
+.start { overflow:auto; background:var(--bg); container-type:inline-size }
+.start-body {
+  --corner:clamp(14px,3cqw,36px);
+  --version-bottom:clamp(10px,2.5dvh,22px);
+  flex:1 0 auto; position:relative; isolation:isolate; display:grid; justify-items:center;
+  align-content:center; grid-template-columns:minmax(0,1fr); padding:calc(var(--version-bottom) + 20px) 16px; gap:26px;
+}
+.intro { width:max-content; max-width:100%; min-width:0; position:relative }
+.intro h1 {
+  margin:0 0 26px; display:flex; align-items:center; gap:.24em; white-space:nowrap;
+  font:650 clamp(24px,10.4cqw,32px)/1.25 var(--display); letter-spacing:0;
+}
+.intro .toolbox-mark { width:1.06em; aspect-ratio:9/10; margin-right:.17em; flex:none }
+.intro h1 span { font:700 1.17em/1 'Segoe UI',sans-serif; letter-spacing:-.04em }
+.entry-row { --shift:3px; display:grid; gap:12px; padding-right:var(--shift) }
+.entry {
+  display:flex; align-items:center; gap:11px; height:50px; padding:0 14px;
+  text-align:left; white-space:nowrap; --cut:10px;
+}
+.entry span { display:grid; gap:2px }
+.entry b { font:700 14px/1.25 var(--display); letter-spacing:.025em }
+.entry small { font:11px/1.35 var(--display); color:var(--sub) }
+.entry-folder small { color:#d9e6f3 }
+.entry .icon { width:19px; height:19px; stroke-width:1.65 }
+.entry-folder .icon:first-child { color:var(--marker) }
+.entry .icon:last-child { margin-left:auto; width:14px; height:14px }
+.drop-hint {
+  margin:18px 0 0; display:flex; align-items:center; gap:6px; color:var(--muted); font-size:11px;
+}
+.drop-hint .icon { width:15px; height:15px }
+.drop-hint::after { content:""; width:27px; height:9px; margin-left:auto; background:var(--hatch) }
+.start-body::before,.start-body::after {
+  content:""; position:absolute; width:56px; height:32px; pointer-events:none;
+  background:var(--dots); z-index:-1;
+}
+.start-body::before { top:4%; left:var(--corner) }
+.start-body::after { bottom:calc(var(--version-bottom) + 24px); right:var(--corner) }
+.start-version {
+  position:absolute; right:var(--corner); bottom:var(--version-bottom);
+  font:11px/14px var(--mono); letter-spacing:.045em; color:var(--muted);
+}
+.recent-folders { margin-top:26px; border-top:1px solid var(--fine); container-type:inline-size }
+.recent-folders h2 { display:flex; align-items:center; gap:8px; font:600 13px var(--display); margin:17px 0 8px }
+.recent-list { --row:46px; max-height:calc(4 * var(--row)); scroll-snap-type:y proximity; overflow:auto; overscroll-behavior:contain }
+.recent-list>div { height:var(--row); scroll-snap-align:start; display:flex; align-items:center }
+.recent-list>div:is(:hover,:focus-within) { background:var(--field) }
+.recent-list button { background:none; border:none; text-align:left; min-width:0; padding:6px }
+.recent-list button:first-child { flex:1; display:grid; grid-template-columns:auto minmax(0,1fr); gap:1px 9px; align-items:center }
+.recent-list button:last-child { display:grid; place-items:center; margin-right:3px; color:var(--muted) }
+.recent-list button:last-child:hover { background:var(--ground); color:var(--ink) }
+.recent-list button:focus-visible { outline-offset:-2px }
+.recent-folders .icon { width:15px; height:15px; grid-row:span 2 }
+.recent-list .icon { color:var(--muted) }
+.recent-list span,.recent-list em { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.recent-list span { font-size:13px }
+.recent-list em { font:11px var(--display); color:var(--muted) }
+
+@media(max-height:750px) { .recent-list { max-height:calc(3 * var(--row)) } }
+@media(max-height:560px) { .recent-list { max-height:calc(2 * var(--row)) } }
+
+/* Leave the reading area clear. The same stream continues across work tabs. */
+.stage,.missing { isolation:isolate }
+.missing { position:relative }
+.mast-mask {
+  position:absolute; inset:0; overflow:clip; pointer-events:none; z-index:-1;
+  mask-image:radial-gradient(ellipse at center,transparent 16%,#000 85%);
+}
+.mast-mask svg { position:absolute; left:-10%; top:-5%; width:120%; height:110%; fill:#649ddc; fill-opacity:.105 }
+main[data-theme=night] .mast-mask svg { fill:#a4bad1; fill-opacity:.075 }
+:is(.stage,.library,.missing)>.mast-mask { opacity:.55 }
+
+/* Optional local portraits use the free space alongside the launch controls. */
+.art-stage { position:absolute; inset:0 auto 0 0; width:max(1px,50% - 157px); pointer-events:none; user-select:none }
+.art-frames { position:absolute; inset:0 }
+.art-frames img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; object-position:center bottom; opacity:0; transition:opacity .5s var(--ease) }
+.art-frames .displayed { opacity:1; z-index:1 }
+.art-controls {
+  position:absolute; z-index:2; left:16px; overflow:hidden; bottom:22px; display:flex; align-items:center;
+  background:var(--glass); backdrop-filter:blur(22px); border:1px solid var(--edge-ink); box-shadow:var(--shadow);
+  font:12px var(--mono); pointer-events:auto; color:var(--sub);
+}
+.art-controls span { padding-inline:7px; white-space:nowrap }
+.art-controls b { color:var(--ink); font-size:14px }
+.art-controls button { border:0; border-radius:0; width:36px; height:36px; padding:0; display:grid; place-items:center; background:transparent }
+.art-controls .icon { width:16px; height:16px }
+.art-controls button:first-child { transform:rotate(180deg) }
+.art-controls button:last-child { background:var(--accent); color:white }
+.art-controls button:hover { background:var(--marker); color:#181818 }
+
+.art-help {
+  max-width:min(440px,92vw); color:var(--ink); background:var(--panel); border:1px solid var(--edge-ink);
+  box-shadow:0 20px 80px #0e1d2c36; padding:24px;
+}
+.art-help::backdrop { background:#13233338; backdrop-filter:blur(10px) }
+.art-help h2 { margin:0 0 18px; font-size:18px }
+.art-help p { font-size:13px; line-height:1.75; color:var(--sub) }
+.art-help code { display:block; padding:12px; background:var(--field); font:15px var(--mono) }
+.topbar .art-help .art-close { position:absolute; right:17px; top:20px; color:var(--ink) }
+.topbar .art-help .art-reload { gap:9px; font-weight:600; padding:11px 18px; width:100%; height:42px; margin-top:8px }
+
+@container(max-width:760px) {
+  .art-stage[data-art=true] { position:relative; inset:auto; width:100%; height:clamp(175px,34dvh,295px) }
+  .art-controls { bottom:0; left:50%; transform:translateX(-50%) }
+}
+@container(max-width:290px) {
+  .entry { padding:0 12px; gap:10px }
+}
+@media(max-height:560px) {
+  .intro h1 { margin-bottom:19px }
+  .drop-hint,.recent-folders { margin-top:13px }
+  .recent-folders h2 { margin-top:11px }
+}

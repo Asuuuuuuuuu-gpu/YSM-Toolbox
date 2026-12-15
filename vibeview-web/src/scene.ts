@@ -1,0 +1,657 @@
+import type {Tint} from './feedback';
+import {aliases,type PoseFrame} from './pose';
+import {JoltSession,type JoltStatus} from './jolt';
+import * as T from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {mixBoneSamples,sampleLayers,type BonePose,type Layer} from './layers';
+import {cubeWinding, fullUv, inspectTexture, sharedInteriorFaces,
+    type FaceTexture, type InspectTexture, type JoinedFace} from './faces';
+import type {Bone,Bundle,Clip,Target} from './types';
+import type {Motion,Point} from './physics';
+
+const rad=Math.PI/180;
+const newPose=():BonePose=>({rotation:[0,0,0],position:[0,0,0],scale:[1,1,1]});
+function previewMaterial(parameters: T.MeshBasicMaterialParameters) {
+    const material = new T.MeshBasicMaterial(parameters);
+    material.onBeforeCompile = shader => {
+        shader.vertexShader = 'attribute vec4 faceUvBounds; varying vec4 vFaceUvBounds;\n' +
+            shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvFaceUvBounds = faceUvBounds;');
+        shader.fragmentShader = 'varying vec4 vFaceUvBounds;\n' + shader.fragmentShader.replace(
+            '#include <map_fragment>', T.ShaderChunk.map_fragment.replace(
+                'texture2D( map, vMapUv )', 'texture2D( map, clamp(vMapUv, vFaceUvBounds.xy, vFaceUvBounds.zw) )'));
+    };
+    return material;
+}
+
+interface PreviewFace extends JoinedFace {
+    texture: FaceTexture;
+    buffer: MeshBuffer;
+}
+
+class MeshBuffer {
+    private positions: number[] = [];
+    private uvs: number[] = [];
+    private uvBounds: number[] = [];
+    private indices: number[] = [];
+
+    quad({cube, offset, texture}: PreviewFace, pivot: T.Vector3) {
+        const start = this.positions.length / 3;
+        for (let i = offset; i < offset + 4; i++) {
+            const pi = cube.pi[i] * 3, ui = cube.ui[i] * 2;
+            this.positions.push(cube.pos[pi] - pivot.x, cube.pos[pi + 1] - pivot.y, cube.pos[pi + 2] - pivot.z);
+            this.uvs.push(cube.uv[ui], 1 - cube.uv[ui + 1]);
+            this.uvBounds.push(...texture.bounds);
+        }
+        this.indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+    }
+
+    mesh(material: T.Material) {
+        if (!this.indices.length) return undefined;
+        const geometry = new T.BufferGeometry();
+        geometry.setAttribute('position', new T.Float32BufferAttribute(this.positions, 3));
+        geometry.setAttribute('uv', new T.Float32BufferAttribute(this.uvs, 2));
+        geometry.setAttribute('faceUvBounds', new T.Float32BufferAttribute(this.uvBounds, 4));
+        geometry.setIndex(this.indices);
+        geometry.computeBoundingBox();
+        return new T.Mesh(geometry, material);
+    }
+}
+
+export class Viewport {
+    readonly renderer:T.WebGLRenderer;
+    private static catalogRenderer?:T.WebGLRenderer;
+    private static mountedCards=0;
+    readonly cardCanvas?:HTMLCanvasElement;
+    static card(){return new Viewport(undefined,true)}
+    readonly camera = new T.PerspectiveCamera(35, 1, .1, 40);
+    readonly scene = new T.Scene();
+    readonly controls: OrbitControls;
+    private model = new T.Group();
+    private nodes = new Map<string, T.Group>();
+    private bones: Bone[] = [];
+    private inspect?: InspectTexture;
+    private forceCulling = false;
+    private map: T.Texture | null = null;
+    private solidFront = previewMaterial({side: T.FrontSide});
+    private solidDouble = previewMaterial({side: T.DoubleSide});
+    private cutoutFront = previewMaterial({side: T.FrontSide, alphaTest: .08, alphaToCoverage: true});
+    private cutoutDouble = previewMaterial({side: T.DoubleSide, alphaTest: .08, alphaToCoverage: true});
+    // Inward winding keeps the far side. Test it after ordinary geometry and
+    // give the base surface priority at equal or almost equal depth.
+    private shell = previewMaterial({side: T.FrontSide, depthFunc: T.LessDepth,
+        polygonOffset: true, polygonOffsetUnits: 1,
+        alphaTest: .08, alphaToCoverage: true});
+    private materials = [this.solidFront, this.solidDouble, this.cutoutFront, this.cutoutDouble, this.shell];
+    private resize?: ResizeObserver;
+    private textureVersion = 0;
+    // Derivative-based line widths avoid the distant end of a grid line
+    // vanishing when one endpoint crosses the near plane.
+    private grid = new T.Mesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),new T.ShaderMaterial({
+        transparent:true,depthWrite:false,side:T.DoubleSide,
+        uniforms:{count:{value:32},tint:{value:new T.Color(0x7698c6)}},
+        vertexShader:`
+            varying vec2 point;
+            void main(){
+                point=position.xz;
+                gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+            }`,
+        fragmentShader:`
+            varying vec2 point;
+            uniform vec3 tint;
+            uniform float count;
+            void main(){
+                vec2 pos=point*count;
+                vec2 edge=max(fwidth(pos),vec2(.00001));
+                vec2 d=abs(fract(pos-.5)-.5)/edge;
+                vec2 lines=(1.-smoothstep(vec2(.1),vec2(1.),d))*(1.-smoothstep(vec2(.25),vec2(.5),edge));
+                float fade=1.-smoothstep(.1,.49,length(point));
+                gl_FragColor=vec4(tint,.4*max(lines.x,lines.y)*fade);
+                #include <colorspace_fragment>
+            }`
+    }));
+    private autoFrame=true;
+    private availableWidth=1;
+    private availableHeight=1;
+    showGrid(visible:boolean){this.grid.visible=visible}
+    private bounds = new T.Box3();
+    private meshBounds = new T.Box3();
+    private center = new T.Vector3();
+    private size = new T.Vector3();
+    private cameraDirection = new T.Vector3();
+    private radius = 1;
+    private ground = Infinity;
+    private gridSpan = 5;
+    private rig?:JoltSession;
+    startJolt(config:NonNullable<Target['physics']>,report:(status:JoltStatus)=>void,game:boolean){
+        const session=this.rig=new JoltSession(this.model,this.nodes,this.bones,config,report,game);
+        return ()=>{
+            session.dispose();
+            if(this.rig===session)this.rig=undefined;
+        };
+    }
+    showShapes(enabled:boolean){this.rig?.debug(enabled)}
+
+    private physics = false;
+    private travel?:Point;
+    private travelScale=1;
+    private grab?: {id:number; x:number; y:number; start:T.Vector3; right:T.Vector3; up:T.Vector3};
+    private pointerGoal?:Point;
+
+    takeDragGoal() {
+        const goal=this.pointerGoal;
+        if(!this.grab)this.pointerGoal=undefined;
+        return goal;
+    }
+
+    private beginGrab=(event:PointerEvent)=>{
+        if(!this.physics || !event.isPrimary || event.button!==0 || this.grab || this.bounds.isEmpty())return;
+        const canvas=this.renderer.domElement;
+        const rect=canvas.getBoundingClientRect();
+        if(!rect.width || !rect.height)return;
+        const point=new T.Vector2((event.clientX-rect.left)*2/rect.width-1,1-(event.clientY-rect.top)*2/rect.height);
+        const ray=new T.Raycaster();
+        this.camera.updateMatrixWorld();
+        ray.setFromCamera(point,this.camera);
+        if(!ray.ray.intersectsBox(this.bounds))return;
+        event.stopImmediatePropagation();
+        event.preventDefault();
+        // Project CSS pixels onto a plane through the model facing the camera.
+        const depth=this.center.clone().sub(this.camera.position).dot(this.camera.getWorldDirection(new T.Vector3()));
+        const unit=2*depth*Math.tan(T.MathUtils.degToRad(this.camera.fov/2))/rect.height;
+        this.grab={id:event.pointerId,x:event.clientX,y:event.clientY,start:this.model.position.clone(),
+            right:new T.Vector3(unit,0,0).applyQuaternion(this.camera.quaternion),
+            up:new T.Vector3(0,unit,0).applyQuaternion(this.camera.quaternion)};
+        this.pointerGoal=this.model.position.toArray();
+        this.controls.enabled=false;
+        canvas.setPointerCapture(event.pointerId);
+        canvas.style.cursor='grabbing';
+    };
+
+    private moveGrab=(event:PointerEvent)=>{
+        const grab=this.grab;
+        if(!grab || grab.id!==event.pointerId)return;
+        const canvas=this.renderer.domElement;
+        const point=grab.start.clone()
+            .addScaledVector(grab.right,event.clientX-grab.x)
+            .addScaledVector(grab.up,grab.y-event.clientY);
+        // Keep a captured pointer outside the viewport from pulling the model out of reach.
+        const center=this.center.clone().sub(this.model.position).add(point).project(this.camera);
+        const limit=(coordinate:number)=>T.MathUtils.clamp(coordinate,-.84,.84)-coordinate;
+        point.addScaledVector(grab.right,limit(center.x)*canvas.clientWidth/2);
+        point.addScaledVector(grab.up,limit(center.y)*canvas.clientHeight/2);
+        this.pointerGoal=point.toArray();
+    };
+
+    private releaseGrab=(event?:Event)=>{
+        if(!this.grab || (event && 'pointerId' in event && event.pointerId!==this.grab.id))return;
+        const canvas=this.renderer.domElement;
+        const {id}=this.grab;
+        this.grab=undefined;
+        // Retain the final sample for flicks that start and end within one frame.
+        if(event?.type!=='pointerup')this.pointerGoal=undefined;
+        this.controls.enabled=true;
+        if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
+        canvas.style.cursor=this.physics?'grab':'';
+    };
+
+    enablePhysics(enabled:boolean) {
+        this.physics=enabled;
+        this.releaseGrab();
+        this.pointerGoal=undefined;
+        this.renderer.domElement.style.cursor=enabled?'grab':'';
+        this.setMotion();
+    }
+
+    setMotion(motion?:Motion,travel?:Point) {
+        this.travel=travel;
+        if(motion)this.model.position.fromArray(motion.position);
+        else if(travel)this.model.position.fromArray(travel).multiplyScalar(this.travelScale);
+        else this.model.position.set(0,0,0);
+    }
+
+    constructor(host?: HTMLElement,card=false) {
+        const renderer=()=>new T.WebGLRenderer({antialias:true,alpha:true,reversedDepthBuffer:true});
+        this.renderer=card?(Viewport.catalogRenderer??=renderer()):renderer();
+        if(card){
+            this.cardCanvas=document.createElement('canvas');
+            Viewport.mountedCards++;
+        }
+        this.shell.polygonOffsetUnits=this.renderer.capabilities.reversedDepthBuffer?-1:1;
+        host?.appendChild(this.renderer.domElement);
+        // Three enables reversed depth after sorting the first frame. Use a
+        // stable tie-breaker within each opaque material so coincident faces
+        // keep the same priority across poses and WebGL context recreation.
+        this.renderer.setOpaqueSort((a,b)=>a.groupOrder-b.groupOrder || a.renderOrder-b.renderOrder ||
+            a.material.id-b.material.id || a.id-b.id);
+        this.controls = new OrbitControls(this.camera, this.cardCanvas??this.renderer.domElement);
+        this.controls.enableDamping = true;
+        this.grid.scale.setScalar(this.gridSpan);
+        this.grid.material.forceSinglePass=true;
+        this.scene.add(this.model, this.grid);
+        this.camera.position.set(1.3, 1.3, -3);
+        this.controls.target.set(0, .8, 0);
+        if (!host) return;
+        const canvas=this.renderer.domElement;
+        canvas.addEventListener('pointerdown',this.beginGrab,true);
+        canvas.addEventListener('pointermove',this.moveGrab);
+        canvas.addEventListener('pointerup',this.releaseGrab);
+        canvas.addEventListener('pointercancel',this.releaseGrab);
+        canvas.addEventListener('lostpointercapture',this.releaseGrab);
+        window.addEventListener('blur',this.releaseGrab);
+        this.controls.addEventListener('start',()=>{this.autoFrame=false});
+        const resize=()=>{
+            if(!host.clientWidth||!host.clientHeight)return;
+            this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+            // The whole grid remains visible behind the floating tools. CSS reserves
+            // space for them in the initial fit without resizing the drawing surface.
+            const w=host.clientWidth,h=host.clientHeight;
+            const style=getComputedStyle(host);
+            const right=Math.min(w-1,parseFloat(style.paddingRight)||0);
+            const bottom=Math.min(h-1,parseFloat(style.paddingBottom)||0);
+            const top=Math.min(h-bottom-1,parseFloat(style.paddingTop)||0);
+            this.availableWidth=(w-right)/w;
+            this.availableHeight=(h-top-bottom)/h;
+            this.renderer.setSize(w,h);
+            this.camera.aspect=w/h;
+            if(right||bottom!==top)this.camera.setViewOffset(w,h,right/2,(bottom-top)/2,w,h);
+            else this.camera.clearViewOffset();
+            if(this.autoFrame)this.fit();
+        };
+        resize();
+        this.resize = new ResizeObserver(resize);
+        this.resize.observe(host);
+        this.renderer.setAnimationLoop(() => {
+            if(!this.grab)this.controls.update();
+            this.updateClipPlanes();
+            this.renderer.render(this.scene, this.camera);
+        });
+    }
+
+    static async thumbnail(target:Target,skin:string|undefined,layers:Layer[],values:ReadonlyMap<string,number>,signal:AbortSignal) {
+        const bones=target.geometry.main??Object.values(target.geometry)[0];
+        if(!bones?.length)throw Error('玩家模型缺少可渲染的几何');
+        const view=new Viewport();
+        try{
+            const texture=(skin&&target.textures[skin])||Object.values(target.textures)[0];
+            await view.texture(texture??'');
+            signal.throwIfAborted();
+            view.setGeometry(bones,target.forceCulling);
+            view.poseLayers(layers,0,0,values);
+            return await view.renderThumbnail();
+        }finally{
+            view.dispose();
+            view.renderer.forceContextLoss();
+        }
+    }
+
+    private previewCamera(width:number,height:number) {
+        if(this.bounds.isEmpty())throw Error('预览首帧没有可见的模型');
+        const camera=new T.OrthographicCamera(-1,1,1,-1,.001,4*this.radius);
+        camera.position.set(.16,.12,-1).normalize().multiplyScalar(2*this.radius).add(this.center);
+        camera.lookAt(this.center);
+        camera.updateMatrixWorld();
+        const frame=this.bounds.clone().applyMatrix4(camera.matrixWorldInverse);
+        const size=frame.getSize(new T.Vector3());
+        const scale=Math.max(size.x/width,size.y/height)*1.08;
+        camera.left=-width*scale/2;
+        camera.right=-camera.left;
+        camera.top=height*scale/2;
+        camera.bottom=-camera.top;
+        camera.updateProjectionMatrix();
+        this.grid.visible=false;
+        return camera;
+    }
+
+    mountCard(host:HTMLElement,catalog?:Bundle['catalog']) {
+        // YSM uses a 52×90 GUI card. The bottom 20 units are reserved for the
+        // name. Fitting a posed bounding box would cancel authored offsets/zoom.
+        const {widthScale=.7,heightScale=.7,disableRotation=false}=catalog??{};
+        this.model.scale.set(widthScale,heightScale,widthScale);
+        const scale=30,top=65+(disableRotation?5.5:0);
+        const camera=new T.OrthographicCamera(-26/scale,26/scale,top/scale,(top-70)/scale,.01,128);
+        const yaw=disableRotation?0:20*rad,pitch=disableRotation?0:10*rad;
+        camera.position.set(0,0,-64).applyEuler(new T.Euler(pitch,-yaw,0,'YXZ'));
+        camera.lookAt(0,0,0);
+        this.grid.visible=false;
+        this.renderer.setSize(52*5,70*5,false);
+        const canvas=this.cardCanvas;
+        if(!canvas)throw Error('请从总览渲染器创建卡片');
+        canvas.width=260;canvas.height=350;
+        const display=canvas.getContext('2d',{alpha:true});
+        if(!display)throw Error('无法绘制模型预览');
+        display.globalCompositeOperation='copy';
+        host.appendChild(canvas);
+        return ()=>{
+            this.renderer.render(this.scene,camera);
+            display.drawImage(this.renderer.domElement,0,0);
+        };
+    }
+
+    private async renderThumbnail() {
+        const width=156,height=270;
+        const camera=this.previewCamera(width,height);
+        this.renderer.setSize(width*2,height*2,false);
+        this.renderer.render(this.scene,camera);
+        const output=document.createElement('canvas');
+        output.width=width;
+        output.height=height;
+        const context=output.getContext('2d');
+        if(!context)throw Error('无法创建预览图画布');
+        context.drawImage(this.renderer.domElement,0,0,width,height);
+        const pixels=context.getImageData(0,0,width,height).data;
+        if(!pixels.some((value,index)=>index%4===3 && value>0))throw Error('待机首帧完全透明');
+        return new Promise<Blob>((resolve,reject)=>output.toBlob(
+            blob=>blob?resolve(blob):reject(Error('预览图编码失败')),'image/png'));
+    }
+
+    private tints:ReadonlyMap<string,Tint>=new Map();
+    private light=15;
+    private tinted=new Set<string>();
+
+    // Keep the cutout, UV clamp and sidedness of the original draw call.
+    // Materials are only unique on bones actually touched by a script.
+    applyEffects(tints:ReadonlyMap<string,Tint>,light=15) {
+        const relight=light!==this.light;
+        this.light=light;
+        this.tints=tints;
+        const brightness=(level:number)=>.06+.94*(level/15)**2;
+        if(relight)for(const material of this.materials)material.color.setScalar(brightness(light));
+        for(const name of new Set([...this.tinted,...tints.keys()])){
+            const node=this.nodes.get(name),style=tints.get(name);
+            if(!node)continue;
+            for(const mesh of node.children){
+                if(!(mesh instanceof T.Mesh))continue;
+                const base=mesh.userData.baseMaterial as T.MeshBasicMaterial;
+                if(!base)continue;
+                if(!style){
+                    if(mesh.material!==base)mesh.material.dispose();
+                    mesh.material=base;
+                    mesh.visible=true;
+                    continue;
+                }
+                if(mesh.material===base){
+                    mesh.material=base.clone();
+                    mesh.material.onBeforeCompile=base.onBeforeCompile;
+                }
+                const material=mesh.material as T.MeshBasicMaterial;
+                material.color.setHex(style.color).multiplyScalar(brightness(Math.max(light,style.glow)));
+                material.opacity=base.opacity*style.alpha/255;
+                const transparent=base.transparent || style.alpha<255;
+                if(material.transparent!==transparent){material.transparent=transparent;material.needsUpdate=true}
+                material.depthWrite=base.depthWrite && style.alpha===255;
+                material.alphaTest=base.alphaTest*style.alpha/255;
+                mesh.visible=style.alpha>0;
+            }
+        }
+        this.tinted=new Set(tints.keys());
+    }
+
+    private clearMeshes() {
+        for (const node of this.nodes.values()) {
+            for (const child of [...node.children]) {
+                if (child instanceof T.Mesh) {
+                    if(child.userData.baseMaterial && child.material!==child.userData.baseMaterial)child.material.dispose();
+                    child.geometry.dispose();
+                    child.removeFromParent();
+                }
+            }
+        }
+    }
+
+    setGeometry(bones: Bone[], forceCulling = false) {
+        this.releaseGrab();
+        this.clearMeshes();
+        this.model.clear();
+        this.nodes.clear();
+        this.bones = bones;
+        this.forceCulling = forceCulling;
+        const specs = new Map(bones.map(b => [b.name, b]));
+        for (const bone of bones) {
+            const node = new T.Group();
+            node.position.fromArray(bone.pivot.length ? bone.pivot : [0, 0, 0]);
+            const parent = specs.get(bone.parent);
+            if (parent?.pivot.length) node.position.sub(new T.Vector3().fromArray(parent.pivot));
+            node.rotation.set(bone.rotation[0] || 0, bone.rotation[1] || 0, bone.rotation[2] || 0, 'ZYX');
+            node.userData.base = node.position.clone();
+            node.userData.angles = node.rotation.clone();
+            this.nodes.set(bone.name, node);
+        }
+        for (const bone of bones) (this.nodes.get(bone.parent) ?? this.model).add(this.nodes.get(bone.name)!);
+        this.buildMeshes();
+    }
+
+    private buildMeshes() {
+        const pivot = new T.Vector3();
+        const uninspected: FaceTexture = {alpha: this.map ? 'mixed' : 'opaque', bounds: fullUv};
+        for (const bone of this.bones) {
+            const node = this.nodes.get(bone.name)!;
+            pivot.fromArray(bone.pivot.length ? bone.pivot : [0, 0, 0]);
+            const [solidFront, solidDouble, cutoutFront, cutoutDouble, shell] = this.materials.map(() => new MeshBuffer());
+            const buffers = [solidFront, solidDouble, cutoutFront, cutoutDouble, shell];
+            const faces: PreviewFace[] = [];
+            const opaqueClosedFaces: PreviewFace[] = [];
+            for (const cube of bone.cubes) {
+                const winding = cubeWinding(cube);
+                const textures: FaceTexture[] = [];
+                for (let i = 0; i < cube.pi.length; i += 4) {
+                    textures.push(this.inspect?.(cube, i) ?? uninspected);
+                }
+                const opaqueClosed = winding === 'outward' && textures.every(face => face.alpha === 'opaque');
+                const cull = opaqueClosed || (this.forceCulling && winding === 'outward');
+                for (const [i, texture] of textures.entries()) {
+                    if (texture.alpha === 'empty') continue;
+                    const buffer = winding === 'inward' ? shell
+                        : texture.alpha === 'opaque' ? (cull ? solidFront : solidDouble)
+                        : cull ? cutoutFront : cutoutDouble;
+                    const face = {cube, offset: i * 4, texture, buffer};
+                    faces.push(face);
+                    if (opaqueClosed) opaqueClosedFaces.push(face);
+                }
+            }
+            const interior = sharedInteriorFaces(opaqueClosedFaces, pivot);
+            for (const face of faces) {
+                if (!interior.has(face)) face.buffer.quad(face, pivot);
+            }
+            for (const [i, buffer] of buffers.entries()) {
+                const material = this.materials[i];
+                const mesh = buffer.mesh(material);
+                if (mesh) {
+                    mesh.userData.baseMaterial=material;
+                    if (material === this.shell) mesh.renderOrder = 1;
+                    node.add(mesh);
+                }
+            }
+        }
+        this.applyEffects(this.tints,this.light);
+        this.refreshBounds();
+    }
+
+    private refreshBounds() {
+        this.model.updateMatrixWorld(true);
+        this.bounds.makeEmpty();
+        this.model.traverseVisible(object => {
+            if (object instanceof T.Mesh && object.geometry.boundingBox) {
+                this.bounds.union(this.meshBounds.copy(object.geometry.boundingBox).applyMatrix4(object.matrixWorld));
+            }
+        });
+        if (this.bounds.isEmpty()) return;
+        this.bounds.getCenter(this.center);
+        this.bounds.getSize(this.size);
+        this.radius = Math.max(this.size.length() * .5, .01);
+        // Keep the reference floor stable during a jump. Lower it if an animation moves below it.
+        const floor=this.physics || this.travel ? this.ground : Math.min(this.ground,this.bounds.min.y);
+        this.grid.position.y = floor - this.gridSpan * .001;
+    }
+
+    private updateClipPlanes() {
+        this.camera.getWorldDirection(this.cameraDirection);
+        const depth = this.cameraDirection.dot(this.center) - this.cameraDirection.dot(this.camera.position);
+        const near = Math.max(this.radius * .003, depth - this.radius * 1.1);
+        const far = Math.max(near * 2, depth + this.radius * 1.1 + this.gridSpan);
+        this.camera.near = near;
+        this.camera.far = far;
+        this.camera.updateProjectionMatrix();
+    }
+
+    cameraState() {
+        return {position:this.camera.position.clone(),target:this.controls.target.clone(),auto:this.autoFrame};
+    }
+
+    restoreCamera(state:ReturnType<Viewport['cameraState']>) {
+        this.autoFrame=state.auto;
+        if(state.auto){this.fit();return}
+        this.camera.position.copy(state.position);
+        this.controls.target.copy(state.target);
+        this.controls.update();
+    }
+
+    refitIfAutomatic(){
+        if(this.autoFrame)this.fit();
+    }
+
+    fit() {
+        this.autoFrame=true;
+        // Measure a player at rest, even when resizing or refitting mid-jump.
+        // The camera and the grid must not follow the spring.
+        if(this.travel)this.model.position.set(0,0,0);
+        this.refreshBounds();
+        if (this.bounds.isEmpty()){
+            if(this.travel)this.setMotion(undefined,this.travel);
+            return;
+        }
+        this.ground = this.bounds.min.y;
+        this.gridSpan = this.radius * 5;
+        this.grid.material.uniforms.count.value=this.gridSpan/2**Math.round(Math.log2(this.gridSpan/32));
+        this.grid.scale.setScalar(this.gridSpan);
+        this.grid.position.set(this.center.x, this.ground - this.gridSpan * .001, this.center.z);
+        // Fit each visible mesh in camera space. The bounding sphere also
+        // contains long, empty diagonals around arms and distant accessories.
+        const direction=new T.Vector3(.16,.12,-1).normalize();
+        const right=new T.Vector3().crossVectors(this.camera.up,direction).normalize();
+        const up=new T.Vector3().crossVectors(direction,right);
+        const halfHeight=Math.tan(T.MathUtils.degToRad(this.camera.fov / 2))*(this.travel ? .705 : .80);
+        const fy=halfHeight*this.availableHeight;
+        const fx=halfHeight*this.camera.aspect*this.availableWidth;
+        const p=new T.Vector3();
+        let distance=this.radius*.1;
+        this.model.traverseVisible(object=>{
+            if(!(object instanceof T.Mesh))return;
+            const box=object.geometry.boundingBox;
+            if(!box)return;
+            for(let i=0;i<8;i++){
+                p.set(i&1?box.max.x:box.min.x,i&2?box.max.y:box.min.y,i&4?box.max.z:box.min.z)
+                    .applyMatrix4(object.matrixWorld).sub(this.center);
+                const framed=Math.max(Math.abs(p.dot(right))/fx,Math.abs(p.dot(up))/fy);
+                distance=Math.max(distance,p.dot(direction)+framed+this.radius*.015);
+            }
+        });
+        this.travelScale=Math.min(this.size.y,1.4*distance*fx);
+        this.controls.target.copy(this.center);
+        if(this.travel){
+            this.controls.target.y+=this.travelScale*.05;
+            this.setMotion(undefined,this.travel);
+            this.refreshBounds();
+        }
+        this.camera.position.copy(this.controls.target).addScaledVector(direction,distance);
+        this.controls.minDistance = this.radius * .04;
+        this.controls.maxDistance = distance * 12;
+        this.controls.update();
+    }
+
+    async texture(url: string) {
+        const version = ++this.textureVersion;
+        const texture = url ? await new T.TextureLoader().loadAsync(url) : null;
+        if (version !== this.textureVersion) {
+            texture?.dispose();
+            return;
+        }
+        this.inspect = undefined;
+        if (texture) {
+            texture.colorSpace = T.SRGBColorSpace;
+            texture.magFilter = texture.minFilter = T.NearestFilter;
+            texture.generateMipmaps = false;
+            try {
+                this.inspect = inspectTexture(texture.image);
+            } catch {
+                // Pixels that cannot be inspected must keep their two-sided surfaces.
+            }
+        }
+        this.map?.dispose();
+        this.map = texture;
+        for (const material of this.materials) {
+            material.map = texture;
+            material.needsUpdate = true;
+        }
+        this.clearMeshes();
+        this.buildMeshes();
+    }
+
+    pose(clip: Clip | undefined, time: number, state: ReadonlyMap<string, number>) {
+        this.poseLayers(clip?[{key:'',clip,role:'main'}]:[],time,time,state);
+    }
+
+    poseLayers(layers:Layer[],time:number,parallelTime:number,state:ReadonlyMap<string,number>){
+        const samples=sampleLayers(layers,time,parallelTime,state);
+        const pose=newPose();
+        this.applyPose((name,other)=>{
+            pose.rotation.fill(0);pose.position.fill(0);pose.scale.fill(1);
+            mixBoneSamples(pose,samples,state,name,other);
+            return pose;
+        },parallelTime);
+    }
+
+    poseFrame(frame:PoseFrame,clock=frame.clock,position?:readonly number[]){
+        const bind=newPose();
+        this.applyPose((name,other)=>frame.bones.get(name)??(other?frame.bones.get(other):undefined)??bind,clock,position);
+    }
+
+    private applyPose(read:(name:string,other?:string)=>BonePose,clock:number,position?:readonly number[]){
+        for(const [name,node] of this.nodes){
+            const alias=aliases[name];
+            const out=read(name,alias && !this.nodes.has(alias)?alias:undefined);
+            const base=node.userData.base,angles=node.userData.angles;
+            const [x,y,z]=out.position,[rx,ry,rz]=out.rotation;
+            node.position.set(base.x-x/16,base.y+y/16,base.z+z/16);
+            node.rotation.set(angles.x-rx*rad,angles.y-ry*rad,angles.z+rz*rad,'ZYX');
+            node.scale.fromArray(out.scale);
+            node.visible = node.scale.x !== 0 && node.scale.y !== 0 && node.scale.z !== 0;
+        }
+        this.rig?.sample(clock,position);
+        this.refreshBounds();
+    }
+
+    dispose() {
+        this.rig?.dispose();
+        this.textureVersion++;
+        this.releaseGrab();
+        window.removeEventListener('blur',this.releaseGrab);
+        const canvas=this.renderer.domElement;
+        canvas.removeEventListener('pointerdown',this.beginGrab,true);
+        canvas.removeEventListener('pointermove',this.moveGrab);
+        canvas.removeEventListener('pointerup',this.releaseGrab);
+        canvas.removeEventListener('pointercancel',this.releaseGrab);
+        canvas.removeEventListener('lostpointercapture',this.releaseGrab);
+        this.resize?.disconnect();
+        this.controls.dispose();
+        this.clearMeshes();
+        this.grid.geometry.dispose();
+        this.grid.material.dispose();
+        this.map?.dispose();
+        for (const material of this.materials) material.dispose();
+        if(this.cardCanvas){
+            this.cardCanvas.remove();
+            if(--Viewport.mountedCards===0){
+                const renderer=this.renderer;
+                setTimeout(()=>{
+                    if(Viewport.mountedCards===0 && Viewport.catalogRenderer===renderer){
+                        renderer.dispose();renderer.forceContextLoss();Viewport.catalogRenderer=undefined;
+                    }
+                },200);
+            }
+            return;
+        }
+        this.renderer.setAnimationLoop(null);
+        this.renderer.dispose();
+        this.renderer.domElement.remove();
+    }
+}

@@ -1,0 +1,289 @@
+import {GameControls} from './WheelPanel';
+import {rest,worldToModel} from './physics';
+import {SoundPanel} from './SoundPanel';
+import {DiagnosticsPanel} from './DiagnosticsPanel';
+import {EffectsPanel} from './EffectsPanel';
+import {WorldPanel} from './WorldPanel';
+import type {Surroundings} from './gameplay';
+import {hasPlaybackScripts} from './expression';
+import {EquipmentPanel} from './EquipmentPanel';
+import {copyInputs} from './molangHost';
+import {useCallback,useEffect,useMemo,useReducer,useRef,useState} from 'react';
+import {animate} from './clock';
+import {scenarios,type Scenario} from './playback';
+import {initialRuntime,runtime} from './runtime';
+import {leaf} from './controller';
+import {visible} from './layers';
+import {VariablePanel} from './VariablePanel';
+import {ExportDialog} from './ExportDialog';
+import {shapeColors,type JoltStatus} from './jolt';
+import {Viewport} from './scene';
+import {Icon} from './icons';
+import {Backdrop} from './Backdrop';
+import type {Bundle,Target} from './types';
+
+const modes={viewer:'阅览模式',game:'游戏模式',physics:'物理模式'} as const;
+type Mode=keyof typeof modes;
+
+function displayNumber(value:number,precision:number){
+    return (Math.abs(value)<.5*10**-precision?0:value).toFixed(precision);
+}
+
+interface Props {
+    modelPath:string;
+    presets:Record<string,Record<string,number>>;
+    storePreset:(key:string,values?:Record<string,number>)=>void;
+    bundle:Bundle;
+    active:boolean;
+    sourceName:string;
+    origin?:number;
+    navigate:(id:number)=>void;
+}
+
+export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,presets,storePreset}:Props){
+    const host=useRef<HTMLDivElement>(null),view=useRef<Viewport|null>(null);
+    const camera=useRef<ReturnType<Viewport['cameraState']>>(undefined);
+    const [status,setStatus]=useState('');
+    const inspector=useRef<HTMLElement>(null);
+    const [resourcesOpen,setResourcesOpen]=useState(true);
+    function jumpTo(section:string){
+        if(section==='resources')setResourcesOpen(true);
+        const item=inspector.current?.querySelector<HTMLElement>('.'+section);
+        if(!item)return;
+        if(item instanceof HTMLDetailsElement)item.open=true;
+        item.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'});
+    }
+    const first=bundle.targets.find(t=>t.id==='player')??bundle.targets[0];
+    const firstGeo=(t:Target)=>t.geometry.main?'main':Object.keys(t.geometry)[0];
+    const firstSkin=(t:Target)=>bundle.defaultTexture && t.textures[bundle.defaultTexture]?bundle.defaultTexture:Object.keys(t.textures)[0]??'';
+    const [geo,setGeo]=useState(()=>firstGeo(first)),[skin,setSkin]=useState(()=>firstSkin(first));
+    const [exporting,setExporting]=useState(false);
+    const [contrast,setContrast]=useState(false);
+    const [wide,setWide]=useState(false);
+    const [state,dispatch]=useReducer(runtime,first,target=>runtime(initialRuntime,{type:'target',target}));
+    const {session,layers,values,overrides,variables,controllers,mainTime,duration,pose,motion,dynamics}=state;
+    const [light,setLight]=useState(15);
+    const {action,time,age,playing,speed,loop}=session;
+    const simulating=session.mode==='simulation';
+    const mode:Mode=motion?'physics':simulating?'game':'viewer';
+    const current=state.target;
+    const presetKey=JSON.stringify([modelPath,current?.id]);
+    const bones=current?.geometry[geo],texture=current?.textures[skin],clip=current?.animations[action];
+    const activeClips=useMemo(()=>layers.map(layer=>layer.clip),[layers]);
+    const mainLayers=layers.filter(layer=>layer.role==='main');
+    const seekLimit=duration || Math.max(clip?.timeline?.at(-1)?.time??0,clip?.soundEffects?.at(-1)?.time??0);
+    const parallelCount=layers.filter(layer=>layer.role==='after' || layer.role==='before').length;
+    const overlayCount=layers.length-mainLayers.length-parallelCount;
+    const physics=mode!=='viewer' && geo==='main' && current?.id==='player'?current.physics:undefined;
+    const [jolt,setJolt]=useState<JoltStatus>({});
+    const [wire,setWire]=useState(false);
+    const [grid,setGrid]=useState(true);
+    const [restart,setRestart]=useState(0);
+    const travel=mode==='game' && current?.id==='player'?state.travel.offset:undefined;
+    const moving=travel && (state.driver.jumped!==undefined || state.travel.tether!==rest || state.velocity.some(Boolean));
+    const canPlay=!!motion || state.driver.manual || !!moving || (!!physics && !physics.error) || layers.length>0 || controllers.size>0
+        || (simulating && hasPlaybackScripts(current?.functions));
+    const poseTime=mainLayers[0]?.controller?mainTime:time;
+    const visibleActions=mainLayers.filter(layer=>visible(layer,poseTime,values)).map(layer=>layer.key);
+    const mainController=(current?.kind??'player')+'.main';
+    const missingController=simulating && current?.controllers?.[mainController] && !controllers.has(mainController);
+    const changeWorld=useCallback((world:Surroundings)=>dispatch({type:'world',world}),[]);
+    const editVariable=useCallback((name:string,value:number|null)=>dispatch({type:'edit',name,value}),[]);
+    function simulate(scene:Scenario){
+        dispatch({type:'simulate',scene,available:true});
+    }
+    function switchMode(next:Mode){
+        if(next==='game')simulate('idle');
+        else if(next==='physics')dispatch({type:'physics'});
+        else dispatch({type:'reset'});
+    }
+    function resetMotion(){
+        view.current?.enablePhysics(true);
+        setRestart(i=>i+1);
+        dispatch({type:'physics'});
+    }
+    function selectTarget(t:Target){
+        setGeo(firstGeo(t));setSkin(firstSkin(t));
+        dispatch({type:'target',target:t});
+    }
+    useEffect(()=>{
+        if(!active)return;
+        try{view.current=new Viewport(host.current!)}catch(e){setStatus('无法启动 WebGL：'+e)}
+        return ()=>{
+            const previous=view.current;
+            if(!previous)return;
+            camera.current=previous.cameraState();
+            previous.dispose();
+            previous.renderer.forceContextLoss();
+            view.current=null;
+        };
+    },[active]);
+    useEffect(()=>{view.current?.enablePhysics(mode==='physics')},[active,mode]);
+    useEffect(()=>{
+        if(bones)try{view.current?.setGeometry(bones,current?.forceCulling)}catch(e){setStatus('几何读取失败：'+e)}
+    },[active,bones,current?.forceCulling]);
+    useEffect(()=>{
+        setJolt({error:physics?.error});
+        if(active && bones && physics && !physics.error)return view.current?.startJolt(physics,setJolt,mode==='game');
+    },[active,bones,physics,mode,restart]);
+    useEffect(()=>{view.current?.showGrid(grid)},[active,grid]);
+    useEffect(()=>{view.current?.showShapes(wire)},[active,bones,physics,mode,restart,wire]);
+    useEffect(()=>{view.current?.texture(texture??'').catch(e=>setStatus('贴图加载失败：'+e))},[active,texture]);
+    useEffect(()=>{
+        view.current?.applyEffects(state.feedback.tints,mode==='game'?light:15);
+        view.current?.setMotion(motion,travel);
+        if(simulating)view.current?.poseFrame(pose,age,worldToModel(state.position,values.get('query.body_y_rotation')));
+        else{
+            const poseValues=Object.assign(copyInputs(values).set('query.life_time',age),{responses:dynamics});
+            view.current?.poseLayers(layers,poseTime,age,poseValues);
+        }
+    },[active,state.feedback,state.position,light,layers,poseTime,age,pose,bones,values,dynamics,motion,travel,mode,restart,simulating]);
+    useEffect(()=>{view.current?.refitIfAutomatic()},[mode]);
+    useEffect(()=>{if(!bones||!view.current)return;
+        view.current.fit();
+        if(camera.current){view.current.restoreCamera(camera.current);camera.current=undefined}},[active,bones]);
+    // Game clips can change on any input tick. Keep a single animation clock
+    // across those changes so takeoff and landing don't each lose a frame.
+    const manualDuration=simulating?0:duration;
+    useEffect(()=>{
+        if(!active||!playing||!canPlay)return;
+        return animate(delta=>{
+            if(mode==='physics')dispatch({type:'motion',delta,goal:view.current?.takeDragGoal()});
+            else dispatch({type:'tick',delta,duration:manualDuration});
+        });
+    },[active,playing,canPlay,manualDuration,mode]);
+    const opts=(list:string[])=>list.map(k=><option key={k} value={k}>{k}</option>);
+    const actionOptions=useMemo(()=>Object.keys(current?.animations??{}).sort().map(k=>
+        <option key={k} value={k}>{k}</option>),[current]);
+    if(!active)return null;
+    return <>
+      <div className="viewer-bar">
+        <div className="viewer-title">
+            <button onClick={()=>navigate(origin??0)}><Icon name="arrow"/>{origin?'返回总览':'起始页'}</button>
+            <b title={sourceName}>{sourceName}</b>
+        </div>
+        <div className="modes" role="radiogroup" aria-label="工作模式">
+          {(Object.keys(modes) as Mode[]).map(key=><label key={key}>
+            <input type="radio" name="mode" value={key} checked={mode===key}
+              disabled={key==='physics' && current?.id!=='player'}
+              onChange={()=>switchMode(key)}/><Icon name={key==='viewer'?'cube':key==='game'?'game':'activity'}/>{modes[key]}
+          </label>)}
+        </div>
+        <button className="export-open" disabled={!bundle.source} onClick={()=>setExporting(true)}
+            title={bundle.source?'导出当前模型':'请打开模型源文件夹或 ZIP 后导出'}><Icon name="download"/>游戏外导出</button>
+      </div>
+      <div className="workspace" data-wide={wide}><section className="stage" data-mode={mode} data-contrast={contrast}>
+        <Backdrop/>
+        <div className="canvas" ref={host}/>
+        {mode==='game' && current?.id==='player' && <GameControls wheel={bundle.wheel} state={state}
+            active={active&&!exporting} dispatch={dispatch}/>}
+        <div className="viewport-actions" role="group" aria-label="视口工具">
+            <button type="button" title="切换视口底色" aria-label="对比背景" aria-pressed={contrast} onClick={()=>setContrast(!contrast)}><Icon name="contrast"/></button>
+            <button type="button" title="地面网格" aria-label="地面网格" aria-pressed={grid} onClick={()=>setGrid(!grid)}><Icon name="ground"/></button>
+            <button type="button" aria-label="适应视图" title="适应视图" className="fit" onClick={()=>{if(motion)resetMotion();view.current?.fit()}}><Icon name="fit"/></button>
+            <button type="button" aria-label={wide?'展开面板':'收起面板'} aria-expanded={!wide}
+                title={wide?'展开面板':'收起面板'} onClick={()=>setWide(!wide)}><Icon name={wide?'expand':'sidebar'}/></button>
+        </div>
+        {status&&<div role="alert" className="notice">{status}</div>}
+      </section><aside className="inspector" ref={inspector} hidden={wide}>
+        <nav className="inspector-nav" aria-label="面板定位">
+            <button type="button" onClick={()=>jumpTo('resources')}><Icon name="cube"/>模型</button>
+            <button type="button" onClick={()=>jumpTo('actions-block')}><Icon name="tune"/>{mode==='viewer'?'动作':mode==='game'?'模拟':'物理'}</button>
+            <button type="button" onClick={()=>jumpTo('variables')}><Icon name="debug"/>变量</button>
+        </nav>
+        <section className="resources"><small>模型资源{bundle?.format && ' · '+bundle.format}
+            {bundle?.legacyInnerVersion && ' · 内部版本 '+bundle.legacyInnerVersion}</small>
+        <button type="button" className="resources-toggle" aria-expanded={resourcesOpen}
+            aria-label={resourcesOpen?'折叠模型资源':'展开模型资源'} title={resourcesOpen?'折叠模型资源':'展开模型资源'}
+            onClick={()=>setResourcesOpen(!resourcesOpen)}><Icon name="chevron"/></button>
+        <h2>{bundle?.name||'尚未加载'}</h2>
+        {bundle.warnings?.map((warning,i)=><p key={i} className="stats" role="status">{warning}</p>)}
+        <div className="resource-body" hidden={!resourcesOpen}>
+        {(bundle.packedAudio||Object.keys(bundle.sounds??{}).length>0)&&
+            <SoundPanel key={'sound-'+current?.id} bundle={bundle} state={state} active={active}/>}
+        <div className="resource-fields">
+        <label>渲染目标<select disabled={!current} value={current?.id??''} onChange={e=>selectTarget(bundle!.targets.find(t=>t.id===e.target.value)!)}>{bundle.targets.map(t=>
+            <option value={t.id} key={t.id} title={t.matches?.join(', ')||t.id}>{t.matches?.length?
+                (t.kind==='vehicle'?'载具':'投射物')+' · '+t.matches[0]+(t.matches.length>1?' +'+(t.matches.length-1):''):t.id}</option>)}</select></label>
+        <label>几何<select disabled={!current} value={geo} onChange={e=>setGeo(e.target.value)}>{opts(Object.keys(current?.geometry??{}))}</select></label>
+        <label>皮肤<select disabled={!current} value={skin} onChange={e=>setSkin(e.target.value)}>{opts(Object.keys(current?.textures??{}))}</select></label>
+        </div>
+        {bones&&<p className="stats">{bones.length} 根骨骼 · {bones.reduce((n,b)=>n+b.cubes.length,0)} 个立方体</p>}
+        </div>
+        </section>
+        <section className="actions-block">
+        {mode==='viewer'&&<><label>动画点播<select disabled={!current} value={action}
+            onChange={e=>dispatch({type:'manual',action:e.target.value,clip:current?.animations[e.target.value]})}>
+            <option value="">静态姿势</option>{actionOptions}</select></label>
+            {current&&<p className="stats">{actionOptions.length} 个动作</p>}</>}
+        {physics&&<section className="jolt-panel">
+            <div className="jolt-title"><strong>Jolt · YSM 3.0</strong>
+                {jolt.world&&<label className="check"><input type="checkbox" checked={wire}
+                    onChange={e=>setWire(e.target.checked)}/>显示碰撞体</label>}</div>
+            {jolt.error?<><p role="alert">{jolt.error}</p>
+                {!physics.error&&<button onClick={()=>setRestart(i=>i+1)}>重新启动物理</button>}</>:
+             jolt.world?<><p>{(!!physics.chains || !!physics.colliders)&&<>{physics.chains} 条链 · {physics.colliders} 个碰撞体<br/></>}
+                {jolt.world.dynamic.length} 根动态骨骼 · {jolt.world.bodies} 个刚体 · {jolt.world.joints} 个关节
+                {!!jolt.world.distances&&<> · {jolt.world.distances} 个距离约束</>}</p>
+                {wire&&<p className="jolt-key"><i style={{background:shapeColors[0]}}/>跟随骨骼<i style={{background:shapeColors[1]}}/>动态刚体</p>}
+                <div className="jolt-angle">最大偏转 <span>{jolt.bone}</span><output>{displayNumber(jolt.angle??0,1)}°</output></div>
+                {!!jolt.world.unanchored.length&&<p>有 {jolt.world.unanchored.length} 个未锚定的刚体</p>}</>:
+                <p>正在创建物理世界…</p>}
+        </section>}
+        {motion&&<section className="physics-panel">
+            <p>按住模型平移，松手后观察回弹。拖动空白处可旋转视角。下方速度使用游戏世界坐标。</p>
+            {dynamics.size>0?<details>
+                <summary>Molang 响应（{dynamics.size}）</summary>
+                <dl>{Array.from(dynamics,([key,response])=><div key={key}>
+                    <dt>{key}</dt><dd>{displayNumber(response.value,3)}</dd>
+                </div>)}</dl>
+            </details>:<p className="stats">当前动作尚未触发一阶或二阶响应。</p>}
+        </section>}
+        {mode==='game'&&<section className="simulation">
+            <label>模拟场景<select value={session.scene} onChange={e=>simulate(e.target.value as Scenario)}>
+                {Object.entries(scenarios).map(([key,preset])=><option key={key} value={key}>{preset.label}</option>)}
+            </select></label><p className="stats" role="status">{missingController?mainController+' 缺少初始状态':
+                visibleActions.length?visibleActions.join(' + '):action&&!clip?'模型缺少 '+action:'当前状态无主动作'}
+                {parallelCount>0 && ` · ${parallelCount} 个并行动作`}
+                {overlayCount>0 && ` · ${overlayCount} 个叠加动作`}
+                {!layers.length && '，显示静态姿势'}</p>
+            {current?.id==='player'&&<button type="button" className="hit-trigger" onClick={()=>dispatch({type:'hurt'})}>模拟受击
+                {!!values.get('query.hurt_time')&&<small>{values.get('query.hurt_time')} 刻</small>}</button>}
+            <details className="action-tracks">
+                <summary>动作层 · {layers.filter(l=>l.endingAt===undefined).length}</summary>
+                {layers.map(layer=><div key={layer.track!.slot+'/'+layer.track!.index}>
+                    <span>{layer.track!.slot}</span>
+                    <span>{layer.endingAt!==undefined?'收尾':layer.applied===false?'静音':
+                        layer.track!.mode==='once'?'单次':layer.track!.mode==='hold'?'保持':'循环'}</span>
+                    <code>{layer.key}</code>
+                </div>)}
+            </details>
+            {current?.id==='player'&&<EquipmentPanel value={state.equipment} onChange={equipment=>dispatch({type:'equipment',equipment})}/>}
+            {controllers.size>0&&<div className="controller-states">{[...controllers.values()].map(root=>{
+                const active=leaf(root);
+                return <p className="stats" key={root.name}>{active.name} · {active.state}</p>;
+            })}</div>}
+        </section>}
+        {mode==='game'&&current?.id==='player'&&<EffectsPanel world={state.game.world} change={changeWorld}/>}
+        {mode==='game'&&<WorldPanel key={'world-'+current?.id} kind={current?.kind} world={state.game.world} change={changeWorld}/>}
+        {mode==='game'&&<label>预览光照 · {light}<input type="range" min={0} max={15} value={light} onChange={e=>setLight(Number(e.target.value))}/></label>}
+        </section>
+        {current&&<DiagnosticsPanel key={'diag-'+current.id} target={current} state={state}/>}
+        {current&&<VariablePanel key={current.id} target={current} clips={activeClips} wheel={current.id==='player'?bundle.wheel:undefined}
+            preset={presets[presetKey]} save={values=>storePreset(presetKey,values)} restore={values=>dispatch({type:'preset',values})} scene={simulating?session.scene:null}
+            values={values} overrides={overrides} variables={variables} controllers={controllers} onEdit={editVariable}/>}
+      </aside></div>
+      {motion?<footer className="motion-readout">
+        <button className="accent" onClick={resetMotion}>重置物理</button>
+        {['X','Y','Z'].map((axis,i)=><div key={axis}>{axis} 轴速度 <output aria-live="off">{displayNumber(state.velocity[i],2)}</output> 格/秒</div>)}
+      </footer>:<footer><button disabled={!canPlay} onClick={()=>dispatch({type:'toggle',duration})}><Icon name={playing?'pause':'play'}/>{playing?'暂停':'播放'}</button>
+        <output>{time.toFixed(2)}{duration>0?' / '+duration.toFixed(2):''} s</output>
+        <input aria-label="时间轴" type="range" min="0" max={seekLimit||1} step=".001" value={Math.min(time,seekLimit)} disabled={!seekLimit}
+            style={{backgroundSize:(seekLimit?Math.min(1,time/seekLimit)*100:0)+'% 3px'}}
+            onChange={e=>dispatch({type:'seek',time:Number(e.target.value)})}/>
+        <select aria-label="播放速度" value={speed} onChange={e=>dispatch({type:'speed',speed:+e.target.value})}>{[.1,.25,.5,1,1.5,2].map(v=><option key={v} value={v}>{v}×</option>)}</select>
+        <label className="check"><input type="checkbox" checked={loop} disabled={!duration||!clip||simulating} onChange={e=>dispatch({type:'loop',loop:e.target.checked})}/>循环</label>
+      </footer>}
+      {exporting&&bundle.source&&<ExportDialog bundle={bundle} source={bundle.source} onClose={()=>setExporting(false)}/>}
+    </>
+}

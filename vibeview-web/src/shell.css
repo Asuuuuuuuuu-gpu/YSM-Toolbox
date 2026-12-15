@@ -1,0 +1,68 @@
+/* The home tab stays in the activity rail while open documents scroll separately. */
+main { --rail:50px; --tab-height:36px; --rail-key:38px }
+main[data-landing=false]>[role=tabpanel] { padding-top:var(--tab-height) }
+.topbar {
+  position:relative; z-index:8; display:flex; flex-direction:column; align-items:center;
+  flex:none; width:var(--rail); height:100%; gap:6px; padding:11px 0;
+  border-right:1px solid var(--fine); background:var(--field);
+}
+.topbar button { padding:0; border:0; background:none; color:inherit; display:inline-flex; align-items:center; justify-content:center }
+.wordmark { flex:none; width:var(--rail-key); height:var(--rail-key); margin-bottom:14px }
+.wordmark .toolbox-mark { width:21px }
+.tab-group { width:100%; flex:none }
+.tab-group>.tab { justify-content:center; padding:0; border:0 }
+.tab-group>.tab:has([aria-selected=true]) { background:var(--soft); box-shadow:inset 2px 0 var(--signal) }
+.tab-group>.tab [role=tab] span { display:none }
+.tab-group>.tab [role=tab] { width:100%; height:var(--rail-key) }
+.tabs {
+  position:absolute; top:0; left:var(--rail); width:calc(100vw - var(--rail)); height:var(--tab-height);
+  display:flex; align-items:center; overflow-x:auto; scrollbar-width:none;
+  border-bottom:1px solid var(--fine); background:var(--field);
+}
+.tabs:empty { display:none }
+.tabs::after { content:""; flex:none; margin-left:auto; width:40px; height:9px; background:var(--hatch) left center / 26px 100% no-repeat }
+.tab {
+  display:flex; align-items:center; color:var(--sub); flex:none; padding:0 9px; max-width:228px;
+  gap:7px; height:100%; border-right:1px solid var(--fine);
+}
+.tab:hover { background:var(--ground) }
+.tab:has([aria-selected=true]) { color:var(--ink); background:var(--bg); box-shadow:inset 0 2px var(--signal) }
+.tab [aria-selected=true] .icon { color:var(--signal) }
+.tab [role=tab] { gap:7px; height:100%; min-width:0; padding-inline:4px; scroll-margin-inline:24px }
+.tab [role=tab] sup { font:11px var(--mono); color:var(--muted) }
+.tab [role=tab] span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:13px }
+.tab .icon { width:16px; height:16px }
+.tab .tab-close { width:21px; height:21px; flex:none; color:var(--muted) }
+.tab .tab-close .icon { width:14px; height:14px }
+.tab .tab-close:hover,.quick-actions>button:hover,.wordmark:hover { color:var(--ink); background:var(--ground) }
+.tab [role=tab]:focus-visible { outline-offset:-3px }
+.quick-actions { display:flex; flex:1; flex-direction:column; gap:6px }
+.quick-actions>button { width:var(--rail-key); height:var(--rail-key); color:var(--sub) }
+.quick-actions .art-guide { margin-top:auto }
+:is(.tab-group>.tab,.quick-actions>button) .icon { width:20px; height:20px; stroke-width:1.75 }
+.start,.library { flex:1; min-height:0; display:flex; flex-direction:column; position:relative; isolation:isolate }
+
+.drop {
+  pointer-events:none; position:fixed; display:grid; place-items:center; inset:12px; z-index:10;
+  font-size:clamp(18px,2vw,26px); border:2px dashed var(--signal); background:var(--glass); backdrop-filter:blur(12px);
+}
+.scan-progress,.notice { position:fixed; bottom:22px; right:24px; z-index:9; border:1px solid var(--line); border-left:3px solid var(--accent); background:var(--panel); padding:12px 18px; box-shadow:var(--shadow); font-size:13px; max-width:calc(100% - 48px); overflow-wrap:anywhere }
+.scan-progress { display:flex; gap:14px; align-items:center }
+.scan-progress button { font-size:12px; padding:5px 9px; flex:none }
+
+@media(max-width:850px){
+  main { --rail:40px; --rail-key:36px; --tab-height:34px }
+  .tabs .tab { padding:0 5px; max-width:174px; gap:2px }
+  .tabs::after { display:none }
+  .tab [role=tab] span { font-size:12px }
+  .wordmark { margin-bottom:7px }
+  .topbar,.quick-actions { gap:4px }
+  :is(.tab-group>.tab,.quick-actions>button) .icon { width:18px; height:18px }
+}
+@media(max-width:360px),(max-height:400px){
+  main { --rail:36px; --rail-key:32px; --tab-height:32px }
+  .topbar { padding-block:5px }
+  .topbar,.quick-actions { gap:2px }
+  .wordmark { margin:0 }
+  .wordmark .toolbox-mark { width:18px }
+}

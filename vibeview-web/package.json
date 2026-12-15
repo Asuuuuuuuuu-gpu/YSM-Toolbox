@@ -1,0 +1,24 @@
+{
+  "name": "ysm-toolbox-web",
+  "version": "0.1.7",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "build": "tsc --noEmit && vite build",
+    "dev": "vite"
+  },
+  "dependencies": {
+    "three": "^0.180.0",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "fflate": "^0.8.2"
+  },
+  "devDependencies": {
+    "@types/three": "^0.180.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "typescript": "~5.9.2",
+    "vite": "^7.1.0"
+  }
+}

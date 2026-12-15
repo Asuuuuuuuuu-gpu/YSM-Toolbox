@@ -1,0 +1,78 @@
+/* File preparation and results */
+.export-dialog {
+  --caution:#ffc681; width:min(460px,94vw); max-width:94vw; max-height:90dvh; padding:24px; overflow-wrap:anywhere;
+  background:var(--panel); overscroll-behavior:contain; scrollbar-width:thin; border:1px solid var(--line); box-shadow:0 16px 56px #0003; color:var(--ink);
+}
+.export-dialog::backdrop { background:rgba(13,30,56,.32); backdrop-filter:blur(9px) saturate(86%) }
+.export-dialog h3 { display:flex; align-items:center; gap:12px; font:650 20px var(--display); margin:0 0 21px; padding-bottom:15px; border-bottom:1px solid var(--line) }
+.export-dialog label { font:12px var(--display); color:var(--sub); display:grid; gap:7px; margin-bottom:12px }
+.export-dialog button { font-size:13px }
+.export-options { display:flex; gap:18px; align-items:start; margin-bottom:12px }
+.export-options > div { flex:1; min-width:0 }
+.export-options label+label { margin-top:14px }
+.export-options input { min-width:0; color:var(--ink); font:14px var(--mono); background:var(--field); padding:8px 12px; border:1px solid var(--line) }
+.export-options figure { margin:0; text-align:center; color:var(--sub); font-size:12px }
+.export-options figure img,.export-options figure div { display:grid; place-content:center; width:86px; aspect-ratio:156/270; object-fit:contain; background:var(--ground); border:1px solid var(--line) }
+.export-options figcaption { padding-top:6px }
+.export-dialog p { margin:9px 0; line-height:1.6; font-size:13px }
+.export-dialog .stats,.export-list { display:block; color:var(--sub); font-size:12px }
+.export-list { padding:5px 0; background:transparent; border:0; text-decoration:underline; text-underline-offset:3px }
+.export-list:hover { color:var(--ink) }
+.export-dialog ul { margin:8px 0 }
+.export-dialog li { display:flex; justify-content:space-between; gap:8px; font:12px/1.5 var(--display); padding:6px 0 }
+.export-dialog li span { white-space:nowrap; color:var(--sub) }
+.export-dialog progress { width:100%; accent-color:var(--accent) }
+.export-dialog [role=alert] { color:var(--danger); border-left:3px solid currentColor; padding-left:10px; white-space:pre-line }
+.export-buttons { display:flex; flex-wrap:wrap; gap:10px; justify-content:end; border-top:1px solid var(--line); padding-top:18px; margin-top:18px }
+.export-options figure { border-color:var(--fine) }
+.export-options figure img { border-radius:2px }
+.export-dialog :is(ul,ol) { padding:8px 11px; max-height:32dvh; overflow:auto; background:var(--field) }
+.export-dialog li+li { border-top:1px solid var(--fine) }
+.export-dialog .pick-destination { display:flex; align-items:center; gap:12px }
+.pick-destination button { flex:none }
+.export-dialog.batch-dialog { width:min(555px,94vw) }
+.batch-dialog li strong { font-weight:500; flex:1 }
+.batch-dialog li span { flex:1; white-space:normal; text-align:right }
+.batch-dialog .failed span { color:var(--danger) }
+.batch-dialog .pack-download { width:100%; padding:10px 12px; margin-bottom:6px; background:var(--soft); border-color:var(--line); color:var(--signal) }
+main[data-theme=day] .export-dialog { --caution:#8b4b0e }
+.export-dialog:has(.export-review) { width:min(510px,94vw) }
+.export-dialog.batch-dialog:has(.export-review) { width:min(555px,94vw) }
+.export-review { margin:14px 0; padding:14px; border:1px solid color-mix(in srgb,var(--caution) 28%,var(--fine)); border-left:3px solid var(--caution); background:color-mix(in srgb,#efac4e 7%,var(--panel)) }
+.review-heading,.review-actions,.switch-format { display:flex; flex-wrap:wrap; align-items:center; gap:7px }
+.review-heading { font-size:14px; color:var(--caution) }
+.review-heading small { margin-left:auto; font-size:12px }
+.review-heading small::before { display:none }
+.review-heading .icon { width:17px; height:17px; flex:none }
+.loss-list { margin:10px 0 8px; max-height:clamp(115px,23dvh,270px); overflow:auto; scrollbar-width:thin; scrollbar-gutter:stable; font-size:13px }
+.loss-list:focus-visible { outline:2px solid var(--signal); outline-offset:3px }
+.loss-model-name { font:600 12px/1.6 var(--display); color:var(--signal); margin-bottom:6px }
+.loss-model+.loss-model,.loss-group+.loss-group { border-top:1px solid color-mix(in srgb,var(--caution) 14%,var(--fine)); margin-top:10px; padding-top:10px }
+.loss-group code { display:inline-block; max-width:100%; font:12px/1.4 var(--mono); margin-left:6px; color:var(--sub) }
+.loss-group p { margin:3px 0; font-size:12px; color:var(--sub) }
+.loss-path { font:12px/1.6 var(--mono); overflow-wrap:anywhere }
+.export-review>p { margin:10px 0 0; font-size:12px }
+.review-actions .switch-format { padding:8px 12px }
+.switch-format .icon { width:15px; height:15px }
+.export-dialog:has(.export-review) .export-buttons {
+  position:sticky; bottom:-24px; z-index:1; align-items:center; gap:8px; background:var(--panel);
+  margin:12px 0 -24px; padding:14px 0 20px;
+}
+.export-dialog:has(.export-review) .export-buttons>button { margin-right:auto }
+.export-dialog:has(.export-review) .export-options { margin-bottom:0 }
+.export-dialog:has(.export-review) { scroll-padding-block-end:86px }
+.export-buttons .discard-export { font-weight:600 }
+.batch-dialog:has(.export-review) ol { max-height:15dvh }
+@media(max-width:700px) {
+  .export-dialog { padding:16px }
+  .export-options { gap:10px }
+  .export-dialog:has(.export-review) .export-buttons { bottom:-16px; padding:12px 0 16px; margin-bottom:-16px }
+  .export-dialog:has(.export-review) .export-buttons button { font-size:12px; padding:8px 9px }
+  .export-dialog:has(.export-review) h3 { margin-bottom:14px }
+  .export-review { padding:12px }
+}
+@media(max-width:380px) {
+  .review-actions { flex:1 0 auto; justify-content:flex-end }
+  .review-actions .icon { display:none }
+  .export-dialog:has(.export-review) .export-buttons button { padding:7px; font-size:11px }
+}

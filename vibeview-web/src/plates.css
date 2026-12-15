@@ -1,0 +1,45 @@
+/* Only the two painted layers are clipped. The focus ring and hit area stay rectangular. */
+main {
+  --plate:#303438; --plate-edge:#505862; --back:#263646; --back-edge:#47627b;
+  --primary:linear-gradient(125deg,#294a6a,#1c324a 96%); --primary-edge:#506c86;
+}
+main[data-theme=day] {
+  --plate:#f8fbfe; --plate-edge:#cedceb; --back:#dcebf8; --back-edge:#aac6df;
+  --primary:linear-gradient(125deg,#213a56,#152639 96%); --primary-edge:transparent;
+}
+:is(.entry,.library-head button,.export-open,footer>button,button.accent,
+    .export-buttons>button,:where(.wheel-pane:not(.open)) .wheel-launch,:where(.art-help) .art-reload,.touch-pad button) {
+  --shape:polygon(0 0,calc(100% - var(--cut,7px)) 0,100% var(--cut,7px),100% 100%,0 100%);
+  --face:var(--plate); --edge:var(--plate-edge);
+  position:relative; isolation:isolate; color:var(--ink); border:1px solid transparent;
+  background:none; box-shadow:none; border-radius:0;
+  &::before,&::after {
+    content:""; position:absolute; inset:-1px; box-sizing:border-box; pointer-events:none;
+    clip-path:var(--shape); border:1px solid var(--stroke);
+    background:linear-gradient(45deg,transparent calc(50% - 1px),var(--stroke) 50%)
+        right top / var(--cut,7px) var(--cut,7px) no-repeat border-box, var(--fill);
+    transition:transform .15s var(--ease),filter .15s;
+  }
+  &::before {
+    --stroke:var(--back-edge); --fill:var(--back);
+    z-index:-2; transform:translate(var(--shift,2px),var(--shift,2px));
+    box-shadow:inset 0 0 0 1px var(--glint);
+  }
+  &::after { --stroke:var(--edge); --fill:var(--face); z-index:-1 }
+  &:enabled:active::before { transform:translate(1px,1px) }
+  &:enabled:active::after { filter:brightness(.92) }
+  @media(hover:hover) {
+    &:enabled:hover { --edge:var(--signal) }
+    &:enabled:hover::after { filter:brightness(1.08) }
+  }
+}
+:is(.entry-folder,.export-open:enabled,footer>button:enabled,button.accent,.art-help .art-reload,.touch-up) {
+  --face:var(--primary); --edge:var(--primary-edge); color:white;
+}
+.library-head button[aria-pressed=true],
+.touch-pad button[aria-pressed=true] { --face:var(--accent); --edge:transparent; color:white }
+.export-buttons button.discard-export {
+  --face:color-mix(in srgb,#efac4e 9%,var(--panel));
+  --edge:color-mix(in srgb,var(--caution) 42%,var(--fine)); color:var(--caution);
+}
+.export-buttons button.discard-export:enabled:hover { --edge:var(--caution) }

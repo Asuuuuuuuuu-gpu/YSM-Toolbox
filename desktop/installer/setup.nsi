@@ -1,0 +1,123 @@
+Unicode true
+RequestExecutionLevel user
+ManifestDPIAware true
+ManifestSupportedOS all
+SetCompressor zlib
+SetCompress force
+CRCCheck force
+Name "YSM工具箱"
+OutFile "${WORK}\YSMToolbox-Setup.exe"
+InstallDir "$LOCALAPPDATA\Programs\YSMToolbox"
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey /LANG=2052 "ProductName" "YSM工具箱"
+VIAddVersionKey /LANG=2052 "FileDescription" "YSM工具箱 安装程序"
+VIAddVersionKey /LANG=2052 "FileVersion" "${VERSION}.0"
+VIAddVersionKey /LANG=2052 "ProductVersion" "${VERSION}"
+VIAddVersionKey /LANG=2052 "LegalCopyright" "YSM Toolbox contributors"
+
+!include "MUI2.nsh"
+!include "x64.nsh"
+!include "WinVer.nsh"
+!include "FileFunc.nsh"
+!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\YSMToolbox"
+!define MUI_ICON "${APPICON}"
+!define MUI_UNICON "${APPICON}"
+!define MUI_ABORTWARNING
+!define MUI_WELCOMEPAGE_TITLE "安装 YSM工具箱 v${VERSION}"
+!define MUI_WELCOMEPAGE_TEXT "安装程序将为当前用户安装 YSM工具箱，并在开始菜单中创建快捷方式。$\r$\n$\r$\n安装位置$\r$\n$INSTDIR$\r$\n$\r$\n请先关闭工具箱。运行需要 WebView2 和支持 WebGL 2 的显卡，已包含 Java 运行环境。"
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_INSTFILES
+!ifndef ISOLATED_TEST
+  !define MUI_FINISHPAGE_RUN "$INSTDIR\YSMToolbox.exe"
+!endif
+!insertmacro MUI_PAGE_FINISH
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "将移除 YSM工具箱的程序文件和开始菜单快捷方式。用户配置、自行添加的立绘和模型会保留。请先关闭正在运行的工具箱。"
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_UNPAGE_FINISH
+!insertmacro MUI_LANGUAGE "SimpChinese"
+
+; A directory may have been replaced by a junction between install and uninstall.
+!macro CheckDirectory path
+  ${GetFileAttributes} "${path}" "REPARSE_POINT" $0
+  ${If} $0 = 1
+    MessageBox MB_OK|MB_ICONSTOP "检测到链接目录，为保护原始文件，操作已停止。$\r$\n${path}" /SD IDOK
+    Abort
+  ${EndIf}
+  ClearErrors
+!macroend
+
+Function .onInit
+  ${IfNot} ${AtLeastWin10}
+  ${OrIfNot} ${IsNativeAMD64}
+    MessageBox MB_OK|MB_ICONSTOP "此版本需要 Windows 10 或更新版本的 x64 系统。" /SD IDOK
+    Abort
+  ${EndIf}
+  !ifdef ISOLATED_TEST
+    StrCpy $INSTDIR "$EXEDIR\isolated"
+  !else
+    StrCpy $INSTDIR "$LOCALAPPDATA\Programs\YSMToolbox"
+    SetShellVarContext current
+    SetRegView 64
+  !endif
+FunctionEnd
+
+Section "YSM工具箱"
+  !include "${WORK}\directories.nsh"
+  IfFileExists "$INSTDIR\Uninstall.exe" occupied
+  !include "${WORK}\check.nsh"
+  Goto ready
+  occupied:
+    MessageBox MB_OK|MB_ICONSTOP "目标目录已有同名文件。请先在 Windows 设置的应用列表中卸载旧版，或将同名文件移到其他目录。$\r$\n$INSTDIR" /SD IDOK
+    Abort
+  ready:
+  SetOverwrite off
+  SetOutPath "$INSTDIR"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  !include "${WORK}\install.nsh"
+  SetOutPath "$INSTDIR"
+  !ifndef ISOLATED_TEST
+    CreateShortcut "$SMPROGRAMS\YSM工具箱.lnk" "$INSTDIR\YSMToolbox.exe"
+    WriteRegStr HKCU "${KEY}" "DisplayName" "YSM工具箱"
+    WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
+    WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\YSMToolbox.exe"
+    WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
+    WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+    WriteRegStr HKCU "${KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
+    WriteRegDWORD HKCU "${KEY}" "EstimatedSize" ${SIZE_KIB}
+    WriteRegDWORD HKCU "${KEY}" "NoModify" 1
+    WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
+  !endif
+SectionEnd
+
+Function un.onInit
+  !ifndef ISOLATED_TEST
+    SetShellVarContext current
+    SetRegView 64
+    ${If} $INSTDIR != "$LOCALAPPDATA\Programs\YSMToolbox"
+      MessageBox MB_OK|MB_ICONSTOP "请从原安装目录执行卸载。" /SD IDOK
+      Abort
+    ${EndIf}
+  !else
+    IfFileExists "$INSTDIR\.ysm-test-marker" +2
+    Abort
+  !endif
+FunctionEnd
+
+Section "Uninstall"
+  !include "${WORK}\directories.nsh"
+  SetOutPath "$TEMP"
+  ClearErrors
+  Delete "$INSTDIR\YSMToolbox.exe"
+  ${If} ${Errors}
+    MessageBox MB_OK|MB_ICONSTOP "无法移除主程序。请关闭 YSM工具箱后再卸载。" /SD IDOK
+    Abort
+  ${EndIf}
+  !include "${WORK}\remove.nsh"
+  !ifndef ISOLATED_TEST
+    Delete "$SMPROGRAMS\YSM工具箱.lnk"
+    DeleteRegKey HKCU "${KEY}"
+  !endif
+  Delete "$INSTDIR\Uninstall.exe"
+  RMDir "$INSTDIR"
+SectionEnd
