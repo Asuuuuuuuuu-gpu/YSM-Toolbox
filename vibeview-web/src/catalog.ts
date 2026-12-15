@@ -5,6 +5,31 @@ import {emptySimulation,stepSimulation} from './scheduler.ts';
 import {previewKey} from './library.ts';
 import {environment} from './playback.ts';
 import type {Target} from './types';
+import type {CSSProperties} from 'react';
+
+const colors=['#000000','#0000aa','#00aa00','#00aaaa','#aa0000','#aa00aa','#ffaa00','#aaaaaa',
+    '#555555','#5555ff','#55ff55','#55ffff','#ff5555','#ff55ff','#ffff55','#ffffff'];
+
+// Minecraft formatting belongs to the nameplate, outside the text measured
+// for wrapping. The same plain name is used for tooltips and button labels.
+export function catalogLabel(name:string){
+    const chunks=name.split(/\u00a7([0-9a-fk-or])/i);
+    const parts:{text:string;style:CSSProperties}[]=[];
+    let style:CSSProperties={};
+    for(let i=0;i<chunks.length;i+=2){
+        const code=chunks[i-1]?.toLowerCase();
+        if(code==='r')style={};
+        else if(code==='l')style={...style,fontWeight:700};
+        else if(code==='o')style={...style,fontStyle:'italic'};
+        else if(code==='n'||code==='m'){
+            const line=code==='n'?'underline':'line-through';
+            const previous=style.textDecorationLine||'';
+            if(!previous.includes(line))style={...style,textDecorationLine:(previous+' '+line).trim()};
+        }else if(code && code!=='k')style={color:colors[parseInt(code,16)]};
+        if(chunks[i])parts.push({text:chunks[i],style});
+    }
+    return {text:parts.map(part=>part.text).join(''),parts};
+}
 
 export function catalogActions(target:Target,animation?:string){
     return {

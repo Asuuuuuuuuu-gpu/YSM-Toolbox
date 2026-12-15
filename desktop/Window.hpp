@@ -4,6 +4,7 @@
 #include <deque>
 
 namespace toolbox {
+constexpr wchar_t liteOrigin[] = L"https://viewer.ysm-toolbox.invalid/";
 constexpr UINT handleRequest = WM_APP + 47;
 using Microsoft::WRL::Callback;
 
@@ -25,7 +26,8 @@ struct Window {
     bool ready = false, busy = false, closing = false, checkSent = false, checkOK = false;
     int requestedShow = SW_SHOWNORMAL;
 
-    explicit Window(bool smoke) : test(smoke), prefs(smoke ? fs::current_path() / L"test-profile" : userDirectory()) {}
+    explicit Window(bool smoke) : test(smoke), prefs(smoke ? fs::current_path() / L"test-profile" :
+        (lite ? userDirectory() / L"Lite" : userDirectory())) {}
 
     void failWindow(wstring reason) noexcept {
         if (closing || !error.empty()) return;
@@ -56,14 +58,14 @@ struct Window {
     void colors() {
         BOOL dark = night();
         DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark));
-        COLORREF caption = dark ? RGB(18,29,49) : RGB(244,248,253);
+        COLORREF caption = dark ? RGB(18,29,49) : RGB(241,242,244);
         COLORREF text = dark ? RGB(233,242,255) : RGB(22,42,72);
         DwmSetWindowAttribute(hwnd, 35, &caption, sizeof(caption));
         DwmSetWindowAttribute(hwnd, 36, &text, sizeof(text));
         if (controller) {
             ComPtr<ICoreWebView2Controller2> modern;
             if (SUCCEEDED(controller.As(&modern))) modern->put_DefaultBackgroundColor(dark
-                ? COREWEBVIEW2_COLOR{255,18,29,49} : COREWEBVIEW2_COLOR{255,244,248,253});
+                ? COREWEBVIEW2_COLOR{255,18,29,49} : COREWEBVIEW2_COLOR{255,241,242,244});
         }
     }
     void fit() {
@@ -122,7 +124,7 @@ struct Window {
         auto dpi = GetDpiForWindow(hwnd);
         auto px = [dpi](int value) { return MulDiv(value,dpi,96); };
         bool dark = night();
-        auto background = CreateSolidBrush(dark ? RGB(18,29,49) : RGB(244,248,253));
+        auto background = CreateSolidBrush(dark ? RGB(18,29,49) : RGB(241,242,244));
         FillRect(dc, &rect, background);
         DeleteObject(background);
         auto center = rect.bottom/2;
@@ -140,7 +142,7 @@ struct Window {
             DeleteObject(font);
         };
         line(L"YSM TOOLBOX",0,20,FW_BOLD,dark ? RGB(233,242,255) : RGB(22,42,72));
-        line(L"正在启动本地服务",34,13,FW_NORMAL,dark ? RGB(157,191,248) : RGB(65,95,145));
+        line(lite ? L"正在打开32位兼容版" : L"正在启动本地服务",34,13,FW_NORMAL,dark ? RGB(157,191,248) : RGB(65,95,145));
         EndPaint(hwnd, &ps);
     }
 
@@ -188,7 +190,7 @@ struct Window {
     void openView();
     void runChecks();
     void timer() {
-        service.pump();
+        if (!lite) service.pump();
         if (pending.valid() && pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             Bridge bridge{hwnd,prefs,service,test};
             send(bridge.complete(pending.get()));

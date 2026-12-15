@@ -1,6 +1,7 @@
 import {lazy,Suspense,useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Home} from './Home';
+import {android,standalone} from './platform';
 import {Backdrop,FlightProvider} from './Backdrop';
 import {PortraitGuide} from './Portraits';
 import {Icon,ToolboxMark} from './icons';
@@ -195,6 +196,7 @@ function App(){
     }
     const chooseFile=()=>desktop?void nativeChoose('choose.model'):file.current?.click();
     const chooseFolder=()=>{
+        if(android){chooseFile();return}
         refreshing.current=undefined;
         if(desktop)void nativeChoose('choose.folder');
         else folder.current?.click();
@@ -244,16 +246,16 @@ function App(){
                 <div className="tabs" ref={bar}>{renderedTabs.slice(1)}</div>
             </div>
             <div className="quick-actions">
-                <button className="quick-open" aria-label={active?'选择文件夹':'快速打开文件夹'} title="选择文件夹" onClick={chooseFolder}><Icon name="folder"/></button>
+                {!android&&<button className="quick-open" aria-label={active?'选择文件夹':'快速打开文件夹'} title="选择文件夹" onClick={chooseFolder}><Icon name="folder"/></button>}
                 <button className="quick-open" aria-label={active?'选择模型':'快速打开模型'} title="选择模型" onClick={chooseFile}><Icon name="cube"/></button>
-                <PortraitGuide refresh={()=>setRevision(n=>n+1)}/>
+                {!standalone&&<PortraitGuide refresh={()=>setRevision(n=>n+1)}/>}
                 <button className="theme" title={day?'切换到深色':'切换到浅色'} aria-label="切换明暗主题" aria-pressed={day}
                     onClick={()=>updateSettings({theme:day?'night':'day'})}>
                     <Icon name={day?'sun':'moon'}/>
                 </button>
             </div>
         </header>
-        <input hidden type="file" multiple ref={file} accept=".ysm,.mxc,.zip" onChange={e=>{
+        <input hidden type="file" multiple ref={file} accept={standalone?'.zip,application/zip':'.ysm,.mxc,.zip'} onChange={e=>{
             const selected=Array.from(e.target.files??[]);e.target.value='';for(const f of selected)open(single(f))}}/>
         <input hidden type="file" multiple ref={folder} onChange={e=>{
             const files=new Map(Array.from(e.target.files??[],f=>[f.webkitRelativePath,f]));e.target.value='';

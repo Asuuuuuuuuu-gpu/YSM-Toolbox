@@ -5,13 +5,22 @@ ManifestSupportedOS all
 SetCompressor zlib
 SetCompress force
 CRCCheck force
-Name "YSM工具箱"
 OutFile "${WORK}\YSMToolbox-Setup.exe"
-InstallDir "$LOCALAPPDATA\Programs\YSMToolbox"
-VIProductVersion "${VERSION}.0"
-VIAddVersionKey /LANG=2052 "ProductName" "YSM工具箱"
-VIAddVersionKey /LANG=2052 "FileDescription" "YSM工具箱 安装程序"
-VIAddVersionKey /LANG=2052 "FileVersion" "${VERSION}.0"
+!ifdef X86_LITE
+  !define APP_DIR "YSMToolboxLite"
+  !define APP_LABEL "YSM工具箱 32位兼容版"
+  !define REG_VIEW 32
+!else
+  !define APP_DIR "YSMToolbox"
+  !define APP_LABEL "YSM工具箱"
+  !define REG_VIEW 64
+!endif
+Name "${APP_LABEL}"
+InstallDir "$LOCALAPPDATA\Programs\${APP_DIR}"
+VIProductVersion "${FILE_VERSION}"
+VIAddVersionKey /LANG=2052 "ProductName" "${APP_LABEL}"
+VIAddVersionKey /LANG=2052 "FileDescription" "${APP_LABEL} 安装程序"
+VIAddVersionKey /LANG=2052 "FileVersion" "${FILE_VERSION}"
 VIAddVersionKey /LANG=2052 "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=2052 "LegalCopyright" "YSM Toolbox contributors"
 
@@ -19,19 +28,27 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "YSM Toolbox contributors"
 !include "x64.nsh"
 !include "WinVer.nsh"
 !include "FileFunc.nsh"
-!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\YSMToolbox"
+!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_DIR}"
 !define MUI_ICON "${APPICON}"
 !define MUI_UNICON "${APPICON}"
 !define MUI_ABORTWARNING
+!ifdef X86_LITE
+  !define MUI_WELCOMEPAGE_TITLE "安装 YSM工具箱 v${VERSION} · 32位兼容版"
+  !define MUI_WELCOMEPAGE_TEXT "此版本支持含 ysm.json 的源模型文件夹及 ZIP。读取 .ysm、.mxc、使用 Jolt 或导出请选桌面完整版。$\r$\n$\r$\n安装位置$\r$\n$INSTDIR$\r$\n$\r$\n需要 WebView2 和 WebGL 2。"
+!else ifdef ARM64_HOST
+  !define MUI_WELCOMEPAGE_TITLE "安装 YSM工具箱 v${VERSION} · ARM64 兼容版"
+  !define MUI_WELCOMEPAGE_TEXT "适用于 Windows 11 ARM64。界面使用 ARM64 原生程序，模型服务依赖系统的 x64 仿真。$\r$\n$\r$\n安装位置$\r$\n$INSTDIR$\r$\n$\r$\n请先关闭工具箱。需要 WebView2 和 WebGL 2。"
+!else
 !define MUI_WELCOMEPAGE_TITLE "安装 YSM工具箱 v${VERSION}"
 !define MUI_WELCOMEPAGE_TEXT "安装程序将为当前用户安装 YSM工具箱，并在开始菜单中创建快捷方式。$\r$\n$\r$\n安装位置$\r$\n$INSTDIR$\r$\n$\r$\n请先关闭工具箱。运行需要 WebView2 和支持 WebGL 2 的显卡，已包含 Java 运行环境。"
+!endif
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !ifndef ISOLATED_TEST
   !define MUI_FINISHPAGE_RUN "$INSTDIR\YSMToolbox.exe"
 !endif
 !insertmacro MUI_PAGE_FINISH
-!define MUI_UNCONFIRMPAGE_TEXT_TOP "将移除 YSM工具箱的程序文件和开始菜单快捷方式。用户配置、自行添加的立绘和模型会保留。请先关闭正在运行的工具箱。"
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "将移除 ${APP_LABEL} 的程序文件和开始菜单快捷方式。用户配置、自行添加的立绘和模型会保留。请先关闭正在运行的工具箱。"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_UNPAGE_FINISH
@@ -48,21 +65,34 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "YSM Toolbox contributors"
 !macroend
 
 Function .onInit
+  !ifdef X86_LITE
+  ${IfNot} ${AtLeastWin10}
+    MessageBox MB_OK|MB_ICONSTOP "此版本需要 Windows 10 或更新系统。" /SD IDOK
+    Abort
+  ${EndIf}
+  !else ifdef ARM64_HOST
+  ${IfNot} ${AtLeastWin11}
+  ${OrIfNot} ${IsNativeARM64}
+    MessageBox MB_OK|MB_ICONSTOP "此版本需要 Windows 11 ARM64 及 x64 仿真支持。" /SD IDOK
+    Abort
+  ${EndIf}
+  !else
   ${IfNot} ${AtLeastWin10}
   ${OrIfNot} ${IsNativeAMD64}
     MessageBox MB_OK|MB_ICONSTOP "此版本需要 Windows 10 或更新版本的 x64 系统。" /SD IDOK
     Abort
   ${EndIf}
+  !endif
   !ifdef ISOLATED_TEST
     StrCpy $INSTDIR "$EXEDIR\isolated"
   !else
-    StrCpy $INSTDIR "$LOCALAPPDATA\Programs\YSMToolbox"
+    StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${APP_DIR}"
     SetShellVarContext current
-    SetRegView 64
+    SetRegView ${REG_VIEW}
   !endif
 FunctionEnd
 
-Section "YSM工具箱"
+Section "${APP_LABEL}"
   !include "${WORK}\directories.nsh"
   IfFileExists "$INSTDIR\Uninstall.exe" occupied
   !include "${WORK}\check.nsh"
@@ -77,8 +107,8 @@ Section "YSM工具箱"
   !include "${WORK}\install.nsh"
   SetOutPath "$INSTDIR"
   !ifndef ISOLATED_TEST
-    CreateShortcut "$SMPROGRAMS\YSM工具箱.lnk" "$INSTDIR\YSMToolbox.exe"
-    WriteRegStr HKCU "${KEY}" "DisplayName" "YSM工具箱"
+    CreateShortcut "$SMPROGRAMS\${APP_LABEL}.lnk" "$INSTDIR\YSMToolbox.exe"
+    WriteRegStr HKCU "${KEY}" "DisplayName" "${APP_LABEL}"
     WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
     WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\YSMToolbox.exe"
     WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
@@ -93,8 +123,8 @@ SectionEnd
 Function un.onInit
   !ifndef ISOLATED_TEST
     SetShellVarContext current
-    SetRegView 64
-    ${If} $INSTDIR != "$LOCALAPPDATA\Programs\YSMToolbox"
+    SetRegView ${REG_VIEW}
+    ${If} $INSTDIR != "$LOCALAPPDATA\Programs\${APP_DIR}"
       MessageBox MB_OK|MB_ICONSTOP "请从原安装目录执行卸载。" /SD IDOK
       Abort
     ${EndIf}
@@ -115,7 +145,7 @@ Section "Uninstall"
   ${EndIf}
   !include "${WORK}\remove.nsh"
   !ifndef ISOLATED_TEST
-    Delete "$SMPROGRAMS\YSM工具箱.lnk"
+    Delete "$SMPROGRAMS\${APP_LABEL}.lnk"
     DeleteRegKey HKCU "${KEY}"
   !endif
   Delete "$INSTDIR\Uninstall.exe"

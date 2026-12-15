@@ -51,7 +51,7 @@ export interface Bundle {
     name:string;
     authors?:string[];
     previewAnimation?:string;
-    catalog?:{disableRotation:boolean;widthScale:number;heightScale:number;background?:string;foreground?:string};
+    catalog?:{disableRotation:boolean;widthScale:number;heightScale:number;background?:string;foreground?:string;displayName?:string};
     defaultTexture?:string;
     targets:Target[];
     source?:ModelSource;

@@ -1,6 +1,6 @@
 # YSM 工具箱技术说明
 
-本文对应 **v0.1.7，Windows x64**。面向需要编译、调试或扩展工具箱的开发者。使用方法见 [README](README.md)，上游项目和许可见 [第三方项目清单](THIRD_PARTY.md)。
+本文对应 **v0.1.7-r2，Windows x64**。面向需要编译、调试或扩展工具箱的开发者。使用方法见 [README](README.md)，上游项目和许可见 [第三方项目清单](THIRD_PARTY.md)。
 
 ## 1. 从输入到画面
 
@@ -39,10 +39,10 @@ Windows 宿主 ── WebView2 消息 ──┐
 
 使用 Windows x64、PowerShell 7.2 或更高版本、x64 JDK 17、Node.js 22.18 或更高版本和 npm。设置 `JAVA_HOME` 指向 JDK 根目录。Java 构建使用仓库的 Gradle Wrapper，前端使用 `package-lock.json` 固定依赖。首次构建需要下载依赖。
 
-**从同版本发行包恢复运行库**。 先下载并解压 v0.1.7 Windows 便携包，找到直接包含 `YSMToolbox.exe` 的文件夹。以下命令从源码仓库根目录执行，假设该文件夹名为 `YSMToolbox-v0.1.7-Windows-x64`，位于仓库的同级目录。根据实际解压位置调整第一行。
+**从同版本发行包恢复运行库**。 先下载并解压 v0.1.7-r2 Windows 便携包，找到直接包含 `YSMToolbox.exe` 的文件夹。以下命令从源码仓库根目录执行，假设该文件夹名为 `YSMToolbox-v0.1.7-r2-Windows-x64`，位于仓库的同级目录。根据实际解压位置调整第一行。
 
 ```powershell
-$package = (Resolve-Path -LiteralPath '..\YSMToolbox-v0.1.7-Windows-x64').Path
+$package = (Resolve-Path -LiteralPath '..\YSMToolbox-v0.1.7-r2-Windows-x64').Path
 pwsh -NoProfile -File .\desktop\restore-dependencies.ps1 -Package $package
 ```
 
@@ -79,7 +79,7 @@ $sample = (Resolve-Path -LiteralPath '.\sample.ysm').Path
 还需 Visual Studio 的 x64 C++ 桌面开发工具、Windows SDK 和本机 WebView2 运行时。先完成上节编译并停止开发服务。使用未占用的输出名称。
 
 ```powershell
-$name = 'YSMToolbox-v0.1.7-Windows-x64-local'
+$name = 'YSMToolbox-v0.1.7-r2-Windows-x64-local'
 pwsh -NoProfile -File .\desktop\build.ps1 -JavaHome $env:JAVA_HOME -Name $name
 $built = (Resolve-Path -LiteralPath ".\releases\$name").Path
 pwsh -NoProfile -File .\desktop\test.ps1 -Package $built -Registration -Recovery
@@ -158,7 +158,9 @@ Java 的 `ModelFormat.detect` 先匹配 MXC 文件头，再交给 `LegacyContain
 
 [CatalogPreview](vibeview-web/src/catalog.ts)为每张卡片保留独立的时钟、变量和控制器状态。基础动作读取 `properties.preview_animation`，依次匹配原名、`main/`、`extra/` 和其他同名动作，失败时尝试 `idle`。悬停、移出、选中分别使用 `hover`、`hover_fadeout` 和 `focus`。总览静音。
 
-卡片使用固定正交相机，保留作者设计的进场偏移。宽高缩放分别计算，清单缺省或值为 0.7 时继承玩家主几何的对应值。前后景来自 `gui_background` 和 `gui_foreground`。可见卡片共用一个 WebGL 渲染器，绘制后把画面复制到各自的 2D 画布，避免为每个模型单独申请 WebGL 上下文。
+卡片遵循 YSM 的 52 × 90 布局。`gui_background` 和 `gui_foreground` 覆盖整张卡片，角色画布位于两层之间，只占顶部 52 × 70。名称在最上层，居中叠在底部 20 个单位内，换行宽度为 45 个单位。窗口缩放时各层共享同一比例。`catalog.displayName` 从语言文件的 `metadata.name` 读取，优先使用 `zh_cn`，缺少该文件时尝试 `en_us`。没有译名时沿用清单名称。颜色和字形格式仅在显示时解析。
+
+角色使用固定正交相机，保留作者设计的进场偏移。宽高缩放分别计算，清单缺省或值为 0.7 时继承玩家主几何的对应值。可见卡片共用一个 WebGL 渲染器，绘制后把画面复制到各自的 2D 画布，避免为每个模型单独申请 WebGL 上下文。
 
 ## 6. 动画调度和 Molang
 

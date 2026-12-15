@@ -38,7 +38,7 @@ main[data-landing=false]>[role=tabpanel] { padding-top:var(--tab-height) }
 .tab [role=tab]:focus-visible { outline-offset:-3px }
 .quick-actions { display:flex; flex:1; flex-direction:column; gap:6px }
 .quick-actions>button { width:var(--rail-key); height:var(--rail-key); color:var(--sub) }
-.quick-actions .art-guide { margin-top:auto }
+.quick-actions .art-guide,.quick-actions:not(:has(.art-guide)) .theme { margin-top:auto }
 :is(.tab-group>.tab,.quick-actions>button) .icon { width:20px; height:20px; stroke-width:1.75 }
 .start,.library { flex:1; min-height:0; display:flex; flex-direction:column; position:relative; isolation:isolate }
 

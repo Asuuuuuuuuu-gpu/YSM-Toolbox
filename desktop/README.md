@@ -2,9 +2,9 @@
 
 ## 使用
 
-也可以直接下载[单文件安装程序](https://github.com/2428591372asu-cpu/YSM-Toolbox/releases/download/v0.1.7/YSMToolbox-v0.1.7-Windows-x64-Setup.exe)，按中文向导安装。安装目录为 `%LOCALAPPDATA%\Programs\YSMToolbox`，配置目录为 `%LOCALAPPDATA%\YSMToolbox`。重新安装前，先在 Windows 设置的应用列表中卸载旧版。备份自行添加的文件后再升级。
+也可以直接下载[单文件安装程序](https://github.com/2428591372asu-cpu/YSM-Toolbox/releases/download/v0.1.7-r2/YSMToolbox-v0.1.7-r2-Windows-x64-Setup.exe)，按中文向导安装。安装目录为 `%LOCALAPPDATA%\Programs\YSMToolbox`，配置目录为 `%LOCALAPPDATA%\YSMToolbox`。重新安装前，先在 Windows 设置的应用列表中卸载旧版。备份自行添加的文件后再升级。
 
-在 Windows 10 或 11 x64 上，将[v0.1.7 便携包](https://github.com/2428591372asu-cpu/YSM-Toolbox/releases/download/v0.1.7/YSMToolbox-v0.1.7-Windows-x64.zip)完整解压到新目录，打开 `YSMToolbox.exe`。请保留 `runtime`、`native`、`lib`、`web` 目录和随附许可。电脑需要可用的 Microsoft Edge WebView2 运行时和 WebGL 2 图形环境。应用自带 Java 17，正常使用无需安装 JDK、Node.js 或 Minecraft。
+在 Windows 10 或 11 x64 上，将[v0.1.7-r2 便携包](https://github.com/2428591372asu-cpu/YSM-Toolbox/releases/download/v0.1.7-r2/YSMToolbox-v0.1.7-r2-Windows-x64.zip)完整解压到新目录，打开 `YSMToolbox.exe`。请保留 `runtime`、`native`、`lib`、`web` 目录和随附许可。电脑需要可用的 Microsoft Edge WebView2 运行时和 WebGL 2 图形环境。应用自带 Java 17，正常使用无需安装 JDK、Node.js 或 Minecraft。
 
 如需在浏览器测试，双击同目录的 `start-web.bat`，启动后访问 [本机网页](http://127.0.0.1:17841/)。[触控操作及 Android 连接方式](../GUIDE.md#游戏模式触控)见项目说明。
 
@@ -17,12 +17,14 @@
 
 ## 构建
 
+单独构建 Windows x64 可使用下方命令。Windows 32位兼容版、ARM64 兼容版、Android APK 与网页端请参阅[多平台发布说明](../docs/跨平台发布.md)。
+
 使用 PowerShell 7.2 或更高版本。需要 Visual Studio 的 C++ 桌面开发工具、MSVC x64、Windows SDK 与含 C++/WinRT 的头文件，以及 Windows x64 JDK 17。默认优先使用 `C:\Program Files\Zulu\zulu-17`，其他 JDK 目录可以通过 `-JavaHome` 指定。构建机器还需要工程的 Java 与前端构建环境。
 
 从仓库根目录执行以下命令。把第一行的目录换成解压后含 `YSMToolbox.exe` 的实际路径。安装版也可将 `-Package` 指向应用安装目录。详细说明见[从源码构建](../TECHNICAL.md)。
 
 ```powershell
-pwsh.exe -File .\desktop\restore-dependencies.ps1 -Package .\releases\YSMToolbox-v0.1.7-Windows-x64
+pwsh.exe -File .\desktop\restore-dependencies.ps1 -Package .\releases\YSMToolbox-v0.1.7-r2-Windows-x64
 npm.cmd --prefix vibeview-web ci
 $env:JAVA_HOME = 'C:\Program Files\Zulu\zulu-17'
 .\vibeview-core\gradlew.bat -p vibeview-core installDist
@@ -49,10 +51,10 @@ pwsh.exe -File .\desktop\installer\build.ps1 -Package .\releases\YSMToolbox-Wind
 
 ## 验收
 
-未传入 `-Package` 时，两个验收脚本优先使用已解压的v0.1.7 便携包，再查找默认构建目录。检查其他版本请传入实际目录。第三版起的格式选择测试需要支持 `/api/export/check` 的本机服务。
+未传入 `-Package` 时，两个验收脚本优先使用已解压的v0.1.7-r2 便携包，再查找默认构建目录。检查其他版本请传入实际目录。第三版起的格式选择测试需要支持 `/api/export/check` 的本机服务。
 
 ```powershell
-$pkg = '.\releases\YSMToolbox-v0.1.7-Windows-x64'
+$pkg = '.\releases\YSMToolbox-v0.1.7-r2-Windows-x64'
 pwsh.exe -NoProfile -File .\desktop\test.ps1 -Package $pkg -Registration -Recovery
 pwsh.exe -NoProfile -File .\desktop\test-model.ps1 -Package $pkg -Model "$env:USERPROFILE\Downloads\homewool_phys.zip" -ExpectMxcPhysics -CheckV3
 ```
@@ -68,7 +70,7 @@ pwsh.exe -NoProfile -File .\desktop\test-model.ps1 -Package $pkg -Model "$env:US
 从工程根目录运行。先安装 `vibeview-web` 的依赖，使用 Node.js 22.18 或更高版本。测试信号和历史文件来自相邻 `YesSteveModel/src/verification/test/resources` 下的 `audio-fixtures` 与 `molang-instruction-fixtures`，发行包不含这些样本。`YSM_TEST_PACKAGE` 指向要验证的解压目录，脚本使用其中的 Java、原生库和静态网页。未设置时使用项目的 `installDist`、`dist` 与开发机的 Java 17。
 
 ```powershell
-$env:YSM_TEST_PACKAGE = (Resolve-Path -LiteralPath '.\releases\YSMToolbox-v0.1.7-Windows-x64').Path
+$env:YSM_TEST_PACKAGE = (Resolve-Path -LiteralPath '.\releases\YSMToolbox-v0.1.7-r2-Windows-x64').Path
 node --experimental-strip-types .\vibeview-web\tools\check-instructions.mjs
 node --experimental-strip-types .\vibeview-web\tools\check-audio.mjs
 ```
@@ -86,7 +88,7 @@ Edge 在隐藏窗口中静音运行，记录真实媒体元素的播放事件、
 
 使用上方环境设置。在项目根目录执行，截图只写入指定输出目录。`home` 检查起始页和两个导入入口，`recent` 模拟 10 条最近记录和 150% 像素缩放，`workspace` 使用带 Jolt 的物理样本，`wheel` 使用包含「日常动作」「鼓掌」「模型配置」的轮盘测试样本。轮盘检查覆盖每块 9 个点、空槽、齿轮和中心按钮。用回车键触发「鼓掌」后，依次点击八条分隔缝，确认当前动作保持不变。
 
-`gallery` 接受含可预览模型和可导出源模型的目录。默认每页 10 个。准备至少 10 个条目可检查 820 × 520 至 1920 × 1080 下的 5 列 × 2 行布局。超过 10 个条目还会验证下一页从 11 开始。测试暂停总览、打开首个模型、返回，直接比较每个可见模型画布的 RGBA 摘要。背景三角形独立运动，整页截图仅用于观察布局。
+`gallery` 接受含可预览模型和可导出源模型的目录。默认每页 10 个。准备至少 10 个条目可检查 820 × 520 至 1920 × 1080 下的 5 列 × 2 行布局。超过 10 个条目还会验证下一页从 11 开始。测试会在各分页规格下检查选模图层边界，确认前后景覆盖整张卡片、角色止于名字上方，并检查 320 × 640、390 × 760 手机视口的前两行。暂停总览后点击名称区域进入详情，返回时逐个比较可见模型画布的 RGBA 摘要。背景三角形独立运动，整页截图仅用于观察布局。
 
 ```powershell
 $shots = '.\.build-tools\browser\界面自检'

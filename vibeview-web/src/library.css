@@ -19,57 +19,62 @@
 .library-tools option { color:var(--ink); background:var(--panel) }
 .batch-tools { display:flex; gap:6px; flex-wrap:wrap }
 .batch-tools button { padding:5px 10px; font-size:12px }
-.library-scroll { overflow:auto; padding:4px var(--edge) 15px; flex:1; overscroll-behavior:contain; container-type:size }
-.model-grid { --gap:clamp(12px,1.2vw,20px); display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--gap) }
-.card-slot { --portrait:clamp(157px,50cqh - 122px,350px); position:relative; min-width:0 }
+.library-scroll { overflow:auto; padding:4px var(--edge) 15px; flex:1; min-height:0; overscroll-behavior:contain; container-type:size }
+.model-grid {
+  --columns:5; --rows:2; --gap:clamp(5px,min(1.1cqw,1.64cqh),14px);
+  --card-width:max(80px,calc((100cqh - (var(--rows) - 1) * var(--gap) - 1px) / var(--rows) * 52 / 90));
+  width:min(100%,calc(var(--columns) * (var(--card-width) + var(--gap)) - var(--gap)));
+  display:grid; grid-template-columns:repeat(var(--columns),minmax(0,1fr)); gap:var(--gap); margin-inline:auto;
+}
+@media(min-width:761px){
+  .model-grid[data-page-size="4"] { --columns:4; --rows:1 }
+  .model-grid[data-page-size="8"] { --columns:4 }
+  .model-grid[data-page-size="12"] { --columns:6 }
+  .model-grid[data-page-size="16"] { --columns:8 }
+  .model-grid[data-page-size="24"] { --columns:8; --rows:3 }
+}
+.card-slot { position:relative; min-width:0; aspect-ratio:52/90; container-type:inline-size }
 .model-card {
-  display:flex; flex-direction:column; position:relative; width:100%; height:100%; min-width:0; padding:0;
-  text-align:left; overflow:hidden; background:transparent; border:1px solid var(--line);
+  position:absolute; inset:0; width:100%; height:100%; display:block; padding:0; border:0; isolation:isolate;
+  background:#434242; color:#f3efe0;
 }
-.model-card:is(:enabled:hover,:focus-visible),.card-slot:has(.catalog-focus[aria-pressed=true]) .model-card {
-  border-color:var(--signal); color:var(--ink); box-shadow:var(--shadow);
+.card-slot:is(:hover,:focus-within,:has(.catalog-focus[aria-pressed=true]),.checked) .model-card:enabled {
+  outline:2px solid var(--signal); outline-offset:1px;
 }
-.card-top {
-  order:-1; flex:none; display:flex; gap:10px; width:100%; height:29px; padding-right:8px; align-items:center;
-  background:var(--field); color:var(--sub); font:11px var(--mono);
+/* The art covers all 52 × 90 units. Only the character stops above the nameplate. */
+.catalog-stage { position:absolute; inset:0; pointer-events:none; isolation:isolate }
+.catalog-stage img,.catalog-stage canvas { position:absolute; inset:0; width:100%; height:100% }
+.catalog-stage img { image-rendering:pixelated }
+.catalog-stage canvas { height:calc(100% * 70 / 90); z-index:1 }
+.catalog-front { z-index:2 }
+.card-name {
+  position:absolute; inset:auto 0 0; height:calc(100% * 20 / 90); display:grid; place-items:center;
+  color:#f3efe0; pointer-events:none;
 }
-.card-index {
-  display:grid; place-items:center; min-width:36px; align-self:stretch; padding:0 8px; font-weight:600;
-  background:var(--ground); color:var(--sub); border-right:1px solid var(--fine);
+.card-name strong {
+  width:calc(100% * 45 / 52); box-sizing:content-box; padding-inline:2cqw;
+  font:400 16.5cqw/1.05 'Cascadia Mono',Consolas,var(--display); letter-spacing:.03em; text-align:center;
+  word-break:break-all; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
 }
-.model-card:enabled:is(:hover,:focus-visible) .card-index,.card-slot:has(.catalog-focus[aria-pressed=true]) .card-index {
-  color:var(--marker); background:var(--selected);
+.card-name strong span { text-shadow:1.9cqw 1.9cqw color-mix(in srgb,currentColor 25%,black) }
+.card-choice,.catalog-focus {
+  position:absolute; top:5px; padding:4px 7px; background:#161d28e6; color:white;
+  border:1px solid #ffffff70; font:500 11px/1.3 var(--display);
 }
-.catalog-focus {
-  position:absolute; top:3px; right:5px; padding:3px 8px; display:flex; align-items:center; gap:5px; font-size:11px;
-  background:none; color:var(--signal); border:1px solid transparent;
-}
+.card-choice { left:5px }
+.catalog-focus { right:5px; display:flex; align-items:center; gap:4px; opacity:0; pointer-events:none }
 .catalog-focus .icon { width:12px; height:12px; stroke-width:2 }
-.catalog-focus:hover { background:var(--soft); border-color:var(--line) }
-.catalog-focus[aria-pressed=true] { color:var(--marker); background:var(--selected) }
-.portrait {
-  height:var(--portrait); width:100%; position:relative; overflow:hidden; display:grid; place-items:center;
-  background:color-mix(in srgb,var(--bg) 74%,transparent);
+.card-slot:is(:hover,:focus-within) .catalog-focus,.catalog-focus[aria-pressed=true] { opacity:1; pointer-events:auto }
+.catalog-focus:is(:hover,[aria-pressed=true]),.checked .card-choice { color:white; background:var(--accent) }
+@media(hover:none){
+  .catalog-focus { opacity:1; pointer-events:auto; min-height:32px }
 }
-.catalog-stage { position:absolute; height:100%; max-width:100%; aspect-ratio:52/70; overflow:hidden; pointer-events:none; isolation:isolate }
-.catalog-stage canvas,.catalog-stage img { position:absolute; inset:0; width:100%; height:100% }
-.catalog-stage img { height:calc(100% * 90 / 70); image-rendering:pixelated }
-.catalog-front { z-index:1 }
-.portrait:has(.card-error) .catalog-stage { opacity:0 }
-.card-collection { display:grid; justify-items:center; gap:10px; font-size:13px; color:var(--sub) }
-.card-collection .icon { width:42px; height:42px; color:var(--signal); stroke-width:1.25 }
-.checked .model-card { outline:2px solid var(--signal); outline-offset:-2px }
-.checked .model-card .card-index { font-size:15px; color:white; background:var(--accent) }
-.checked .card-top { background:var(--soft); color:var(--signal) }
-.card-meta { background:var(--panel); display:grid; align-items:center; gap:3px 12px; grid-template-columns:minmax(0,1fr) auto; width:100%; padding:10px 15px 12px; border-top:1px solid var(--fine) }
-.card-meta>* { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.card-meta strong { font:600 14px/1.5 var(--display) }
-.card-meta span { grid-column:1/-1; color:var(--sub); font:12px/1.28 var(--display) }
-.card-meta span+span { color:var(--muted); font-size:11px }
-.card-meta .icon { color:var(--muted); width:16px; transform:rotate(-45deg); transition:transform .2s var(--ease) }
-.model-card:enabled:hover .card-meta .icon { transform:translate(2px,-2px) rotate(-45deg); color:var(--signal) }
-.card-error,.card-pending { color:var(--sub); font-size:12px; padding:22px; line-height:1.7; word-break:break-word; max-height:80%; overflow:hidden }
-.card-error { color:var(--danger) }
+.card-collection,.card-error,.card-pending {
+  position:absolute; inset:0 0 calc(100% * 20 / 90); display:grid; place-content:center; justify-items:center;
+  gap:8px; font-size:clamp(11px,8cqw,15px); padding:6cqw; overflow:hidden; overflow-wrap:anywhere; line-height:1.5;
+}
+.card-collection .icon { width:24cqw; height:24cqw; stroke-width:1.25 }
+.card-error { color:#ffd1d1 }
 .pager { gap:6px; padding:12px 0 16px; border-top:1px solid var(--fine) }
 .pager span { color:var(--sub); font-size:12px; margin-right:auto }
 .pager button { padding:6px 9px; font-size:12px; min-width:30px; height:30px }
@@ -80,7 +85,6 @@
 .missing p { line-height:1.8; color:var(--sub); max-width:580px }
 
 @media(max-width:1050px){
-  .model-grid { grid-template-columns:repeat(3,minmax(0,1fr)) }
   .library-head { flex-wrap:wrap }
   .library-head h1 span { max-width:120px }
   .library { --edge:20px }
@@ -90,45 +94,18 @@
   .library-head .filter { width:100%; flex:1 0 100% }
   .library-tools { flex-wrap:wrap; gap:9px }
 }
-/* Fit two rows into the space left by the toolbar and pager, even in batch mode. */
-@media(min-width:761px){
-  .model-grid[data-page-size="10"] {
-    grid-template-columns:repeat(5,minmax(0,1fr));
-    grid-auto-rows:clamp(132px,(100cqh - var(--gap)) / 2,464px);
-  }
-  .model-grid[data-page-size="10"] .portrait { flex:1; min-height:0; container-type:size }
-  .model-grid[data-page-size="10"] .catalog-stage { height:min(100%,100cqw * 70 / 52) }
-  .model-grid[data-page-size="10"] .card-meta { flex:none; min-height:82px }
-  @container (max-height:560px) {
-    .model-grid[data-page-size="10"] .card-meta { min-height:65px; padding:5px 10px; row-gap:1px }
-  }
-  @container (max-height:420px) {
-    .model-grid[data-page-size="10"] .card-top { height:24px }
-    .model-grid[data-page-size="10"] .catalog-focus { top:1px }
-    .model-grid[data-page-size="10"] .card-meta { min-height:44px; padding:3px 9px; row-gap:0 }
-    .model-grid[data-page-size="10"] .card-meta strong { font-size:14px }
-    .model-grid[data-page-size="10"] .card-meta span+span { display:none }
-  }
-  @container (max-width:900px) {
-    .model-grid[data-page-size="10"] .card-top { gap:5px; font-size:10px }
-    .model-grid[data-page-size="10"] .card-index { min-width:29px; padding-inline:4px 8px }
-    .model-grid[data-page-size="10"] .catalog-focus { font-size:11px; padding-inline:4px }
-  }
-}
 @media(max-width:760px){
-  .model-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .library-scroll { padding-block:4px; margin-bottom:10px }
+  .model-grid { --columns:2; --gap:clamp(6px,2.8cqw,12px) }
+  @container (max-height:340px){
+    .model-grid { --rows:1 }
+  }
   .library { --edge:14px }
   .library-head { padding-block:14px 8px; gap:7px }
   .library-head button { font-size:12px; padding:7px 9px }
   .library-head h1 { gap:11px }
   .library-head h1 span { font-size:13px; padding-left:11px; max-width:44vw }
   .library-tools select { padding:4px 1px }
-  .card-meta { padding:10px; gap:5px }
-  .card-meta strong { font-size:14px }
-  .card-slot { --portrait:clamp(154px,45vw,246px) }
-  .card-index { min-width:29px; padding-inline:4px 8px }
-  .card-top { gap:6px; font-size:10px }
-  .catalog-focus { padding-inline:4px }
   .pager { padding:10px 0 }
   .pager button[aria-current] { display:none }
   .pager span { font-size:11px }
@@ -143,8 +120,6 @@
   .batch-tools button { flex:1; padding:6px 4px; font-size:11px }
   .pager button[aria-current] { display:none }
   .pager button:nth-child(n+3):not(:last-child) { display:none }
-  .card-slot { --portrait:clamp(145px,calc(54vw - 10px),210px) }
-  .card-meta span,.catalog-focus { font-size:11px }
 }
 @media(max-width:370px){
   .library-head button { gap:4px; padding:7px 4px; font-size:11px }

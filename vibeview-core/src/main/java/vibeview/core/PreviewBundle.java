@@ -25,7 +25,8 @@ public record PreviewBundle(int version, String name, String previewAnimation, S
         return result;
     }
 
-    public record Catalog(boolean disableRotation, float widthScale, float heightScale, String background, String foreground) {}
+    public record Catalog(boolean disableRotation, float widthScale, float heightScale, String background, String foreground,
+                          String displayName) {}
     @FunctionalInterface
     public interface Artwork { Image open(ImageProto item) throws IOException; }
 
@@ -33,9 +34,21 @@ public record PreviewBundle(int version, String name, String previewAnimation, S
         var settings = manifest.info().settings();
         var player = manifest.renderTargets().stream().filter(target -> "player".equals(target.targetId()))
             .findFirst().orElseThrow().settings();
+        // CatalogModelMetadata uses the selected language, or en_us if the file
+        // is absent. Leave the manifest name intact for inspection and export.
+        String displayName = null;
+        if (manifest.info().hasMetadata() && !manifest.info().metadataUnsafe().name().isBlank()) {
+            for (var language : manifest.info().languageFiles()) {
+                if ("zh_cn".equals(language.locale())) {
+                    displayName = language.entries().get("metadata.name");
+                    break;
+                }
+                if ("en_us".equals(language.locale())) displayName = language.entries().get("metadata.name");
+            }
+        }
         return new Catalog(settings.disablePreviewRotation(),player.widthScale(),player.heightScale(),
             settings.hasGuiBackground() ? artwork(settings.guiBackgroundUnsafe(),source) : null,
-            settings.hasGuiForeground() ? artwork(settings.guiForegroundUnsafe(),source) : null);
+            settings.hasGuiForeground() ? artwork(settings.guiForegroundUnsafe(),source) : null,displayName);
     }
 
     private static String artwork(ImageProto item, Artwork source) {

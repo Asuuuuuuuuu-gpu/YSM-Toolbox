@@ -30,6 +30,8 @@
 }
 .drop-hint .icon { width:15px; height:15px }
 .drop-hint::after { content:""; width:27px; height:9px; margin-left:auto; background:var(--hatch) }
+.lite-note { font-size:12px; line-height:1.7; color:var(--sub); margin:18px 0 0; width:20em; max-width:100% }
+.lite-note a { display:block; width:fit-content; margin-top:8px; color:var(--signal); text-underline-offset:3px }
 .start-body::before,.start-body::after {
   content:""; position:absolute; width:56px; height:32px; pointer-events:none;
   background:var(--dots); z-index:-1;

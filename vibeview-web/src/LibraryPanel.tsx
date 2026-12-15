@@ -1,10 +1,11 @@
 import {BatchDialog} from './BatchDialog';
+import {standalone,sourceOnly} from './platform';
 import {Backdrop} from './Backdrop';
 import type {Preferences} from './desktop';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {pageOf,pageSizes,readEntry,type Contents,type Entry} from './library';
 import {animate} from './clock';
-import {CatalogPreview,catalogActions} from './catalog';
+import {CatalogPreview,catalogActions,catalogLabel} from './catalog';
 import {Viewport} from './scene';
 import {Icon} from './icons';
 
@@ -120,34 +121,29 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
             return 1000/(hover||focus||selected?30:15);
         });
     },[active,visible,playing,draw,error]);
-    const label=bundle?.name||entry.label;
     const format=bundle?.format??entry.kind;
     const art=bundle?.catalog;
+    const name=art?.displayName?.trim()||bundle?.name?.trim()||entry.label;
+    const {text:label,parts}=useMemo(()=>catalogLabel(name),[name]);
     const anim=actions?.base?.slice(actions.base.indexOf('/')+1);
     const disabled=batch && readOnly;
-    return <div className={'card-slot'+(checked?' checked':'')}>
-      <button type="button" className="model-card" disabled={disabled} aria-pressed={batch?checked:undefined} title={anim?entry.path+' · 选模动画 '+anim:entry.path}
-        onClick={()=>open(entry,contents)}
+    const details=[number+' · '+label+' · '+format,bundle?.authors?.join(' / '),entry.path,anim&&'选模动画 '+anim,error]
+        .filter(Boolean).join('\n');
+    return <div className={'card-slot'+(checked?' checked':'')}
         onPointerEnter={()=>{interaction.current.hover=true}}
-        onPointerLeave={()=>{interaction.current.hover=false}}
+        onPointerLeave={()=>{interaction.current.hover=false}}>
+      <button type="button" className="model-card" data-index={number} disabled={disabled}
+        aria-pressed={batch?checked:undefined} title={details} onClick={()=>open(entry,contents)}
         onFocus={()=>{interaction.current.focus=true}} onBlur={()=>{interaction.current.focus=false}}>
-        <div className="portrait">
-            <div className="catalog-stage" ref={host}>
-                {art?.background&&<img src={art.background} alt="" onError={e=>e.currentTarget.hidden=true}/>}
-                {art?.foreground&&<img className="catalog-front" src={art.foreground} alt="" onError={e=>e.currentTarget.hidden=true}/>}
-            </div>
-            {group?<span className="card-collection"><Icon name="folder"/>打开总览 · {group.length} 个模型</span>:
-             error?<span className="card-error">{error}</span>:!bundle?<span className="card-pending">正在读取…</span>:null}
+        <div className="catalog-stage" ref={host}>
+            {art?.background&&<img className="catalog-back" src={art.background} alt="" onError={e=>e.currentTarget.hidden=true}/>}
+            {art?.foreground&&<img className="catalog-front" src={art.foreground} alt="" onError={e=>e.currentTarget.hidden=true}/>}
         </div>
-        <span className="card-top">
-            <span className="card-index">{batch?(disabled?'只读':checked?'✓':'○'):String(number).padStart(2,'0')}</span>
-            <span className="kind">{format}</span>
-        </span>
-        <div className="card-meta">
-            <strong>{label}</strong><Icon name="arrow"/>
-            <span>{bundle?.authors?.join(' / ')||entry.path}</span>
-            {bundle?.authors?.length?<span>{entry.path}</span>:null}
-        </div>
+        {group?<span className="card-collection"><Icon name="folder"/>打开总览 · {group.length} 个模型</span>:
+         error?<span className="card-error">{error}</span>:!bundle?<span className="card-pending">正在读取…</span>:null}
+        <span className="card-name"><strong>{parts.map(({text,style},i)=>
+            <span key={i} style={style}>{text}</span>)}</strong></span>
+        {batch&&<span className="card-choice">{disabled?'只读':checked?'✓ 已选':'选择'}</span>}
       </button>
       {!batch && !!actions?.focus && !error&&<button className="catalog-focus" type="button"
           aria-label={'选中预览 '+label} aria-pressed={selected}
@@ -196,7 +192,7 @@ export function Library({name,entries,active,open,settings,update,refresh,summar
         <div className="library-head">
             <div><h1>模型总览 <span title={name}>{name}</span></h1></div>
             {refresh&&<button className="library-refresh" title="重新扫描目录" onClick={refresh}><Icon name="refresh"/>刷新</button>}
-            {(batch||entries.some(exportable))&&<button className="choose-batch" aria-pressed={batch} onClick={()=>{setBatch(!batch);setMarked(new Set())}}><Icon name={batch?'close':'download'}/>{batch?'退出选择':'批量导出'}</button>}
+            {!standalone&&(batch||entries.some(exportable))&&<button className="choose-batch" aria-pressed={batch} onClick={()=>{setBatch(!batch);setMarked(new Set())}}><Icon name={batch?'close':'download'}/>{batch?'退出选择':'批量导出'}</button>}
             <button type="button" className="catalog-toggle" onClick={()=>setPlaying(!playing)}>
                 <Icon name={playing?'pause':'play'}/>{playing?'暂停预览':'播放预览'}
             </button>
@@ -225,7 +221,7 @@ export function Library({name,entries,active,open,settings,update,refresh,summar
                 <div className="missing"><Icon name="folder"/>
                     <h2>{entries.length?'没有匹配的模型':'未在此目录中找到模型'}</h2>
                     {entries.length?<button onClick={()=>{setQuery('');changePage(1)}}>清除筛选</button>:
-                        <p>可读取 .ysm、.mxc、.zip，以及含 ysm.json 或 main.json 和 arm.json 的目录。</p>}
+                        <p>{standalone?sourceOnly:'可读取 .ysm、.mxc、.zip，以及含 ysm.json 或 main.json 和 arm.json 的目录。'}</p>}
                 </div>}
         </div>
         <nav className="pager" aria-label="模型分页">
@@ -235,6 +231,6 @@ export function Library({name,entries,active,open,settings,update,refresh,summar
                 <button key={n} aria-current={n===page?'page':undefined} onClick={()=>changePage(n)}>{n}</button>)}
             <button disabled={page===pages} onClick={()=>changePage(page+1)}>下一页</button>
         </nav>
-        {exporting&&<BatchDialog entries={chosen} close={()=>setExporting(false)}/>}
+        {!standalone&&exporting&&<BatchDialog entries={chosen} close={()=>setExporting(false)}/>}
     </section>
 }

@@ -1,6 +1,6 @@
 # Windows x64 安装程序
 
-下载发行版中的 `YSMToolbox-v0.1.7-Windows-x64-Setup.exe`，运行简体中文安装向导。程序安装在当前用户的 `%LOCALAPPDATA%\Programs\YSMToolbox`，开始菜单会增加「YSM工具箱」。默认不请求管理员权限。运行环境要求见[项目说明](../../README.md)。
+下载发行版中的 `YSMToolbox-v0.1.7-r2-Windows-x64-Setup.exe`，运行简体中文安装向导。程序安装在当前用户的 `%LOCALAPPDATA%\Programs\YSMToolbox`，开始菜单会增加「YSM工具箱」。默认不请求管理员权限。运行环境要求见[项目说明](../../README.md)。
 
 关闭应用后，可从 Windows「设置 → 应用」卸载，也可以运行安装目录下的 `Uninstall.exe`。重新安装前请先卸载已有的安装版。若目标路径已有同名文件，安装会停止，避免覆盖已有内容。
 
@@ -12,7 +12,7 @@
 
 ```powershell
 $package = (Resolve-Path -LiteralPath '.\releases\YSMToolbox-Windows-x64').Path
-$output = Join-Path (Get-Location).Path 'releases\YSMToolbox-v0.1.7-Windows-x64-Setup.exe'
+$output = Join-Path (Get-Location).Path 'releases\YSMToolbox-v0.1.7-r2-Windows-x64-Setup.exe'
 .\desktop\installer\build.ps1 -Package $package -Output $output
 Get-FileHash -LiteralPath $output -Algorithm SHA256
 ```

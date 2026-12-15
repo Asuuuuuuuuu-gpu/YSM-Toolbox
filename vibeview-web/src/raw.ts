@@ -1,4 +1,5 @@
 import {materialize} from './desktop.ts';
+import {edition,standalone,sourceOnly} from './platform.ts';
 import {readWheel} from './wheel.ts';
 import {Vector3,Euler,MathUtils} from 'three';
 import {unzipSync} from 'fflate';
@@ -144,6 +145,7 @@ async function dataURL(file:Blob):Promise<string>{
     return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(file)});
 }
 async function normalize(body:Blob,endpoint:string):Promise<Bundle>{
+    if(standalone)throw Error(sourceOnly);
     const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body});
     if(!response.ok) throw Error((await response.text()).slice(0,300));
     const bundle=await response.json();
@@ -206,6 +208,7 @@ export async function readFiles(files:Map<string,File>,archiveName?:string):Prom
         if(key.startsWith(prefix))members.set(key===manifests[0]?'ysm.json':key.slice(prefix.length),file);
     }
     if(!manifests.length){
+        if(standalone)throw Error(sourceOnly);
         // The local YSM parser supplies the historical defaults. Keep the original files for export.
         const source={name:rootName||'模型',files:members};
         const body=await packageSource(source);
@@ -250,7 +253,9 @@ export async function readFiles(files:Map<string,File>,archiveName?:string):Prom
     for(const {id,spec,kind,matches} of definitions){
         const target:Target={id,functions,kind,matches,originVersion:m.properties?.origin_ver??m.properties?.originVer,forceCulling:m.properties?.all_cutout===true,
             textures:Object.create(null),geometry:Object.create(null),animations:Object.create(null)};
-        if(id==='player' && spec.physics){
+        if(id==='player' && spec.physics && standalone){
+            warnings.push('此模型包含 Jolt 物理。'+edition+'可预览动作和拖动响应，刚体解算请使用 Windows 完整版。');
+        }else if(id==='player' && spec.physics){
             try{
                 const file=get(spec.physics.replaceAll('\\','/').replace(/^\.\//,''));
                 const source=(await file.text()).replace(/^\uFEFF/,'');
@@ -294,7 +299,13 @@ export async function readFiles(files:Map<string,File>,archiveName?:string):Prom
         if(skins.some(t=>typeof t==='string'||t?.uv) && !Object.keys(target.textures).length)throw Error(warnings.at(-1)??'没有可用贴图');
         targets.push(target);
     }
-    const name=m.metadata?.name||rootName||'模型';
+    const hasName=typeof m.metadata?.name==='string' && !!m.metadata.name.trim();
+    const name=hasName?m.metadata.name:rootName||'模型';
+    // Match the Chinese catalog label used by the packaged-model reader.
+    // Optional translation files must never prevent opening the model.
+    const languages=(String(m.files.language_path??'').trim()||'lang').replaceAll('\\','/').replace(/^\.\//,'').replace(/\/+$/,'');
+    const language=members.get(languages+'/zh_cn.json')??members.get(languages+'/en_us.json');
+    const localized=hasName&&language?(await json(language).catch(()=>null))?.['metadata.name']:undefined;
     const thumbnail=members.get(m.properties?.thumbnail);
     const source={name:rootName||name,files:members,thumbnail:thumbnail && await materialize(thumbnail)};
     const authors=Array.isArray(m.metadata?.authors)?m.metadata.authors.map((a:Raw)=>a?.name).filter((n:unknown)=>typeof n==='string'):[];
@@ -310,6 +321,7 @@ export async function readFiles(files:Map<string,File>,archiveName?:string):Prom
         return typeof value==='number' && Number.isFinite(value) && value>0?value:.7;
     };
     const catalog={disableRotation:properties.disable_preview_rotation===true,
+        displayName:typeof localized==='string'?localized:undefined,
         widthScale:scale(properties.width_scale,playerDescription?.ysm_width_scale),
         heightScale:scale(properties.height_scale,playerDescription?.ysm_height_scale),
         background:await artwork(properties.gui_background),foreground:await artwork(properties.gui_foreground)};
@@ -347,6 +359,7 @@ export async function archiveFiles(file:File):Promise<Map<string,File>>{
 
 export async function openFile(file:File):Promise<Bundle>{
     if(/\.zip$/i.test(file.name))return readFiles(await archiveFiles(file),file.name.slice(0,-4));
+    if(standalone)throw Error(sourceOnly);
     const bundle=await normalize(await materialize(file),'/api/normalize');
     return {...bundle,name:bundle.name||file.name};
 }

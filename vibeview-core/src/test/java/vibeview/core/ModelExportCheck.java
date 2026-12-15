@@ -459,7 +459,8 @@ public final class ModelExportCheck {
                     "stand":{"animations":["idle"],"on_entry":["v.ready ? {","v.size=1;","};"],
                         "sound_effects":[{"effect":"enter"}],"blend_transition":0.2}}}}}
                 """);
-            Files.writeString(Files.createDirectory(dir.resolve("lang")).resolve("zh_cn.json"),"{\"demo\":\"测试\"}");
+            Files.writeString(Files.createDirectory(dir.resolve("lang")).resolve("zh_cn.json"),
+                "{\"demo\":\"测试\",\"metadata.name\":\"选模中文名\"}");
             Files.writeString(Files.createDirectory(dir.resolve("functions")).resolve("TestFn.molang"),"return 7;");
             // Force more than one zstd block and many variable-length stream chunks.
             var image = new BufferedImage(256, 256, BufferedImage.TYPE_INT_ARGB);
@@ -472,6 +473,7 @@ public final class ModelExportCheck {
             if (!"2.4.2-snapshot-21".equals(bundle.originVersion()))
                 throw new AssertionError("Expected legacy behavior level 18, received " + bundle.originVersion());
             var catalog = bundle.catalog();
+            if (!"选模中文名".equals(catalog.displayName())) throw new AssertionError("Missing localized card name");
             if (!catalog.disableRotation() || catalog.heightScale() != 1.25f || catalog.widthScale() != 0.42f
                 || !bundle.targets().get(0).forceCulling()) throw new AssertionError("Wrong v3 card scales or flags: " + catalog);
             if (!bundle.wheel().entries().equals(java.util.List.of(new PreviewWheel.Item("action","测试动作"))))

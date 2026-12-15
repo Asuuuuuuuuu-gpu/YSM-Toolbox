@@ -1,0 +1,41 @@
+import {createRequire} from 'node:module';
+import {createServer} from 'node:http';
+import {readFileSync, mkdirSync} from 'node:fs';
+import {join,resolve,extname} from 'node:path';
+import assert from 'node:assert/strict';
+const {chromium}=createRequire(import.meta.url)('playwright-core');
+const root=resolve(process.argv[2]),out=resolve(process.argv[3]);
+mkdirSync(out,{recursive:true});
+const prefix='/YSM-Toolbox/';
+const server=createServer((req,res)=>{
+    const path=req.url.slice(prefix.length);
+    if(!req.url.startsWith(prefix)||path.includes('..')||!/^[\w./-]*$/.test(path))return res.writeHead(404).end();
+    const file=join(root,path,path.endsWith('/')||!path?'index.html':'');
+    try{
+        const bytes=readFileSync(file);
+        const mime={'.css':'text/css','.html':'text/html','.js':'text/javascript','.svg':'image/svg+xml'}[extname(file)];
+        res.writeHead(200,{'Content-Type':(mime||'text/plain')+'; charset=utf-8'}).end(bytes);
+    }catch{res.writeHead(404).end()}
+});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+let browser;
+try{
+    browser=await chromium.launch({channel:'msedge',headless:true});
+    const page=await browser.newPage();
+    const issues=[];
+    page.on('pageerror',e=>issues.push(e.message));
+    page.on('response',r=>{if(!r.ok())issues.push(r.url())});
+    await page.goto('http://127.0.0.1:'+server.address().port+prefix);
+    for(const width of [1440,960,768,390,320]){
+        await page.setViewportSize({width,height:900});
+        await page.emulateMedia({colorScheme:width===960?'dark':'light'});
+        assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth));
+        await page.screenshot({path:join(out,'site-'+width+'.png'),fullPage:true});
+    }
+    await page.getByRole('link',{name:/打开网页版/}).click();
+    await page.getByText('打开模型 ZIP',{exact:true}).waitFor({timeout:6000});
+    await page.getByRole('link',{name:'查看桌面版'}).click();
+    await page.getByRole('heading',{name:'YSM 工具箱'}).waitFor({timeout:6000});
+    assert.deepEqual(issues,[]);
+    console.log('Landing page and return links OK');
+} finally {await browser?.close();server.close()}

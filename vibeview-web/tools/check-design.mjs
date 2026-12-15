@@ -43,7 +43,7 @@ await withPreview(async(_call,url)=>{
                 return [width,height,...new Uint8Array(hash)];
             })));
             await button('播放预览').click();
-            await delay(420);
+            await delay(2600); // Let the animated entrances finish before freezing the gallery.
             await button('暂停预览').click();
             await button('播放预览').waitFor();
             await delay(200);
@@ -53,7 +53,9 @@ await withPreview(async(_call,url)=>{
             const backdrop=await vertices();
             await delay(360);
             assert.deepEqual(await frames(),frozen,'暂停期间模型画布发生变化');
-            await page.locator('.library:visible .model-card:has(canvas)').first().click();
+            const first=page.locator('.library:visible .model-card:has(canvas)').first();
+            const rect=await first.boundingBox();
+            await first.click({position:{x:rect.width/2,y:rect.height*80/90}});
             await page.locator('.canvas canvas:visible').waitFor({timeout:60000});
             await page.waitForFunction(()=>!document.querySelector('.catalog-stage canvas'));
             await button('返回总览').click();
@@ -74,7 +76,7 @@ await withPreview(async(_call,url)=>{
             assert(await layer.evaluate(el=>el.clientWidth>0 && el.clientHeight>0 &&
                 getComputedStyle(el).pointerEvents==='none' && !!el.querySelector('polygon[points]')),name+' 背景尺寸或交互错误');
             const bounds=await page.evaluate(()=>{
-                const targets=['html','body','main','.start','.start-body','.library','.workspace','.inspector','dialog[open]','.viewer-bar','footer','.card-top','.library-head','.library-tools','.wheel-sheet','.recent-folders','.intro'];
+                const targets=['html','body','main','.start','.start-body','.library','.workspace','.inspector','dialog[open]','.viewer-bar','footer','.catalog-stage','.library-head','.library-tools','.wheel-sheet','.recent-folders','.intro'];
                 const faults=targets.flatMap(selector=>{
                     const el=document.querySelector(selector);
                     return el?.clientWidth && el.scrollWidth>el.clientWidth+1?[[selector,el.scrollWidth,el.clientWidth]]:[];
@@ -179,10 +181,13 @@ await withPreview(async(_call,url)=>{
             await canvas.waitFor({timeout:60000});
             await page.locator('.resources .stats').last().waitFor();
             await checkDrift();
+            const stageColor=()=>page.locator('.stage:visible').evaluate(el=>getComputedStyle(el).backgroundColor);
+            assert.equal(await stageColor(),await page.locator('main').evaluate(el=>getComputedStyle(el).backgroundColor));
             await capture('viewer');
             const width=async()=>Math.round((await canvas.boundingBox()).width);
             const original=await width();
             await button('对比背景').click();
+            assert.equal(await stageColor(),'rgb(35, 35, 35)');
             await button('收起面板').click();
             await page.waitForFunction(w=>document.querySelector('.canvas canvas').clientWidth>w,original);
             assert.equal(await page.locator('.inspector').isVisible(),false);
@@ -263,7 +268,7 @@ await withPreview(async(_call,url)=>{
             await page.locator('.model-card').first().waitFor({timeout:60000});
             // Offscreen cards are lazy. Wait for the first render of every
             // visible model, not just for the directory scan to finish.
-            await page.waitForFunction(()=>{
+            const waitForVisibleCards=()=>page.waitForFunction(()=>{
                 const grid=document.querySelector('.library:not([hidden]) .library-scroll');
                 if(!grid)return false;
                 const view=grid.getBoundingClientRect();
@@ -273,12 +278,47 @@ await withPreview(async(_call,url)=>{
                 });
                 return visible.length>0 && visible.every(card=>card.querySelector('canvas[data-animation],.card-collection,.card-error'));
             },null,{timeout:60000});
+            await waitForVisibleCards();
             await page.locator('.library:visible .catalog-stage canvas').first().waitFor();
             await checkGalleryPause();
             await capture('gallery');
             const libraryPage=page.locator('.library:visible');
             const cards=libraryPage.locator('.model-card');
+            // Only the character is cropped at y=70. Both layers of artwork must
+            // meet the edges of the card, even with fractional CSS pixel sizes.
+            async function checkCatalogFrames(){
+                const issues=await cards.evaluateAll(nodes=>nodes.flatMap(card=>{
+                    const r=card.getBoundingClientRect(),bad=[];
+                    const near=(a,b)=>Math.abs(a-b)<1;
+                    if(!near(r.width*90/52,r.height))bad.push('卡片比例');
+                    for(const el of card.querySelectorAll('.catalog-stage,img:not([hidden]),canvas,.card-name')){
+                        const inner=el.getBoundingClientRect();
+                        const top=r.top+(el.matches('.card-name')?70:0)*r.height/90;
+                        const bottom=el.matches('canvas')?r.top+70*r.height/90:r.bottom;
+                        if(!near(inner.left,r.left)||!near(inner.right,r.right)||!near(inner.top,top)||!near(inner.bottom,bottom)){
+                            bad.push(el.className||el.tagName);
+                        }
+                    }
+                    const text=card.querySelector('.card-name strong').getBoundingClientRect();
+                    if(text.top<r.top+70*r.height/90-1||text.bottom>r.bottom+1)bad.push('名称越界');
+                    if(/\u00a7[0-9a-fk-or]/i.test(card.querySelector('.card-name').textContent))bad.push('名称格式代码');
+                    return bad.map(reason=>[card.dataset.index,reason]);
+                }));
+                assert.deepEqual(issues,[],'选模图层没有按 52 × 90 等比对齐');
+            }
+            await checkCatalogFrames();
             assert.equal(await libraryPage.getByLabel('每页数量').inputValue(),'10');
+            const focusSlot=libraryPage.locator('.card-slot:has(.catalog-focus)').first();
+            if(await focusSlot.count()){
+                await focusSlot.hover();
+                const preview=focusSlot.locator('.catalog-focus');
+                for(const pressed of ['true','false']){
+                    await preview.click();
+                    assert.equal(await preview.getAttribute('aria-pressed'),pressed);
+                    await checkCatalogFrames();
+                }
+                await page.mouse.move(0,0);
+            }
             if(await cards.count()===10){
                 const checkGrid=async()=>{
                     const layout=await libraryPage.evaluate(el=>{
@@ -290,39 +330,62 @@ await withPreview(async(_call,url)=>{
                             overflow:scroll.scrollHeight-scroll.clientHeight};
                     });
                     assert.deepEqual(layout,{columns:5,rows:2,fits:true,overflow:0});
+                    await checkCatalogFrames();
                 };
                 await checkGrid();
-                for(const [w,h] of [[1920,1080],[1280,720],[820,520],[1440,900]]){
+                for(const [w,h] of [[1920,1080],[1280,720],[820,520],[877,1041],[1440,900]]){
                     await change(w,h);
                     await checkGrid();
                     if(w===1280)await capture('gallery-720');
                 }
+                await theme();
+                await checkGrid();
+                await capture('gallery-dark');
+                await theme();
                 const next=libraryPage.getByRole('button',{name:'下一页',exact:true});
                 if(await next.isEnabled()){
                     await next.click();
-                    await libraryPage.locator('.card-index').filter({hasText:/^11$/}).waitFor();
+                    await libraryPage.locator('.model-card[data-index="11"]').waitFor();
                     await libraryPage.locator('.model-card:has(.card-pending)').first().waitFor({state:'detached',timeout:60000});
                     assert.equal(await libraryPage.locator('.card-error').count(),0);
                     const total=Number((await libraryPage.locator('.pager span').textContent()).match(/\d+/)[0]);
                     assert.equal(await cards.count(),Math.min(10,total-10));
+                    await checkCatalogFrames();
                     await capture('gallery-page2');
                     await libraryPage.getByRole('button',{name:'上一页',exact:true}).click();
-                    await libraryPage.locator('.card-index').filter({hasText:/^01$/}).waitFor();
+                    await libraryPage.locator('.model-card[data-index="1"]').waitFor();
                     await libraryPage.locator('.model-card:has(.card-pending)').first().waitFor({state:'detached',timeout:60000});
                     await checkGrid();
                 }
             }
-            await change(390,760);
+            const checkPhone=async(width,height)=>{
+                await change(width,height);
+                await checkCatalogFrames();
+                const fits=await libraryPage.evaluate(el=>{
+                    const scroll=el.querySelector('.library-scroll').getBoundingClientRect();
+                    const shown=[...el.querySelectorAll('.model-card')].slice(0,4).map(card=>card.getBoundingClientRect());
+                    return new Set(shown.map(r=>r.left)).size<=2 && shown.every(r=>r.bottom<=scroll.bottom+1);
+                });
+                assert(fits,'手机总览的前两行应完整显示名字');
+            };
+            await checkPhone(390,760);
             await capture('gallery-phone');
             await change(1280,800);
             await button('批量导出').click();
             await button('选择本页').click();
+            await checkCatalogFrames();
             await capture('selection');
             await button('退出选择').click();
-            await change(320,640);
+            await checkPhone(320,640);
             await capture('gallery-tiny');
             await change(820,520);
+            await checkCatalogFrames();
             await capture('gallery-compact');
+            for(const count of ['4','8','12','16','24','10']){
+                await libraryPage.getByLabel('每页数量').selectOption(count);
+                await waitForVisibleCards();
+                await checkCatalogFrames();
+            }
         }
         if(group==='wheel'||(group==='all'&&extraSample)){
             await page.goto(url);

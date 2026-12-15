@@ -5,6 +5,13 @@ native-cache/
 **/build/
 node_modules/
 dist/
+/vibeview-web/dist-pages/
+/vibeview-web/dist-android/
+/vibeview-web/dist-win32/
+*.apk
+*.jks
+*.keystore
+*.p12
 /releases/
 /vibeview-core/libs/
 /vibeview-core/native/

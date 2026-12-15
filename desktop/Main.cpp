@@ -5,7 +5,7 @@ namespace toolbox {
 void Window::protectView() {
     ComPtr<ICoreWebView2Settings> settings;
     winrt::check_hresult(view->get_Settings(&settings));
-    winrt::check_hresult(settings->put_IsWebMessageEnabled(TRUE));
+    winrt::check_hresult(settings->put_IsWebMessageEnabled(!lite));
     winrt::check_hresult(settings->put_AreHostObjectsAllowed(FALSE));
     settings->put_AreDefaultContextMenusEnabled(FALSE);
     settings->put_AreDevToolsEnabled(FALSE);
@@ -47,7 +47,8 @@ void Window::protectView() {
                 TaskString address;
                 if (SUCCEEDED(args->get_Request(&request)) && request && SUCCEEDED(request->get_Uri(&address.value)) && address) {
                     const wstring_view value(address.value);
-                    if (value.starts_with(url) || value.starts_with(L"blob:" + url) || value.starts_with(L"data:")) return;
+                    const wstring origin = lite ? liteOrigin : url;
+                    if (value.starts_with(origin) || value.starts_with(L"blob:" + origin) || value.starts_with(L"data:")) return;
                 }
                 ComPtr<ICoreWebView2WebResourceResponse> blocked;
                 winrt::check_hresult(environment->CreateWebResourceResponse(nullptr, 403, L"Local only", L"", &blocked));
@@ -94,6 +95,13 @@ void Window::openView() {
                             require(SUCCEEDED(result) && ctrl, L"无法初始化桌面窗口。请检查 WebView2 运行时。");
                             controller = ctrl;
                             winrt::check_hresult(controller->get_CoreWebView2(&view));
+                            if (lite) {
+                                ComPtr<ICoreWebView2_3> mapping;
+                                winrt::check_hresult(view.As(&mapping));
+                                winrt::check_hresult(mapping->SetVirtualHostNameToFolderMapping(
+                                    L"viewer.ysm-toolbox.invalid",(directory / L"web").c_str(),
+                                    COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY));
+                            }
                             colors();
                             fit();
                             protectView();
@@ -106,11 +114,24 @@ void Window::openView() {
         });
     const auto profile = prefs.directory / L"WebView2";
     auto hr = CreateCoreWebView2EnvironmentWithOptions(nullptr, profile.c_str(), nullptr, callback.Get());
-    require(SUCCEEDED(hr), L"没有可用的 Microsoft Edge WebView2 运行时。请先安装 x64 版运行时。");
+    require(SUCCEEDED(hr), L"没有可用的 Microsoft Edge WebView2 运行时。请先安装与系统架构匹配的运行时。");
 }
 
 void Window::runChecks() {
     checkSent = true;
+    if (lite) {
+        winrt::check_hresult(view->ExecuteScript(
+            L"!!document.querySelector('.start-version')?.textContent.includes('32位兼容版') && !!document.createElement('canvas').getContext('webgl2')",
+            Callback<ICoreWebView2ExecuteScriptCompletedHandler>([this](HRESULT hr, LPCWSTR value) -> HRESULT {
+                return guarded([&] {
+                    require(SUCCEEDED(hr),L"无法验证32位兼容版窗口。");
+                    if (!value || wstring_view(value) != L"true") { checkSent = false; return; }
+                    checkOK = true;
+                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                });
+            }).Get()));
+        return;
+    }
     const wstring folder(JsonValue::CreateStringValue(testFolder).Stringify());
     const wstring probe = L"((selectedPath)=>{" + wstring(LR"JS(
         (() => {
@@ -213,7 +234,10 @@ int run(HINSTANCE instance, bool test, bool verifyRegister, bool restore) {
     bool registered = false;
     try {
         if (restore) require(preferencesRestored,L"重启未恢复测试配置。");
-        app.service.start(app.directory,app.prefs.directory);
+        if (lite) {
+            app.url = wstring(liteOrigin) + L"index.html";
+            app.openView();
+        } else app.service.start(app.directory,app.prefs.directory);
         require(SetTimer(app.hwnd,1,50,nullptr) != 0,L"无法初始化服务监控。");
         MSG msg{};
         while (GetMessageW(&msg,nullptr,0,0) > 0) {

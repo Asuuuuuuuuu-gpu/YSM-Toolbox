@@ -1,11 +1,12 @@
 import {pageSize as defaultPageSize,pageSizes} from './library.ts';
+import {standalone} from './platform.ts';
 
 export interface DesktopGrant {id:string;type:'choose.model'|'choose.folder'|'choose.output';path:string;name:string}
 interface WebView {
     postMessage(data:{id:string;type:string;data:object}):void;
     addEventListener(name:'message',handler:(event:MessageEvent)=>void):void;
 }
-const bridge=(globalThis as typeof globalThis & {chrome?:{webview?:WebView}}).chrome?.webview;
+const bridge=standalone?undefined:(globalThis as typeof globalThis & {chrome?:{webview?:WebView}}).chrome?.webview;
 export const desktop=!!bridge;
 let seq=0;
 const callbacks=new Map<string,{success:(data:any)=>void;reject:(e:Error)=>void}>();

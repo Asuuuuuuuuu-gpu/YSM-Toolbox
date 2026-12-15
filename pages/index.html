@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="在本机预览 YSM 模型，调试动画、Molang 与物理。下载 Windows 版或用浏览器直接打开源模型。">
+  <title>YSM 工具箱 · 模型预览与调试</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <header><nav>
+    <a class="brand" href="./"><img src="mark.svg" alt="" width="25" height="28">YSM 工具箱</a>
+    <a href="#downloads">下载</a>
+    <a href="https://github.com/2428591372asu-cpu/YSM-Toolbox/blob/main/GUIDE.md">使用指南</a>
+    <a href="https://github.com/2428591372asu-cpu/YSM-Toolbox">GitHub ↗</a>
+  </nav></header>
+  <main>
+    <section class="hero">
+      <div>
+        <div class="label"><i></i> YSM TOOLBOX <span>/</span> {{tag}}</div>
+        <h1>YSM 工具箱</h1>
+        <p>打开模型，预览动作和选模动画。<br>在本机模拟游戏操作，调试变量与物理效果。</p>
+        <div class="actions">
+          <a class="primary" href="https://github.com/2428591372asu-cpu/YSM-Toolbox/releases/download/{{tag}}/YSMToolbox-{{tag}}-Windows-x64-Setup.exe">下载 Windows 版 <span>↓</span></a>
+          <a href="viewer/">打开网页版 <span>↗</span></a>
+        </div>
+        <small>网页版支持含 ysm.json 的目录或 ZIP，文件不上传。</small>
+      </div>
+      <svg class="blueprint" aria-hidden="true" viewBox="0 0 450 370" fill="none">
+        <defs>
+          <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".9" fill="currentColor" opacity=".6"/></pattern>
+          <pattern id="hatch" width="5" height="5" patternTransform="rotate(30)" patternUnits="userSpaceOnUse"><path d="M0 0V5" stroke="#3c8ce1" stroke-width="2"/></pattern>
+        </defs>
+        <path fill="url(#dots)" d="M16 15H435V353H16z"/>
+        <g stroke="currentColor" stroke-width="1">
+          <path d="M17 36V16H37M413 16H433V36M17 332V352H37M413 352H433V332M16 184H37M413 184H434"/>
+          <path stroke-dasharray="4 6" d="M225 0V370M6 60L444 310M6 310L444 60M114 120V267L225 331L336 267V120"/>
+        </g>
+        <g stroke="#2979d0" stroke-width="1.3" stroke-linejoin="round">
+          <path d="M225 32L339 96L225 160L111 96Z" fill="#a8d5ff"/>
+          <path d="M225 47L312 96L225 145L138 96Z" stroke="white"/>
+          <path d="M94 122L208 186V319L94 255Z" fill="#72b8ff" fill-opacity=".6"/>
+          <path d="M94 122L208 186V319L94 255Z" fill="url(#hatch)"/>
+          <path d="M242 186L356 122V255L242 319Z" fill="#1661ba"/>
+          <path d="M225 199L111 135V267L225 331L339 267V135Z" stroke-dasharray="4 5" opacity=".68"/>
+          <path d="M225 199V331M94 255L208 191M242 191L356 255" stroke-dasharray="3 5"/>
+        </g>
+        <path d="M259 195L339 150V246L259 291Z" stroke="#8ec4ff" stroke-width="1.5"/>
+        <path d="M289 180L382 87H425M154 242L66 280H28" stroke="currentColor"/>
+        <g fill="#2573ce"><circle cx="289" cy="180" r="4"/><circle cx="154" cy="242" r="4"/></g>
+      </svg>
+    </section>
+    <section id="downloads">
+      <div class="section-head"><h2>选择版本</h2><a href="https://github.com/2428591372asu-cpu/YSM-Toolbox/releases/tag/{{tag}}">发行说明与校验值 ↗</a></div>
+      <div class="option">
+        <h3>Windows x64</h3>
+        <p>Windows 10 / 11 · 支持源模型、.ysm 和 .mxc，可导出模型和测试 Jolt 物理。</p>
+        <div><a href="https://github.com/2428591372asu-cpu/YSM-Toolbox/releases/download/{{tag}}/YSMToolbox-{{tag}}-Windows-x64-Setup.exe">安装包 ↓</a>
+          <a href="https://github.com/2428591372asu-cpu/YSM-Toolbox/releases/download/{{tag}}/YSMToolbox-{{tag}}-Windows-x64.zip">便携 ZIP ↓</a></div>
+      </div>
+      <div class="option">
+        <h3>网页轻量版</h3>
+        <p>支持 WebGL 2 的浏览器 · 可查看模型、播放动画、模拟移动和调整 Molang 变量。</p>
+        <div><a href="viewer/">在线打开 ↗</a></div>
+      </div>
+      {{platforms}}
+    </section>
+  </main>
+  <footer><span>YSM 工具箱 · 独立社区工具</span><a href="https://github.com/2428591372asu-cpu/YSM-Toolbox/blob/main/THIRD_PARTY.md">项目与许可</a><a href="viewer/licenses.txt">网页依赖许可</a></footer>
+</body>
+</html>

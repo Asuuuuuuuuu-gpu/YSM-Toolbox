@@ -10,6 +10,9 @@ if (!$PSBoundParameters.ContainsKey('Package') -and (Test-Path -LiteralPath "$(S
 }
 $packagePath = (Resolve-Path -LiteralPath $Package).Path
 $exe = Join-Path $packagePath 'YSMToolbox.exe'
+. "$PSScriptRoot\architecture.ps1"
+$lite = (Get-ToolboxArchitecture $exe) -eq 'x86'
+if ($lite -and ($Registration -or $Recovery)) { throw '32位兼容版使用网页设置，不支持桌面注册或恢复测试。' }
 $checksums = Get-Content -LiteralPath "$packagePath\SHA256SUMS.txt"
 foreach ($line in $checksums) {
     if ($line -notmatch '^([0-9a-f]{64})  (.+)$') { throw '校验清单无效。' }
@@ -36,7 +39,7 @@ try {
     $env:Path = "$env:WINDIR\System32;$env:WINDIR"
     $env:JAVA_HOME = $null
     $env:NODE_PATH = $null
-    $rounds = if ($Recovery) { 3 } else { 2 }
+    $rounds = if ($lite) { 1 } elseif ($Recovery) { 3 } else { 2 }
     foreach ($round in (1..$rounds)) {
         if ($round -eq 3) {
             # Only corrupt the disposable isolated profile created in this run.
@@ -60,6 +63,11 @@ try {
             throw "宿主退出码 $($process.ExitCode)"
         }
         $receipt = Get-Content -LiteralPath "$work\selftest.json" -Raw | ConvertFrom-Json
+        if ($lite) {
+            if (!$receipt.ok -or $receipt.pid -or $receipt.port) { throw '32位兼容版离线自检失败。' }
+            Write-Host '32位兼容版已启动，本地网页、WebGL 2 与独立运行检查通过。'
+            continue
+        }
         if (!$receipt.ok -or ($Registration -and !$receipt.registered) -or ($round -eq 2 -and !$receipt.restored)) {
             throw '自检报告未通过。'
         }

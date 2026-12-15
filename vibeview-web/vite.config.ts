@@ -2,22 +2,34 @@ import {defineConfig} from 'vite';
 import {readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 
-export default defineConfig({
-    // The packaged application obtains this list from the local PreviewServer.
-    plugins:[{name:'local-portraits',configureServer(server){
-        server.middlewares.use('/portraits/index.json',async (_req,res)=>{
-            const files=await readdir(join(server.config.publicDir,'portraits'),{withFileTypes:true}).catch(()=>[]);
-            const names=files.filter(f=>f.isFile()&&/^.+\.(png|webp|jpe?g)$/i.test(f.name)).map(f=>f.name);
-            res.setHeader('Content-Type','application/json');
-            res.end(JSON.stringify(names.sort((a,b)=>a.localeCompare(b,'en',{numeric:true}))));
-        });
-    }}],
-    build:{rollupOptions:{output:{
-        // Raw models need the math classes for mesh conversion. Only the gallery
-        // and player need WebGL, so a failed model import can skip the renderer.
-        manualChunks(id){
-            if(id.endsWith('/three/build/three.core.js'))return 'three-core';
-            if(id.endsWith('/three/build/three.module.js'))return 'three-webgl';
-        }
-    }}}
+export default defineConfig(({mode})=>{
+    const platform=mode==='pages'||mode==='android'||mode==='win32'?mode:'local';
+    const standalone=platform!=='local';
+    return {
+        base:standalone?'./':'/',
+        publicDir:standalone?false:'public',
+        define:{__TOOLBOX_PLATFORM__:JSON.stringify(platform)},
+        plugins:[{name:'standalone-privacy',transformIndexHtml(){
+            if(!standalone)return;
+            return [{tag:'meta',injectTo:'head-prepend',attrs:{
+                'http-equiv':'Content-Security-Policy',
+                content:"default-src 'self'; object-src 'none'; connect-src 'none'; img-src 'self' blob: data:; media-src blob: data:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+            }}];
+        }},{name:'local-portraits',configureServer(server){
+            server.middlewares.use('/portraits/index.json',async (_req,res)=>{
+                const files=await readdir(join(server.config.publicDir,'portraits'),{withFileTypes:true}).catch(()=>[]);
+                const names=files.filter(f=>f.isFile()&&/^.+\.(png|webp|jpe?g)$/i.test(f.name)).map(f=>f.name);
+                res.setHeader('Content-Type','application/json');
+                res.end(JSON.stringify(names.sort((a,b)=>a.localeCompare(b,'en',{numeric:true}))));
+            });
+        }}],
+        build:{outDir:standalone?'dist-'+platform:'dist',rollupOptions:{output:{
+            // Raw models need the math classes for mesh conversion. Only the gallery
+            // and player need WebGL, so a failed model import can skip the renderer.
+            manualChunks(id){
+                if(id.endsWith('/three/build/three.core.js'))return 'three-core';
+                if(id.endsWith('/three/build/three.module.js'))return 'three-webgl';
+            }
+        }}}
+    };
 });

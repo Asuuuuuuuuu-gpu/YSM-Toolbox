@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {catalogActions,CatalogPreview} from '../src/catalog.ts';
+import {catalogActions,catalogLabel,CatalogPreview} from '../src/catalog.ts';
 import {mixBoneSamples,sampleLayers} from '../src/layers.ts';
 import {readFiles} from '../src/raw.ts';
 
@@ -19,6 +19,33 @@ const target={animations:{
     'main/focus':clip({scale:frame('1+query.anim_time')}),
 }};
 const create=()=>new CatalogPreview(target,catalogActions(target,'GUI'),true);
+
+test('names on catalog art consume Minecraft color and style codes without printing or measuring them',()=>{
+    const label=catalogLabel('\u00a77\u00a7l-Eku-\u00a7dRiru\u00a7r模型');
+    assert.equal(label.text,'-Eku-Riru模型');
+    assert.deepEqual(label.parts,[
+        {text:'-Eku-',style:{color:'#aaaaaa',fontWeight:700}},
+        {text:'Riru',style:{color:'#ff55ff'}},
+        {text:'模型',style:{}},
+    ]);
+});
+
+test('card translations use the model language directory without renaming the original',async()=>{
+    const manifest=JSON.stringify({metadata:{name:'Original'},files:{language_path:'./labels/',player:{}}});
+    const files=new Map([
+        ['ysm.json',new File([manifest],'ysm.json')],
+        ['labels/en_us.json',new File(['{"metadata.name":"English"}'],'en_us.json')],
+        ['labels/zh_cn.json',new File(['{"metadata.name":"默认模型"}'],'zh_cn.json')],
+    ]);
+    const model=await readFiles(files);
+    assert.equal(model.catalog.displayName,'默认模型');
+    assert.equal(model.name,'Original');
+    files.set('labels/zh_cn.json',new File(['{'],'zh_cn.json'));
+    assert.equal((await readFiles(files)).catalog.displayName,undefined);
+    files.delete('labels/zh_cn.json');
+    assert.equal((await readFiles(files)).catalog.displayName,'English');
+});
+
 function pose(state) {
     const result={rotation:[0,0,0],position:[0,0,0],scale:[1,1,1]};
     mixBoneSamples(result,sampleLayers(state.layers,state.time,state.age,state.values),state.values,'Head');

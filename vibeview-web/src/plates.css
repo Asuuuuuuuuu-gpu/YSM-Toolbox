@@ -4,7 +4,7 @@ main {
   --primary:linear-gradient(125deg,#294a6a,#1c324a 96%); --primary-edge:#506c86;
 }
 main[data-theme=day] {
-  --plate:#f8fbfe; --plate-edge:#cedceb; --back:#dcebf8; --back-edge:#aac6df;
+  --plate:#f7f8fa; --plate-edge:#c9d2dd; --back:#dde6f0; --back-edge:#afc3d8;
   --primary:linear-gradient(125deg,#213a56,#152639 96%); --primary-edge:transparent;
 }
 :is(.entry,.library-head button,.export-open,footer>button,button.accent,

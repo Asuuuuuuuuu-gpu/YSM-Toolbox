@@ -10,6 +10,15 @@ if (!$IsWindows) { throw '需要 Windows、PowerShell 7.2 或更高版本。' }
 $root = (Resolve-Path -LiteralPath "$PSScriptRoot\..\..").Path
 $cache = Join-Path $root '.build-tools\installer'
 $source = (Resolve-Path -LiteralPath $Package).Path
+. "$PSScriptRoot\..\architecture.ps1"
+$architecture = Get-ToolboxArchitecture "$source\YSMToolbox.exe"
+if ($architecture -notin 'x64','arm64','x86') { throw "暂不支持的宿主架构 $architecture" }
+Assert-ToolboxPackageName ([IO.Path]::GetFileName($Output)) $architecture
+if ($architecture -ne 'x86') {
+    foreach ($binary in 'runtime\bin\java.exe','runtime\bin\server\jvm.dll','native\ysm.dll','native\toolbox-physics.dll') {
+        if ((Get-ToolboxArchitecture (Join-Path $source $binary)) -ne 'x64') { throw "模型服务组件必须统一为 x64 架构 $binary" }
+    }
+}
 if (![IO.Path]::IsPathFullyQualified($Output) -or [IO.Path]::GetExtension($Output) -ne '.exe') {
     throw '请用 -Output 指定安装程序的绝对路径，扩展名为 .exe。'
 }
@@ -20,7 +29,10 @@ if ($TestMode -and !$Output.StartsWith("$cache\",[StringComparison]::OrdinalIgno
     throw '隔离测试包只能写入 .build-tools\installer 内。'
 }
 $manifest = Join-Path $source 'SHA256SUMS.txt'
-$version = (Get-Item -LiteralPath "$source\YSMToolbox.exe").VersionInfo.ProductVersion
+$info = (Get-Item -LiteralPath "$source\YSMToolbox.exe").VersionInfo
+$version = $info.ProductVersion
+$fileVersion = $info.FileVersion
+if ($fileVersion -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw '无效的 Windows 文件版本。' }
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "主程序产品版本无效 $version" }
 
 # Use the desktop build's manifest as an allowlist. Never compile File /r over a working installation.
@@ -38,7 +50,9 @@ foreach ($line in [IO.File]::ReadLines($manifest)) {
     $files.Add($name.Replace('/','\'), $hash)
 }
 $files.Add('SHA256SUMS.txt', (Get-FileHash -LiteralPath $manifest).Hash)
-foreach ($required in 'YSMToolbox.exe','lib\vibeview-core.jar','native\ysm.dll','runtime\bin\java.exe','web\index.html') {
+$requiredFiles = @('YSMToolbox.exe','web\index.html')
+if ($architecture -ne 'x86') { $requiredFiles += 'lib\vibeview-core.jar','native\ysm.dll','runtime\bin\java.exe' }
+foreach ($required in $requiredFiles) {
     if (!$files.ContainsKey($required)) { throw "清单缺少 $required" }
 }
 
@@ -97,9 +111,11 @@ if (!(Test-Path -LiteralPath $icon)) {
     & "$PSScriptRoot\..\icon.ps1" -Destination $icon
 }
 $options = @('/NOCD','/NOCONFIG','/INPUTCHARSET','UTF8','/V2','/WX',
-    "/DVERSION=$version", "/DPACKAGE=$source", "/DAPPICON=$icon", "/DWORK=$work",
+    "/DVERSION=$version", "/DFILE_VERSION=$fileVersion", "/DPACKAGE=$source", "/DAPPICON=$icon", "/DWORK=$work",
     "/DSIZE_KIB=$([Math]::Ceiling($size/1024))")
+if ($architecture -eq 'x86') { $options += '/DX86_LITE' }
 if ($TestMode) { $options += '/DISOLATED_TEST' }
+if ($architecture -eq 'arm64') { $options += '/DARM64_HOST' }
 & "$work\nsis-3.13\Bin\makensis.exe" @options "$PSScriptRoot\setup.nsi"
 if ($LASTEXITCODE -ne 0) { throw "NSIS 编译失败 $LASTEXITCODE" }
 [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Output)) | Out-Null

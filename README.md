@@ -2,9 +2,13 @@
 
 在 Windows 上打开 **Yes Steve Model（YSM）** 模型，换皮肤、看动画、试物理，再把自己的源模型打包。无需启动 Minecraft，也不用另外安装 Java。
 
-**[下载安装版 EXE](https://github.com/2428591372asu-cpu/YSM-Toolbox/releases/download/v0.1.7/YSMToolbox-v0.1.7-Windows-x64-Setup.exe)**　·　[免安装 ZIP](https://github.com/2428591372asu-cpu/YSM-Toolbox/releases/download/v0.1.7/YSMToolbox-v0.1.7-Windows-x64.zip)　·　[发行说明与校验值](https://github.com/2428591372asu-cpu/YSM-Toolbox/releases/tag/v0.1.7)
+**[下载安装版 EXE](https://github.com/2428591372asu-cpu/YSM-Toolbox/releases/download/v0.1.7-r2/YSMToolbox-v0.1.7-r2-Windows-x64-Setup.exe)**　·　[免安装 ZIP](https://github.com/2428591372asu-cpu/YSM-Toolbox/releases/download/v0.1.7-r2/YSMToolbox-v0.1.7-r2-Windows-x64.zip)　·　[发行说明与校验值](https://github.com/2428591372asu-cpu/YSM-Toolbox/releases/tag/v0.1.7-r2)
 
-适用于 Windows 10 / 11 x64，需要 Microsoft Edge WebView2 和支持 WebGL 2 的显卡环境。当前版本 **v0.1.7**。这是独立的社区工具，模型在本机处理。
+适用于 Windows 10 / 11 x64，需要 Microsoft Edge WebView2 和支持 WebGL 2 的显卡环境。当前版本 **v0.1.7-r2**。这是独立的社区工具，模型在本机处理。
+
+**[项目主页](https://2428591372asu-cpu.github.io/YSM-Toolbox/)　·　[直接打开网页轻量版](https://2428591372asu-cpu.github.io/YSM-Toolbox/viewer/)**
+
+有 `ysm.json` 源模型目录或 ZIP 时，可直接在浏览器预览，文件留在设备上。打开 `.ysm`、`.mxc`、旧版模型，或使用导出与 Jolt 刚体物理时，请用 Windows 完整版。Windows 32位兼容版、ARM64 兼容版与 Android 轻量版正在测试。
 
 ![YSM 工具箱首页，包含选择文件夹和选择模型两个入口](docs/images/home.png)
 
@@ -56,6 +60,7 @@
 
 - [完整使用手册](GUIDE.md) · [深色界面](docs/images/home-dark.png) · [反馈问题](https://github.com/2428591372asu-cpu/YSM-Toolbox/issues)
 - [技术说明与源码构建](TECHNICAL.md) · [桌面打包与自检](desktop/README.md) · [模型核心](vibeview-core/README.md) · [物理模块](physics/README.md)
+- [多平台构建、验收与发布](docs/跨平台发布.md)
 - [使用和参考的项目、版本与许可](THIRD_PARTY.md) 包含上游项目、随包依赖、构建工具和测试工具。
 
 工具箱基于 [YesSteveModel](https://github.com/YesSteveModel/YesSteveModel) 和 [YesSteveModel-Native](https://github.com/YesSteveModel/YesSteveModel-Native) 的模型能力，使用 [Three.js](https://github.com/mrdoob/three.js) 渲染、[Jolt Physics](https://github.com/jrouwe/JoltPhysics) 求解物理，并参考 [OpenYSM/YSMParser](https://github.com/OpenYSM/YSMParser) 核对 v3 格式。

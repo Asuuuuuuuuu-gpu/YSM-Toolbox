@@ -16,6 +16,7 @@ import {leaf} from './controller';
 import {visible} from './layers';
 import {VariablePanel} from './VariablePanel';
 import {ExportDialog} from './ExportDialog';
+import {standalone} from './platform';
 import {shapeColors,type JoltStatus} from './jolt';
 import {Viewport} from './scene';
 import {Icon} from './icons';
@@ -169,8 +170,8 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
               onChange={()=>switchMode(key)}/><Icon name={key==='viewer'?'cube':key==='game'?'game':'activity'}/>{modes[key]}
           </label>)}
         </div>
-        <button className="export-open" disabled={!bundle.source} onClick={()=>setExporting(true)}
-            title={bundle.source?'导出当前模型':'请打开模型源文件夹或 ZIP 后导出'}><Icon name="download"/>游戏外导出</button>
+        {!standalone&&<button className="export-open" disabled={!bundle.source} onClick={()=>setExporting(true)}
+            title={bundle.source?'导出当前模型':'请打开模型源文件夹或 ZIP 后导出'}><Icon name="download"/>游戏外导出</button>}
       </div>
       <div className="workspace" data-wide={wide}><section className="stage" data-mode={mode} data-contrast={contrast}>
         <Backdrop/>
@@ -284,6 +285,6 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
         <select aria-label="播放速度" value={speed} onChange={e=>dispatch({type:'speed',speed:+e.target.value})}>{[.1,.25,.5,1,1.5,2].map(v=><option key={v} value={v}>{v}×</option>)}</select>
         <label className="check"><input type="checkbox" checked={loop} disabled={!duration||!clip||simulating} onChange={e=>dispatch({type:'loop',loop:e.target.checked})}/>循环</label>
       </footer>}
-      {exporting&&bundle.source&&<ExportDialog bundle={bundle} source={bundle.source} onClose={()=>setExporting(false)}/>}
+      {!standalone&&exporting&&bundle.source&&<ExportDialog bundle={bundle} source={bundle.source} onClose={()=>setExporting(false)}/>}
     </>
 }

@@ -42,7 +42,7 @@ await withPreview(async(_call,url)=>{
         assert.match(await start.locator('h1').innerText(),/YSM\s*工具箱/);
         assert(await start.locator('.drop-hint').isVisible());
         assert.doesNotMatch(await page.locator('.wordmark').innerText(),/YSM/i);
-        assert.equal(await start.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
+        assert.equal(await start.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(241, 242, 244)');
         const checkLayout=async()=>{
             const {panel,intro,title,version,buttons,overflow}=await start.evaluate(async el=>{
                 await document.fonts.ready;
@@ -77,7 +77,7 @@ await withPreview(async(_call,url)=>{
                     version,buttons,overflow:el.scrollWidth>el.clientWidth+1 || el.scrollHeight>el.clientHeight+1};
             });
             assert(!overflow,'首页入口布局不应需要滚动');
-            assert.equal(version?.text,'v0.1.7','首页应显示当前版本号');
+            assert.equal(version?.text,'v'+createRequire(import.meta.url)('../package.json').version,'首页应显示当前版本号');
             assert(version.width>0 && version.height>0 && version.right<=panel.right && version.bottom<=panel.bottom &&
                 panel.right-version.right<=Math.max(48,panel.width*.06) && panel.bottom-version.bottom<=Math.max(48,panel.height*.06),
                 '版本号应位于首页可视区域右下角');
