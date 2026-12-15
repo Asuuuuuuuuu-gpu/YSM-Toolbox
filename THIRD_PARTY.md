@@ -1,9 +1,9 @@
-# YSM 工具箱 v0.1.7 所用项目与第三方声明
+# YSM 工具箱 v0.1.8 所用项目与第三方声明
 
 本文记录 Windows x64 公开发行包及后续多平台构建使用的项目。表中的 `lib/`、`native/`、`web/`、`runtime/` 和 `licenses/` 均相对安装目录或便携包根目录。用户无需另行安装下文所列的构建工具。
 
 - Windows ARM64 兼容版使用 ARM64 WebView2 静态加载器，复用 x64 版的 Java 服务和模型原生库。Windows 32位兼容版使用 x86 WebView2 静态加载器。
-- 网页、Android 和 Windows 32位兼容版共用 React、React DOM、Scheduler、Three.js 和 fflate，不分发桌面模型服务、Jolt 或 JRE。许可在网页 `viewer/licenses.txt`、APK 内 `assets/licenses.txt` 和 Windows 包的 `licenses/`。
+- 网页、Android 和 Windows 32位兼容版共用 React、React DOM、Scheduler、Three.js、fflate 和 [@noble/hashes 2.0.1](https://github.com/paulmillr/noble-hashes)（MIT，用于 YSM v1/v2 的 MD5 校验），不分发桌面模型服务、Jolt 或 JRE。许可在网页 `viewer/licenses.txt`、APK 内 `assets/licenses.txt` 和 Windows 包的 `licenses/`。
 - Android 界面使用系统 WebView 和文件选择器。构建使用 [Android 构建工具](https://android.googlesource.com/platform/tools/base/) 的 AAPT2 8.7.3、[D8 / R8](https://r8.googlesource.com/r8/) 8.7.18、[apksig](https://android.googlesource.com/platform/tools/apksig/) 8.7.3 和 [Robolectric android-all](https://repo.maven.apache.org/maven2/org/robolectric/android-all/9-robolectric-4913185-2/) 的 API 28 编译接口。工具与编译接口只在构建机使用。下载地址和 SHA-256 见 `android/build.ps1`。
 
 项目与上游独立维护。各组件沿用自己的版权和许可。查阅全文时，请同时保留包内的 `licenses/`、`runtime/legal/`、各 JAR 的 `META-INF/` 和 YSM JAR 根目录的 `LICENSE`、`NOTICE.md`、`licenses/`。下列清单不能替代这些原文。

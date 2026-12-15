@@ -1,4 +1,4 @@
-YSM工具箱 v0.1.7 修订版 2 · Windows x64
+YSM工具箱 v0.1.8 · Windows x64
 https://github.com/2428591372asu-cpu/YSM-Toolbox
 
 开始使用

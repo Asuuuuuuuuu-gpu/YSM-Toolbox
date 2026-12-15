@@ -2,8 +2,8 @@
 #include <windows.h>
 101 ICON "YSMToolbox.ico"
 1 VERSIONINFO
-FILEVERSION 0,1,7,1
-PRODUCTVERSION 0,1,7,0
+FILEVERSION 0,1,8,0
+PRODUCTVERSION 0,1,8,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -16,7 +16,7 @@ BEGIN
 #else
       VALUE "FileDescription", "YSM工具箱\0"
 #endif
-      VALUE "FileVersion", "0.1.7.1\0"
+      VALUE "FileVersion", "0.1.8.0\0"
       VALUE "InternalName", "YSMToolbox\0"
       VALUE "OriginalFilename", "YSMToolbox.exe\0"
 #ifdef TOOLBOX_WIN32_COMPAT
@@ -24,7 +24,7 @@ BEGIN
 #else
       VALUE "ProductName", "YSM Toolbox\0"
 #endif
-      VALUE "ProductVersion", "0.1.7\0"
+      VALUE "ProductVersion", "0.1.8\0"
     END
   END
   BLOCK "VarFileInfo"

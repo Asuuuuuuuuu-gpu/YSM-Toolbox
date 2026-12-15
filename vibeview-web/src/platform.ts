@@ -5,4 +5,4 @@ export const platform=typeof __TOOLBOX_PLATFORM__==='undefined'?'local':__TOOLBO
 export const standalone=platform!=='local';
 export const android=platform==='android';
 export const edition=platform==='win32'?'32位兼容版':'轻量版';
-export const sourceOnly=edition+'支持含 ysm.json 的源模型 ZIP'+(android?'':' 和文件夹')+'。读取 .ysm、.mxc 或旧版模型请使用 Windows 完整版。';
+export const supportedModels=edition+'支持含 ysm.json 的 YSM v1、v2、源模型 ZIP'+(android?'':' 和文件夹')+'。YSM v3、MXC 和旧版源目录请使用 Windows 完整版。';

@@ -71,7 +71,7 @@ Invoke-AndroidTool $java @('-cp',"$cache\r8.jar",'com.android.tools.r8.D8','--re
 $zip=[IO.Compression.ZipFile]::Open("$work\unsigned.apk",'Update')
 try {
     [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,"$work\classes.dex",'classes.dex') | Out-Null
-    $notices = foreach ($module in 'three','fflate','react','react-dom','scheduler') {
+    $notices = foreach ($module in 'three','fflate','react','react-dom','scheduler','@noble/hashes') {
         $module
         Get-Content -LiteralPath "$root\vibeview-web\node_modules\$module\LICENSE" -Raw -Encoding utf8
     }

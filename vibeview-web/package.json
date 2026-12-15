@@ -1,6 +1,6 @@
 {
   "name": "ysm-toolbox-web",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,15 +12,16 @@
     "dev": "vite"
   },
   "dependencies": {
-    "three": "^0.180.0",
+    "@noble/hashes": "2.0.1",
+    "fflate": "^0.8.2",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
-    "fflate": "^0.8.2"
+    "three": "^0.180.0"
   },
   "devDependencies": {
-    "@types/three": "^0.180.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "@types/three": "^0.180.0",
     "typescript": "~5.9.2",
     "vite": "^7.1.0"
   }

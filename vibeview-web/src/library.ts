@@ -1,4 +1,5 @@
 import type {Order} from './desktop';
+import {standalone} from './platform.ts';
 import type {Bundle,Target} from './types';
 
 const readers=()=>import('./raw.ts');
@@ -140,6 +141,24 @@ export function previewKey(target:Target,action:string,base=false) {
 
 let running=new WeakMap<Entry,Promise<Contents>>();
 const recent=new Map<Entry,Contents>();
+// Multi-select, drag/drop and all visible galleries share the same two slots.
+// The full desktop build keeps its own service scheduling.
+let slots=2;
+const waiting:Array<()=>void>=[];
+async function loadLocal(entry:Entry,isCurrent:()=>boolean):Promise<Contents>{
+    const queued=!slots;
+    if(queued)await new Promise<void>(resume=>waiting.push(resume));
+    else slots--;
+    try{
+        if(queued && !isCurrent())throw new DOMException('已取消读取','AbortError');
+        return await entry.load();
+    }
+    finally{
+        const next=waiting.shift();
+        if(next)next();
+        else slots++;
+    }
+}
 export function evict(entries?:Iterable<Entry>){
     if(!entries){recent.clear();running=new WeakMap();return}
     for(const entry of entries){recent.delete(entry);running.delete(entry)}
@@ -149,13 +168,14 @@ export function readEntry(entry:Entry):Promise<Contents>{
     if(pending)return pending;
     const cached=recent.get(entry);
     if(cached){recent.delete(entry);recent.set(entry,cached);return Promise.resolve(cached)}
-    const task:Promise<Contents>=entry.load().then(bundle=>{
+    const current=():boolean=>running.get(entry)===task;
+    const task:Promise<Contents>=(standalone?loadLocal(entry,current):entry.load()).then(bundle=>{
         if(!('entries' in bundle) && !bundle.targets?.length)throw Error('模型没有可显示的目标');
         // Closing or rescanning while a decode is in flight invalidates it.
         // Never cache late results or erase a newer request for the same entry.
-        if(running.get(entry)===task)cacheBundle(entry,bundle);
+        if(current())cacheBundle(entry,bundle);
         return bundle;
-    }).finally(()=>{if(running.get(entry)===task)running.delete(entry)});
+    }).finally(()=>{if(current())running.delete(entry)});
     running.set(entry,task);
     return task;
 }
@@ -164,7 +184,7 @@ function cacheBundle(entry:Entry,bundle:Contents){
     let used=0;
     for(const [key,item] of [...recent].reverse()){
         const content='entries' in item?item.entries.reduce((n,e)=>n+e.bytes,0)
-            :Array.from(item.source?.files.values()??[]).reduce((n,file)=>n+file.size,0);
+            :item.expandedBytes??Array.from(item.source?.files.values()??[]).reduce((n,file)=>n+file.size,0);
         const size=Math.max(key.bytes||0,content);
         if(used+size>64*1024*1024)recent.delete(key);
         else used+=size;

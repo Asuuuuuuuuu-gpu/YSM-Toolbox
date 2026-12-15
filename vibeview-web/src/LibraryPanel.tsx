@@ -1,5 +1,5 @@
 import {BatchDialog} from './BatchDialog';
-import {standalone,sourceOnly} from './platform';
+import {standalone,supportedModels} from './platform';
 import {Backdrop} from './Backdrop';
 import type {Preferences} from './desktop';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
@@ -54,8 +54,14 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
     },[target,actions,bundle]);
     useEffect(()=>{
         interaction.current.selected=selected;
-        if(!active)interaction.current.hover=interaction.current.focus=false;
-    },[selected,active]);
+        if(!active){
+            interaction.current.hover=interaction.current.focus=false;
+            // Hidden lightweight galleries should not pin a full page of decoded
+            // archives in addition to the shared, size-bounded cache.
+            // Paused cards keep their exact frame across a round trip to the viewer.
+            if(standalone && playing)setContents(undefined);
+        }
+    },[selected,active,playing]);
     useEffect(()=>{
         const observer=new IntersectionObserver(([item])=>setVisible(item.isIntersecting));
         observer.observe(host.current!);
@@ -221,7 +227,7 @@ export function Library({name,entries,active,open,settings,update,refresh,summar
                 <div className="missing"><Icon name="folder"/>
                     <h2>{entries.length?'没有匹配的模型':'未在此目录中找到模型'}</h2>
                     {entries.length?<button onClick={()=>{setQuery('');changePage(1)}}>清除筛选</button>:
-                        <p>{standalone?sourceOnly:'可读取 .ysm、.mxc、.zip，以及含 ysm.json 或 main.json 和 arm.json 的目录。'}</p>}
+                        <p>{standalone?supportedModels:'可读取 .ysm、.mxc、.zip，以及含 ysm.json 或 main.json 和 arm.json 的目录。'}</p>}
                 </div>}
         </div>
         <nav className="pager" aria-label="模型分页">

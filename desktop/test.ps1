@@ -5,8 +5,8 @@ param(
     [switch] $Recovery
 )
 $ErrorActionPreference = 'Stop'
-if (!$PSBoundParameters.ContainsKey('Package') -and (Test-Path -LiteralPath "$(Split-Path -Parent $Package)\YSMToolbox-v0.1.7-Windows-x64\YSMToolbox.exe")) {
-    $Package = "$(Split-Path -Parent $Package)\YSMToolbox-v0.1.7-Windows-x64"
+if (!$PSBoundParameters.ContainsKey('Package') -and (Test-Path -LiteralPath "$(Split-Path -Parent $Package)\YSMToolbox-v0.1.7-r2-Windows-x64\YSMToolbox.exe")) {
+    $Package = "$(Split-Path -Parent $Package)\YSMToolbox-v0.1.7-r2-Windows-x64"
 }
 $packagePath = (Resolve-Path -LiteralPath $Package).Path
 $exe = Join-Path $packagePath 'YSMToolbox.exe'
@@ -65,7 +65,7 @@ try {
         $receipt = Get-Content -LiteralPath "$work\selftest.json" -Raw | ConvertFrom-Json
         if ($lite) {
             if (!$receipt.ok -or $receipt.pid -or $receipt.port) { throw '32位兼容版离线自检失败。' }
-            Write-Host '32位兼容版已启动，本地网页、WebGL 2 与独立运行检查通过。'
+            Write-Host '32位兼容版已启动，本地网页、模型选择器、Web Crypto、解压流与 WebGL 2 检查通过。'
             continue
         }
         if (!$receipt.ok -or ($Registration -and !$receipt.registered) -or ($round -eq 2 -and !$receipt.restored)) {

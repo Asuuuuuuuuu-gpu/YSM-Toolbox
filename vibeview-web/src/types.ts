@@ -55,6 +55,7 @@ export interface Bundle {
     defaultTexture?:string;
     targets:Target[];
     source?:ModelSource;
+    expandedBytes?:number;
     warnings?:string[];
     sounds?:Record<string,File>;
     packedAudio?:{count:number;body:Blob;source:boolean};

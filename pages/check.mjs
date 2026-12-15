@@ -33,7 +33,7 @@ try{
         await page.screenshot({path:join(out,'site-'+width+'.png'),fullPage:true});
     }
     await page.getByRole('link',{name:/打开网页版/}).click();
-    await page.getByText('打开模型 ZIP',{exact:true}).waitFor({timeout:6000});
+    await page.getByText('打开模型',{exact:true}).waitFor({timeout:6000});
     await page.getByRole('link',{name:'查看桌面版'}).click();
     await page.getByRole('heading',{name:'YSM 工具箱'}).waitFor({timeout:6000});
     assert.deepEqual(issues,[]);

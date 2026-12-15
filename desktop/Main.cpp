@@ -121,7 +121,14 @@ void Window::runChecks() {
     checkSent = true;
     if (lite) {
         winrt::check_hresult(view->ExecuteScript(
-            L"!!document.querySelector('.start-version')?.textContent.includes('32位兼容版') && !!document.createElement('canvas').getContext('webgl2')",
+            LR"JS((() => {
+                const types = document.querySelector('input[accept]')?.accept.split(',');
+                return !!document.querySelector('.start-version')?.textContent.includes('32位兼容版')
+                    && !!types?.includes('.ysm') && types.includes('.zip')
+                    && isSecureContext && !!crypto.subtle && typeof BigInt === 'function'
+                    && typeof DecompressionStream === 'function' && typeof Blob.prototype.stream === 'function'
+                    && !!document.createElement('canvas').getContext('webgl2');
+            })())JS",
             Callback<ICoreWebView2ExecuteScriptCompletedHandler>([this](HRESULT hr, LPCWSTR value) -> HRESULT {
                 return guarded([&] {
                     require(SUCCEEDED(hr),L"无法验证32位兼容版窗口。");

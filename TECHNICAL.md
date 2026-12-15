@@ -1,6 +1,12 @@
 # YSM 工具箱技术说明
 
-本文对应 **v0.1.7-r2，Windows x64**。面向需要编译、调试或扩展工具箱的开发者。使用方法见 [README](README.md)，上游项目和许可见 [第三方项目清单](THIRD_PARTY.md)。
+本文说明 **v0.1.8 开发版**。Windows x64 的构建示例从已发布的 v0.1.7-r2 恢复相同的运行库。面向需要编译、调试或扩展工具箱的开发者。使用方法见 [README](README.md)，上游项目和许可见 [第三方项目清单](THIRD_PARTY.md)。
+
+## 离线读取 YSM v1 和 v2
+
+`vibeview-web/src/legacyArchive.ts` 仅由 Android、网页和 32位兼容版的本地读取流程按需加载。解析结构与 `LegacyExport.java` 对应，先识别文件头和版本，再按格式核验 MD5 摘要。摘要只用于发现内容损坏。每个成员校验路径和长度，使用 Web Crypto、DecompressionStream 解码到内存，在解压时按实际输出累计限制。校验时每次最多读 4 MiB，按成员分段解析。导入和总览共享两个解析名额，按展开字节数计入缓存。每个文件名的编码长度最多 8192 字节，包体与展开上限各 256 MiB，最多 10000 个成员。
+
+`raw.ts` 复用源目录渲染逻辑，在返回前移除 `source`。封装模型只读，文件选择、文件夹总览和 ZIP 内的封装条目沿用相同限制。该路径不会向本机服务或远程站点发送模型。YSM v3、MXC 及缺少 `ysm.json` 的模型有单独提示。Windows 完整版继续走 Java 与原生读取器。
 
 ## 1. 从输入到画面
 
@@ -39,7 +45,7 @@ Windows 宿主 ── WebView2 消息 ──┐
 
 使用 Windows x64、PowerShell 7.2 或更高版本、x64 JDK 17、Node.js 22.18 或更高版本和 npm。设置 `JAVA_HOME` 指向 JDK 根目录。Java 构建使用仓库的 Gradle Wrapper，前端使用 `package-lock.json` 固定依赖。首次构建需要下载依赖。
 
-**从同版本发行包恢复运行库**。 先下载并解压 v0.1.7-r2 Windows 便携包，找到直接包含 `YSMToolbox.exe` 的文件夹。以下命令从源码仓库根目录执行，假设该文件夹名为 `YSMToolbox-v0.1.7-r2-Windows-x64`，位于仓库的同级目录。根据实际解压位置调整第一行。
+**恢复运行库**时请先下载并解压 v0.1.7-r2 Windows 便携包，找到直接包含 `YSMToolbox.exe` 的文件夹。以下命令从源码仓库根目录执行，假设该文件夹名为 `YSMToolbox-v0.1.7-r2-Windows-x64`，位于仓库的同级目录。根据实际解压位置调整第一行。
 
 ```powershell
 $package = (Resolve-Path -LiteralPath '..\YSMToolbox-v0.1.7-r2-Windows-x64').Path
@@ -79,7 +85,7 @@ $sample = (Resolve-Path -LiteralPath '.\sample.ysm').Path
 还需 Visual Studio 的 x64 C++ 桌面开发工具、Windows SDK 和本机 WebView2 运行时。先完成上节编译并停止开发服务。使用未占用的输出名称。
 
 ```powershell
-$name = 'YSMToolbox-v0.1.7-r2-Windows-x64-local'
+$name = 'YSMToolbox-v0.1.8-Windows-x64-local'
 pwsh -NoProfile -File .\desktop\build.ps1 -JavaHome $env:JAVA_HOME -Name $name
 $built = (Resolve-Path -LiteralPath ".\releases\$name").Path
 pwsh -NoProfile -File .\desktop\test.ps1 -Package $built -Registration -Recovery

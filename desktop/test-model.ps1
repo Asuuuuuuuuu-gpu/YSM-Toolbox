@@ -6,8 +6,8 @@ param(
     [switch] $CheckV3
 )
 $ErrorActionPreference = 'Stop'
-if (!$PSBoundParameters.ContainsKey('Package') -and (Test-Path -LiteralPath "$(Split-Path -Parent $Package)\YSMToolbox-v0.1.7-Windows-x64\YSMToolbox.exe")) {
-    $Package = "$(Split-Path -Parent $Package)\YSMToolbox-v0.1.7-Windows-x64"
+if (!$PSBoundParameters.ContainsKey('Package') -and (Test-Path -LiteralPath "$(Split-Path -Parent $Package)\YSMToolbox-v0.1.7-r2-Windows-x64\YSMToolbox.exe")) {
+    $Package = "$(Split-Path -Parent $Package)\YSMToolbox-v0.1.7-r2-Windows-x64"
 }
 $root = (Resolve-Path -LiteralPath $Package).Path
 $sample = (Resolve-Path -LiteralPath $Model).Path

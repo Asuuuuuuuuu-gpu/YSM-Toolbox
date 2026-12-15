@@ -106,6 +106,7 @@ Add-Content -LiteralPath "$package\使用说明.txt" -Value ([Environment]::NewL
 foreach ($module in @('three','fflate','react','react-dom','scheduler')) {
     Copy-Item -LiteralPath "$root\vibeview-web\node_modules\$module\LICENSE" -Destination "$package\licenses\$module.txt"
 }
+if ($lite) { Copy-Item -LiteralPath "$root\vibeview-web\node_modules\@noble\hashes\LICENSE" -Destination "$package\licenses\noble-hashes.txt" }
 if (!$lite) { Get-ChildItem -LiteralPath "$root\physics\licenses" -File -Filter '*.txt' | Copy-Item -Destination "$package\licenses" }
 Copy-Item -LiteralPath "$root\THIRD_PARTY.md" -Destination "$package\licenses"
 if (Test-Path -LiteralPath "$PSScriptRoot\licenses") {

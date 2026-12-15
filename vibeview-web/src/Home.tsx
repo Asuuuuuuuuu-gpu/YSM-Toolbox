@@ -18,12 +18,12 @@ type HomeProps={
 
 function Entry({type,open}:{type:'folder'|'cube';open:()=>void}){
     const folder=type==='folder';
-    const title=folder?'选择文件夹':standalone?'打开模型 ZIP':'选择模型';
+    const title=folder?'选择文件夹':standalone?'打开模型':'选择模型';
     const shortcut=folder?'Control+Shift+O':'Control+O';
     return <button type="button" className={'entry entry-'+(android?'folder':type)} onClick={open}
         aria-label={title} aria-keyshortcuts={shortcut} title={title+' · '+shortcut.replace('Control','Ctrl')}>
         <Icon name={type}/>
-        <span><b>{title}</b><small>{folder?'浏览目录中的全部模型':standalone?'选择含 ysm.json 的压缩包':'在独立标签页中打开'}</small></span>
+        <span><b>{title}</b><small>{folder?'浏览目录中的全部模型':standalone?'YSM v1 / v2 或源模型 ZIP':'在独立标签页中打开'}</small></span>
         <Icon name="open"/>
     </button>;
 }
@@ -53,7 +53,7 @@ export function Home({folder,file,recent,reopen,forget,active,revision}:HomeProp
                     {!android&&<Entry type="folder" open={folder}/>}
                     <Entry type="cube" open={file}/>
                 </div>
-                {standalone?<p className="lite-note">文件只在本机读取。<br/>封装模型、导出和 Jolt 物理请用完整版。
+                {standalone?<p className="lite-note">文件只在本机读取。<br/>v3、MXC、导出和 Jolt 请用完整版。
                     {platform==='pages'&&<a href="../">查看桌面版</a>}</p>:
                     <p className="drop-hint"><Icon name="upload"/>或将文件夹或模型拖入窗口</p>}
                 {recent.length>0&&<div className="recent-folders">

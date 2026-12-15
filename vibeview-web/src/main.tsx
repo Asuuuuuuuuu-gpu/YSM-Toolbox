@@ -133,7 +133,7 @@ function App(){
             if(prior?.type==='library' && prior.title===title){
                 const delta=reconcile(prior.entries,entries);
                 const next=new Set(delta.entries);
-                evict(prior.entries.filter(e=>!next.has(e)));
+                evictUnused(prior.entries.filter(e=>!next.has(e)));
                 const summary='新增 '+delta.added+' · 更新 '+delta.updated+' · 移除 '+delta.removed+(warning?' · '+warning:'');
                 setTabs(all=>all.map(t=>t.id===prior.id&&t.type==='library'?{...t,entries:delta.entries,summary}:t));
                 setActive(prior.id);
@@ -160,11 +160,16 @@ function App(){
         readEntry(entry).then(result=>replace(resolve(result)),
             reason=>replace({...info,type:'model',title:entry.label,error:reason instanceof Error?reason.message:String(reason)}));
     }
+    function evictUnused(entries:Entry[]){
+        // Closing or refreshing a gallery must not cancel a pending child tab.
+        const open=new Set(tabs.map(t=>t.entry));
+        evict(entries.filter(entry=>!open.has(entry)));
+    }
     function close(id:number){
         const index=tabs.findIndex(t=>t.id===id),tab=tabs[index];
         if(!tab)return;
         if(scanning.current?.origin===id)cancel();
-        if(tab.type==='library')evict(tab.entries);
+        if(tab.type==='library')evictUnused(tab.entries);
         if(tab.entry)evict([tab.entry]);
         if(tab.grant&&!tabs.some(t=>t.id!==id&&t.grant===tab.grant))release(tab.grant);
         if(id===active){
@@ -255,7 +260,7 @@ function App(){
                 </button>
             </div>
         </header>
-        <input hidden type="file" multiple ref={file} accept={standalone?'.zip,application/zip':'.ysm,.mxc,.zip'} onChange={e=>{
+        <input hidden type="file" multiple={!android} ref={file} accept={standalone?'.ysm,.zip,application/zip':'.ysm,.mxc,.zip'} onChange={e=>{
             const selected=Array.from(e.target.files??[]);e.target.value='';for(const f of selected)open(single(f))}}/>
         <input hidden type="file" multiple ref={folder} onChange={e=>{
             const files=new Map(Array.from(e.target.files??[],f=>[f.webkitRelativePath,f]));e.target.value='';

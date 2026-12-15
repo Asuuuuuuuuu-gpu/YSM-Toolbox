@@ -1,5 +1,5 @@
 import {materialize} from './desktop.ts';
-import {edition,standalone,sourceOnly} from './platform.ts';
+import {edition,standalone,supportedModels} from './platform.ts';
 import {readWheel} from './wheel.ts';
 import {Vector3,Euler,MathUtils} from 'three';
 import {unzipSync} from 'fflate';
@@ -145,7 +145,7 @@ async function dataURL(file:Blob):Promise<string>{
     return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(file)});
 }
 async function normalize(body:Blob,endpoint:string):Promise<Bundle>{
-    if(standalone)throw Error(sourceOnly);
+    if(standalone)throw Error(supportedModels);
     const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body});
     if(!response.ok) throw Error((await response.text()).slice(0,300));
     const bundle=await response.json();
@@ -208,7 +208,7 @@ export async function readFiles(files:Map<string,File>,archiveName?:string):Prom
         if(key.startsWith(prefix))members.set(key===manifests[0]?'ysm.json':key.slice(prefix.length),file);
     }
     if(!manifests.length){
-        if(standalone)throw Error(sourceOnly);
+        if(standalone)throw Error(supportedModels);
         // The local YSM parser supplies the historical defaults. Keep the original files for export.
         const source={name:rootName||'模型',files:members};
         const body=await packageSource(source);
@@ -218,7 +218,7 @@ export async function readFiles(files:Map<string,File>,archiveName?:string):Prom
     const get=(name:string)=>{const file=members.get(name);if(!file) throw Error('缺少文件 '+name);return file};
     const json=async(f:File)=>JSON.parse((await f.text()).replace(/^\uFEFF/,''));
     const m=await json(get('ysm.json'));
-    if(!m.files?.player) throw Error('当前目录入口支持包含 files.player 的清单');
+    if(!m.files?.player) throw Error('模型清单 ysm.json 缺少 files.player。');
     const properties=m.properties??{};
     const merge=properties.merge_multiline_expr===true;
     let playerDescription:Raw|undefined;
@@ -290,8 +290,8 @@ export async function readFiles(files:Map<string,File>,archiveName?:string):Prom
                 const fallback=kind==='player'&&skins.length===1?await previewSkin(members,used,name,skinSize):undefined;
                 if(fallback){
                     target.textures['临时预览 · '+fallback.file.name]=await dataURL(fallback.file);
-                    warnings.push('未找到清单引用的贴图 '+name+'。仅预览时使用 '+fallback.path+'，导出前请修正清单或补齐贴图。');
-                }else warnings.push(id+' 缺少贴图 '+name+'，预览已跳过。请在源目录补齐后再导出。');
+                    warnings.push('未找到清单引用的贴图 '+name+'。仅预览时使用 '+fallback.path+'，请检查清单和贴图文件。');
+                }else warnings.push(id+' 缺少贴图 '+name+'，预览已跳过。请检查清单和贴图文件。');
                 continue;
             }
             if(name)target.textures[texture?.name??name.split('/').pop().replace(/\.[^.]+$/,'')]=await dataURL(get(name));
@@ -359,7 +359,23 @@ export async function archiveFiles(file:File):Promise<Map<string,File>>{
 
 export async function openFile(file:File):Promise<Bundle>{
     if(/\.zip$/i.test(file.name))return readFiles(await archiveFiles(file),file.name.slice(0,-4));
-    if(standalone)throw Error(sourceOnly);
+    if(standalone){
+        if(/\.mxc$/i.test(file.name))throw Error(edition+'暂不支持 MXC，请用 Windows 完整版打开。');
+        if(!/\.ysm$/i.test(file.name))throw Error(supportedModels);
+        if(typeof BigInt==='undefined' || typeof Blob.prototype.stream!=='function' || typeof DecompressionStream==='undefined')
+            throw Error('读取 YSM 需要新版浏览器或系统 WebView，请更新后再试。');
+        const {readLegacyArchive}=await import('./legacyArchive.ts');
+        const {files,version,expandedBytes}=await readLegacyArchive(file).catch(error=>{
+            if(error?.name==='NotReadableError' || error?.name==='SecurityError')
+                throw Error('无法完整读取模型，请把文件保存到本机的「下载」目录后重新选择。');
+            throw error;
+        });
+        if(![...files.keys()].some(path=>/(^|\/)ysm\.json$/i.test(path)))
+            throw Error('此 YSM v'+version+' 不含 ysm.json，旧版模型请使用 Windows 完整版打开。');
+        // A packed model is view-only, including when it appears inside a ZIP or a folder.
+        const {source,...preview}=await readFiles(files,file.name.slice(0,-4));
+        return {...preview,format:'YSM v'+version,expandedBytes};
+    }
     const bundle=await normalize(await materialize(file),'/api/normalize');
     return {...bundle,name:bundle.name||file.name};
 }
