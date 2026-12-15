@@ -7,6 +7,7 @@ import {createRequire} from 'node:module';
 import {join,resolve} from 'node:path';
 import {strToU8,zipSync} from 'fflate';
 import {pixel,withPreview} from './preview.mjs';
+import {png} from '../src/packed/images.ts';
 
 const {chromium}=createRequire(import.meta.url)('playwright-core');
 const out=resolve(process.argv[2]??'.build-tools/browser/refresh');
@@ -17,7 +18,7 @@ const manifest=name=>json({spec:2,metadata:{name},files:{player:{
     model:{main:'模型.json',arm:'模型.json'},texture:['默认.png','备用.png'],animation:{main:'动作.json'}
 }}});
 const fixture=name=>({
-    'ysm.json':manifest(name),'默认.png':pixel,'备用.png':pixel,
+    'ysm.json':manifest(name),'默认.png':png(16,16,new Uint8Array(16*16*4).fill(255)),'备用.png':pixel,
     '模型.json':json({format_version:'1.12.0','minecraft:geometry':[{description:{identifier:'geometry.fixture',
         texture_width:16,texture_height:16},bones:[{name:'root',pivot:[0,0,0],cubes:[
             {origin:[-1,0,-1],size:[2,6,3],uv:[0,0]}]}]}]}),
@@ -58,9 +59,17 @@ await withPreview(async(_call,url)=>{
             page.on('request',req=>{
                 if(req.url().endsWith('/api/desktop/scan'))scans.push(decodeURIComponent(req.headers()['x-ysm-path']??''));
             });
-            await page.exposeFunction('testHost',async({type})=>{
+            const locations=[];
+            await page.exposeFunction('testHost',async({type,data})=>{
                 if(type==='settings.get')return {pageSize:4};
                 if(type==='settings.set')return {};
+                if(type==='reveal.model'){
+                    const response=await fetch(url+'/api/desktop/locate',{method:'POST',
+                        headers:{'Content-Type':'application/json','X-YSM-Session':session},body:JSON.stringify(data)});
+                    assert(response.ok);
+                    locations.push((await response.json()).path);
+                    return null;
+                }
                 assert(['choose.folder','choose.model'].includes(type));
                 const response=await fetch(url+'/api/desktop/register',{method:'POST',
                     headers:{'Content-Type':'application/json','X-YSM-Session':session},
@@ -80,8 +89,35 @@ await withPreview(async(_call,url)=>{
             await button('选择文件夹').click();
             const card=name=>page.locator('.model-card').filter({hasText:name});
             const list=page.getByRole('tab',{name:/总览/});
+            const option=page.getByRole('menuitem',{name:'打开模型所在文件夹'});
+            await card('初版').click({button:'right'});
+            await option.waitFor();
+            await page.keyboard.press('Escape');
+            await option.waitFor({state:'hidden'});
+            await card('初版').press('Shift+F10');
+            await option.click();
+            await page.waitForFunction(()=>document.querySelectorAll('[role=menuitem]').length===0);
             await card('初版').click();
             await title('初版');
+            await button('打开模型所在文件夹').click();
+            const vanilla=page.getByRole('checkbox',{name:'启用原版光照'});
+            assert(!await vanilla.isChecked());
+            // Sample the untextured-looking white cube, independent of UI theme.
+            const checkLight=lit=>page.waitForFunction(lit=>{
+                const canvas=document.querySelector('.canvas canvas');
+                if(!canvas)return false;
+                const gl=canvas.getContext('webgl2'),pixel=new Uint8Array(4);
+                gl.readPixels(canvas.width>>1,canvas.height>>1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+                return pixel[3]===255 && (lit?pixel[0]>100&&pixel[0]<242:pixel[0]>250);
+            },lit);
+            await checkLight(false);
+            await vanilla.check();
+            await checkLight(true);
+            await page.screenshot({path:join(out,'lighting.png')});
+            await vanilla.uncheck();
+            await checkLight(false);
+            assert.deepEqual(locations,[join(folder,'模型1'),join(folder,'模型1')]);
+            console.log('右键菜单、快捷键、侧栏定位与原版光照前后像素检查通过');
             const skin=page.getByRole('combobox',{name:'皮肤'});
             await skin.selectOption('备用');
             await page.getByRole('radio',{name:'游戏模式'}).check();
@@ -195,11 +231,16 @@ await withPreview(async(_call,url)=>{
                 await writer.write(new Uint8Array(data));
                 await writer.close();
                 window.showDirectoryPicker=async()=>dir;
-                window.showOpenFilePicker=async()=>[f];
+                window.showOpenFilePicker=async options=>{
+                    if(options.startIn){window.startIn=options.startIn.name;return []}
+                    return [f];
+                };
             },[...bytes]);
             await write(zip('初稿','草稿'));
             await button('选择文件夹').click();
-            await page.getByText('打开总览 · 2 个模型').click();
+            const collection=page.getByRole('button',{name:'合集 · 合集',exact:true});
+            await collection.locator('.pack-archive').waitFor();
+            await collection.click();
             const openLibrary=page.locator('.library:visible');
             await openLibrary.locator('.model-card').filter({hasText:'初稿'}).waitFor();
             await write(zip('合并','备用','新增'));
@@ -207,6 +248,8 @@ await withPreview(async(_call,url)=>{
             await openLibrary.locator('.model-card').filter({hasText:'新增'}).waitFor();
             await openLibrary.locator('.model-card').filter({hasText:'合并'}).click();
             await title('合并');
+            await button('打开模型所在文件夹').click();
+            await page.waitForFunction(()=>window.startIn==='临时目录');
             await write(zip('缩减后'));
             await button('刷新模型').click();
             await title('缩减后');

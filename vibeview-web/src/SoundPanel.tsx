@@ -123,6 +123,7 @@ export function SoundPanel({state,audio,active}:{state:Runtime;audio:SoundBank;a
             return;
         }
         const scopes=new Set(['global',...controllers.keys(),...layers.map(l=>l.track?.slot??l.key)]);
+        if(session.mode==='manual')scopes.add(session.action);
         for(const layer of layers)if(layer.applied!==false && !layer.released && layer.clip.soundEffects?.length)
             scopes.add(layerSoundScope(layer));
         for(const [key,v] of player.loading)if(!session.playing||!scopes.has(v.scope))player.release(key);

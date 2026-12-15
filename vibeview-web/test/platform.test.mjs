@@ -6,20 +6,41 @@ import {workQueue} from '../src/library.ts';
 
 test('platforms distinguish the local Java service from WebView and picker support',async t=>{
     t.after(()=>{delete globalThis.__TOOLBOX_PLATFORM__});
-    for(const platform of ['local','pages','android','win32']){
+    for(const platform of ['local','pages','android']){
         globalThis.__TOOLBOX_PLATFORM__=platform;
         const p=await import('../src/platform.ts?'+platform);
         const local=platform==='local';
         assert.equal(p.platform,platform);
         assert.equal(p.standalone,!local);
         assert.equal(p.hasModelService,local);
-        assert.equal(p.canExport,local);
+        assert.equal(p.canExport,true);
+        assert.equal(p.canWriteLegacy(),true);
         assert.equal(p.hasJolt,local);
-        assert.equal(p.modelAccept.includes('.mxc'),local);
-        assert.equal(p.canPickFolder,platform!=='android');
-        assert.equal(p.multiSelect,platform!=='android');
+        assert.equal(p.modelAccept.includes('.mxc'),true);
+        assert.equal(p.canCompile,true);
+        assert.equal(p.sharedFormats,!local); // local development without the generated modules
+        assert.equal(p.useDocumentTree,platform==='android');
+        assert.match(p.supportedModels,/文件夹|目录/);
         assert.equal(p.desktopLink,platform==='pages'?'../':undefined);
-        assert.equal(p.edition,local?'':platform==='win32'?'32位兼容版':'轻量版');
+        assert.equal(p.edition,local?'':platform==='pages'?'网页版':'安卓版');
+    }
+});
+
+test('shipping builds use exactly the same decoder and compiler in every host',async t=>{
+    const previous=globalThis.Worker;
+    globalThis.Worker??=(await import('node:worker_threads')).Worker;
+    t.after(()=>{
+        if(previous===undefined)delete globalThis.Worker;
+        delete globalThis.__TOOLBOX_PLATFORM__;
+        delete globalThis.__TOOLBOX_FORMATS__;
+        delete globalThis.__TOOLBOX_JOLT__;
+    });
+    globalThis.__TOOLBOX_FORMATS__=globalThis.__TOOLBOX_JOLT__=true;
+    for(const platform of ['local','pages','android']){
+        globalThis.__TOOLBOX_PLATFORM__=platform;
+        const p=await import('../src/platform.ts?shared='+platform);
+        assert.equal(p.sharedFormats,true);
+        assert.equal(p.portableJolt,true);
     }
 });
 

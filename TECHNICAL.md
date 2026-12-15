@@ -1,21 +1,23 @@
 # YSM 工具箱技术说明
 
-本文说明 **v0.1.8 开发版**。Windows x64 的构建示例从已发布的 v0.1.7-r2 恢复相同的运行库。面向需要编译、调试或扩展工具箱的开发者。使用方法见 [README](README.md)，上游项目和许可见 [第三方项目清单](THIRD_PARTY.md)。
+本文说明 **v0.1.8 源码**。Windows x64 的构建示例从已发布的 v0.1.7-r2 恢复相同的运行库。面向需要编译、调试或扩展工具箱的开发者。使用方法见 [README](README.md)，上游项目和许可见 [第三方项目清单](THIRD_PARTY.md)。
 
 ## 各端如何共用核心
 
-网页、Windows 三种架构和 Android 共用 `vibeview-web/src`。`raw.ts` 先判断来源与格式，`unpack.ts` 处理 ZIP 或 YSM v1/v2，`modelService.ts` 仅在需要旧版源目录、YSM v3、MXC 或宿主缺少解包能力时连接桌面服务。读取路径在解码前确定。格式、路径或摘要校验失败会终止当前操作。
+Windows x64、Windows ARM64、网页版和 Android 预览版使用同一套 [前端与模型逻辑](vibeview-web/src)。工作区先解析文件来源，再把解包、预览数据转换与编译提交给 Worker。三种前端构建的解包线程、物理线程、物理编译器、求解器、格式编解码器、模型与脚本编译器、音频模块应逐一具有相同的 SHA-256。主界面按平台保留不同的打开、刷新和保存适配。
 
 `legacyArchive.ts` 在内存中按格式核验 MD5，再通过 Web Crypto 与流式解压校验各成员。MD5 仅用于发现损坏。文件名编码上限 8192 字节，包体和展开各限 256 MiB，最多 10000 个成员。大于等于 1 MiB 的归档优先使用专用 Worker，取消时终止任务。目录、ZIP 内部和单文件打开共用同一条路径。封装模型返回前移除 `source`，即使可以还原成员，也只能预览。
+
+[共享格式模块](formats/README.md)由 TypeScript、TeaVM 和 WebAssembly 组成。YSM v3 和 MXC 可以在浏览器内独立读写，静态站点无需 Java 服务。Windows 上保留本机服务做文件授权、编译结果的独立回读和开发环境兼容。格式校验失败会直接返回错误，不会换一条读取路径重试。
 
 ## 1. 从输入到画面
 
 ```text
 Windows 宿主 ── WebView2 消息 ──┐
-                               ├── React 工作区 ── 目录索引 / ZIP 拆分
+                               ├── React 工作区 ── 目录索引 / 模型包 / 归档
 浏览器或 Android 文件选择器 ──┘                │
                           ┌─────────────────────┴──────────────────┐
-                源目录、ZIP、YSM v1/v2            旧目录、v3、MXC 由本机 Java 解析
+                 新旧源目录、ZIP、7Z、YSM v1/v2           YSM v3、MXC
                           └─────────────────────┬──────────────────┘
                                           Bundle / Target
                                                 │
@@ -34,7 +36,8 @@ Windows 宿主 ── WebView2 消息 ──┐
 | 工作区 | [main.tsx](vibeview-web/src/main.tsx)、[LibraryPanel.tsx](vibeview-web/src/LibraryPanel.tsx)、[Viewer.tsx](vibeview-web/src/Viewer.tsx) | 管理标签、索引、预览生命周期、控制面板和输入 |
 | 浏览器运行时 | [runtime.ts](vibeview-web/src/runtime.ts)、[scheduler.ts](vibeview-web/src/scheduler.ts)、[scene.ts](vibeview-web/src/scene.ts) | 推进状态、调度控制器、混合姿势、管理渲染资源 |
 | 本机服务 | [PreviewServer.java](vibeview-core/src/main/java/vibeview/core/PreviewServer.java)、[DesktopFiles.java](vibeview-core/src/main/java/vibeview/core/DesktopFiles.java) | 提供静态页面、文件访问、容器读取、编译、导出和物理会话 |
-| 格式适配 | [模型解析与写入](vibeview-core/src/main/java/com/elfmcys/ysm/format/parser/)、[历史格式读取](vibeview-core/src/main/java/com/elfmcys/ysm/natives/legacy/) | 复用 YSM 类库和 `ysm.dll`，补充历史格式和物理定义处理 |
+| 共享格式 | [unpack.ts](vibeview-web/src/unpack.ts)、[packed](vibeview-web/src/packed/)、[formats](formats/) | 容器校验、几何和脚本编译、资源解码、写入与回读 |
+| 桌面验证 | [Java 解析与写入](vibeview-core/src/main/java/com/elfmcys/ysm/format/parser/)、[历史格式读取](vibeview-core/src/main/java/com/elfmcys/ysm/natives/legacy/) | 复用 YSM 类库和 `ysm.dll`，提供独立读取与一致性检查 |
 | 物理桥接 | [jolt.ts](vibeview-web/src/jolt.ts)、[physicsWorker.ts](vibeview-web/src/physicsWorker.ts)、[session.h](physics/session.h) | 同一物理配置编译器和 Jolt 世界。浏览器线程运行 WebAssembly，桌面另保留本机接口作兼容与对照 |
 
 下文中的 TypeScript 文件均位于 `vibeview-web/src`。Java 主服务的包路径为 `vibeview-core/src/main/java/vibeview/core`。
@@ -63,15 +66,18 @@ node .\desktop\restore-dependencies.mjs --package $package
 
 ### 2.2 编译并启动本机网页
 
+先按[共享模块构建要求](formats/README.md)启用 Emscripten 4.0.19、CMake、Ninja 和 Python，并确保 Git、tar、curl 在命令路径中。建议先生成共享模块再执行完整测试。
+
 ```powershell
-.\vibeview-core\gradlew.bat -p vibeview-core check installDist
 npm.cmd --prefix vibeview-web ci
+node .\tools\build-shared.mjs
+.\vibeview-core\gradlew.bat -p vibeview-core check installDist
 npm.cmd --prefix vibeview-web test
 npm.cmd --prefix vibeview-web run build
 .\start-ysm-toolbox.bat
 ```
 
-每条命令成功后再运行下一条。浏览器访问 [本机页面](http://127.0.0.1:17841/)，用 Ctrl+C 停止服务。启动脚本仅在缺少构建结果时尝试构建，修改代码后需重新运行对应的构建命令。单独启动 Vite 可以开发页面，完整的容器、导出和 Jolt 功能需要 Java 服务。直接双击 `dist/index.html` 缺少这些接口。
+浏览器访问 [本机页面](http://127.0.0.1:17841/)，用 Ctrl+C 停止服务。启动脚本仅在缺少构建结果时尝试构建，修改代码后需重新运行对应的构建命令。单独调试 Windows 界面时可以跳过共享模块构建，本机 Java 服务会提供相应的兼容路径。静态网页和 Android 构建要求全部共享模块到位。测试独立网页版请用 `npm.cmd --prefix vibeview-web run build:pages`，再通过静态 HTTP 服务打开 `vibeview-web/dist-pages/`。
 
 只验证一个容器时，可显式指定文件，避免 Gradle 的 `run` 任务使用外部上游仓库中的默认样例。
 
@@ -102,11 +108,11 @@ node .\desktop\installer\build.mjs --package $built --output $installer
 
 桌面打包脚本只复制网页入口、构建后的 `assets` 和立绘目录内的使用说明，发布前仍应检查最终文件清单。首页、Windows 程序和 Android 的版本号统一读取 `vibeview-web/package.json`，更新时同步 npm 锁文件。
 
-### 2.4 构建各端共用的 Jolt 物理模块
+### 2.4 重建物理模块
 
-`node physics/prepare.mjs` 读取同级的 `YesSteveModel` 和 `YesSteveModel-Native` Git 仓库，要求本地含脚本指定的提交。另需 Git、tar、curl、CMake 3.24 及以上、Ninja 和支持 C++23 的 MSVC。准备脚本会拉取 JoltPhysics、yalantinglibs 等依赖并应用补丁，生成 Java 消息类型、解析器和物理 JAR。原生脚本将 JNI 桥接和求解器构建为独立 DLL。升级前检查两份脚本中的版本与补丁，关闭占用 DLL 的进程。
+`node tools/build-shared.mjs` 在缺少物理依赖时运行 `node physics/prepare.mjs`。脚本优先从同级 `YesSteveModel` 和 `YesSteveModel-Native` 仓库读取指定提交，未命中时下载到 `native-cache/git`，不改变现有仓库的分支或工作区。另会准备 JoltPhysics 和 yalantinglibs，核对补丁并生成 Java 消息类型、解析器和物理 JAR。
 
-需要发布全部目标时，按[物理模块构建说明](physics/README.md)启用 Emscripten 4.0.19，依次运行 `node physics/prepare.mjs` 和 `node physics/build-browser.mjs`，再构建前端。普通源码调试可跳过此步骤，届时仅 Windows 完整版使用本机物理服务。`desktop/build-matrix.mjs` 会验证四种前端构建均包含物理 Worker 且 SHA-256 相同。
+需要自行编译 Windows 的备用 JNI 求解器时，另需支持 C++23 的 MSVC 及对应依赖，见[物理模块说明](physics/README.md)。请先关闭占用 DLL 的进程。仅使用恢复脚本提供的 DLL 时无需执行本节命令。
 
 ```powershell
 node .\physics\prepare.mjs
@@ -127,31 +133,43 @@ node .\physics\prepare.mjs
 | 路径 | 请求 | 响应 |
 | --- | --- | --- |
 | `/api/normalize` | YSM 或 MXC 原始字节 | 预览 JSON，`X-YSM-Format` 标识识别结果 |
-| `/api/normalize/source` | 旧版源目录打成的请求 ZIP | 编译后的预览 JSON |
+| `/api/normalize/source` | 源模型请求 ZIP，用于独立解析对照 | 编译后的预览 JSON |
 | `/api/audio`、`/api/audio/source` | 容器或请求 ZIP | 音效别名索引和分段数据 |
 | `/api/export/check` | 请求 ZIP | MXC 与 v3 的兼容性报告 |
-| `/api/export/mxc`、`/api/export/ysm-v1`、`/api/export/ysm-v2`、`/api/export/ysm-v3` | 请求 ZIP，必要时附损失确认值 | 成品字节或桌面保存结果 |
+| `/api/export/mxc`、`/api/export/ysm-v1`、`/api/export/ysm-v2`、`/api/export/ysm-v3` | 共享写入器的成品加校验头，或供独立编译的源 ZIP | 成品校验、桌面保存结果或服务生成的模型字节 |
 | `/api/physics/open`、`/api/physics/step/{id}`、`/api/physics/close/{id}` | 创建、步进、关闭 | 会话信息、二进制帧、HTTP 204 |
 
 服务使用六个工作线程。模型文件操作由 `ModelWorkspace` 为每次请求建立临时目录，完成后清理。请求 ZIP 中的源文件统一置于 `model/`，可选生成图为根目录下的 `preview.png`。服务检查路径、重名项、展开长度和 CRC。请求体与解包后的模型文件各限 256 MiB，源文件最多 10,000 个，预览图单独限 16 MiB。
 
+[模型定位](vibeview-web/src/modelLocation.ts) 先解析物理来源。Windows 宿主在 `/api/desktop/locate` 发送会话密钥、授权 ID 与相对路径。服务只接受仍有效的输入授权，检查真实路径、文件类型和重解析点后，由宿主打开资源管理器。网页使用 `startIn`，Android 目录定位使用当前文档树扫描得到的目录 ID。单个文档的 URI 仅用作系统目录选择器的初始位置提示。
+
 ## 4. 模型索引、加载和数据结构
 
-[目录索引](vibeview-web/src/library.ts)先定位 `ysm.json`，再查找同时具有 `main.json` 和 `arm.json` 的旧版目录。清单内部的同名几何目录默认归父模型，带独立 `info.json` 的旧版子模型例外。普通文件归最近的模型根，子模型及独立容器另建条目。ZIP 在需要预览时才解开，单条目直接打开，多条目进入子总览，内层 ZIP 不递归展开。
+[目录索引](vibeview-web/src/library.ts)先定位 `ysm.json`，再查找同时具有 `main.json` 和 `arm.json` 的旧版目录。普通文件归最近的模型根。总览以源模型目录为叶节点，在其上逐层合并为文件夹。包内成员同时记录逻辑路径和最外层归档，单个标签页可以重新扫描原位置，父标签关闭后仍可刷新。
+
+[模型包读取](vibeview-web/src/modelPack.ts)识别 `ysm-pack.json` 和 `ysm-pack.png`，两者有一个即可。允许 ZIP 在根目录外再包一层同名或不同名的目录。名称和描述按工具箱语言 `zh_cn` 解析，缺少该语言时尝试 `en_us`，缺少字段时使用默认值。说明文件最多 1 MiB，PNG 最多 16 MiB、约 1600 万像素。封面按 52∶90 拉伸。说明或封面异常时仍可进入列表。
+
+ZIP 和 7Z 在预览或打开时才读取。无标记的单模型直接打开，多模型显示合集。明确声明的包即使只有一个模型也保留目录。外层归档可含模型压缩包，其中声明的子包还能读取一层模型归档。跳过源目录里的备份 ZIP 和 7Z。7Z 使用 [sevenz-rust 适配器](vibeview-web/tools/sevenz.mjs)在独立 Worker 中按需加载，WASM 内存上限为 384 MiB。支持常见的未加密 COPY、LZMA 和 LZMA2 归档。
+
+[分发包写入](vibeview-web/src/packWriter.ts)把选中条目的相对路径和资源写成 ZIP，根目录生成 `ysm-pack.json` 并可加入 `ysm-pack.png`。保留选中的原始容器字节和子目录。复用源模型的路径、重名、文件数和体积检查，文件内容在设备上处理。封装模型不会被转换为可编辑的源文件。
+
+ZIP 标明 UTF-8 的文件名由 fflate 解码。未标记编码的文件名优先按严格 UTF-8 读取，失败时尝试 GB18030，以兼容中文 Windows 的 GBK 路径。均失败时保留 fflate 的单字节回退规则。路径安全和重名检查在解码后进行。
+
+[模型 JSON 读取](vibeview-web/src/modelJson.ts)仅在解析副本中将字符串外的行注释、块注释替换为空白，保留换行和字符位置。清单同一对象中的重复字段会提示用户，预览沿用最后一次定义。源文件包仍保留原始内容，原模组的 Gson 编译器可能拒绝重复的映射键。
 
 同一条目的并发加载共享 Promise，总览最多同时解码两份归档。最近使用缓存最多 10 个条目，按展开内容估计的上限为 64 MiB。刷新会取消旧任务，切走页面会释放预览绘制对象。此上限不覆盖已打开的标签、解码中间值、贴图或 GPU 显存。
 
-[刷新逻辑](vibeview-web/src/sources.ts)为每个标签保留来源和包内路径。桌面授权由最后一个关联标签释放，浏览器文件句柄仅在当前会话使用。普通文件选择框返回快照时需要重选。刷新列表按路径、大小和修改时间统计增删变化，重新读取可见卡片以覆盖同大小、同修改时间的更改。刷新模型先解析新内容，成功后替换当前标签的数据，失败时保留旧模型。关闭标签会取消未完成的扫描并丢弃迟到的结果。
+[刷新逻辑](vibeview-web/src/sources.ts)为每个标签保留来源和包内路径。桌面授权由最后一个关联标签释放，浏览器文件句柄仅在当前会话使用。Android 的 [DocumentTree](android/src/DocumentTree.java) 持有系统授权，按需读取子文件并在最后一个关联标签关闭后释放。普通文件选择框返回快照时需要重选。刷新列表按路径、大小和修改时间统计增删变化，重新读取可见卡片以覆盖同大小、同修改时间的更改。刷新模型先解析新内容，成功后替换当前标签的数据，失败时保留旧模型。关闭标签会取消未完成的扫描并丢弃迟到的结果。
 
 | 输入 | 读取路径 | 能否作为导出源 |
 | --- | --- | --- |
-| 现代目录或 ZIP 中的源模型 | [raw.ts](vibeview-web/src/raw.ts) 读取 `files.player`、可选载具和投射物、几何、皮肤、动作、控制器、轮盘及函数 | 可以 |
-| 旧版源模型 | `/api/normalize/source` 调用上游解析器推断清单，前端保留原文件集合 | 可以 |
-| YSM v1、v2 | 共享解包器读取资源和 `physics.json`。缺少现代清单的旧包由桌面服务接管 | 仅阅览 |
-| YSM v3 | `LegacyInspection` 在原生缓冲区有效期内生成预览数据，音频走单独的导入路径 | 仅阅览 |
-| MXC | `ModelFileView` 读取清单、公共资源和各目标，`PhysicsSource` 解析 `ModelData` 顶层第 4 号字段 | 仅阅览 |
+| 目录、ZIP 或 7Z 中的源模型 | [raw.ts](vibeview-web/src/raw.ts) 读取 `files.player`、可选载具和投射物、几何、皮肤、动作、控制器、轮盘及函数 | 可以 |
+| 旧版源模型 | 共用 `raw.ts` 按 `LegacyManifestBuilder` 的规则在内存中推断清单。读取同目录的 `main.json`、`arm.json`、根层皮肤及指定的动画文件。`info.json` 可补充名称、作者和轮盘条目。保留源文件集合，导出时不会写入推断的清单 | 可以 |
+| YSM v1、v2 | 共享解包器校验全部成员后使用同一套新旧源模型读取逻辑。保留模型内的 `physics.json` | 仅阅览 |
+| YSM v3 | `packed/v3Records.ts` 读取版本相关记录，`packed/v3Preview.ts` 生成预览数据和音效入口 | 仅阅览 |
+| MXC | `packed/container.ts` 读取分块和清单，`packed/mxcPreview.ts` 解析各目标及物理定义 | 仅阅览 |
 
-Java 的 `ModelFormat.detect` 先匹配 MXC 文件头，再交给 `LegacyContainerHeader` 识别三代 YSM。文件扩展名只用于前端选择入口。
+前端通过文件头区分各代容器。桌面独立读取时，`ModelFormat.detect` 先匹配 MXC 文件头，再交给 `LegacyContainerHeader` 识别三代 YSM。
 
 [预览类型](vibeview-web/src/types.ts)中的 `Bundle.version = 1` 是预览数据结构版本。它与容器版本及脚本行为版本相互独立。每个 `Target` 持有骨骼、皮肤、按“组名/动作名”索引的动作、控制器和可选物理配置。只有源模型保留 `Bundle.source`，其中的原始文件用于导出。临时替代皮肤仅用于显示，修复导出问题应修改源清单或补齐实际资源。
 
@@ -164,17 +182,19 @@ Java 的 `ModelFormat.detect` 先匹配 MXC 文件头，再交给 `LegacyContain
 3. 对负尺寸可能形成的内向壳，保留原始绕序并延后绘制，使用严格深度比较和多边形偏移。贴图使用最近邻采样，着色器把采样坐标限制在对应 UV 矩形的半像素内边界，减少相邻纹理渗色。渲染器请求抗锯齿和反向深度缓冲，实际能力取决于 WebGL 实现。
 4. `Viewport.fit` 把可见网格包围盒的角点投影到相机坐标系，结合可用画面和视场计算距离。参考网格取模型最低点下方，跳跃和拖动物理时保持地面稳定。近远裁剪面随模型范围更新。切换工作标签保留相机参数，释放原视口与 WebGL 上下文。
 
+**原版光照近似**　[scene.ts](vibeview-web/src/scene.ts) 在透明裁剪前用世界坐标的屏幕导数求几何面法线。两束方向光与固定环境光在显示色空间调制 RGB，保留贴图 Alpha、骨骼染色、UV 边界和深度规则。开关使用视口独立的 uniform，预览卡片与导出缩略图保持原样。它不模拟全局光照、区块遮挡或第三方光影。
+
 ### 选模动画
 
 [CatalogPreview](vibeview-web/src/catalog.ts)为每张卡片保留独立的时钟、变量和控制器状态。基础动作读取 `properties.preview_animation`，依次匹配原名、`main/`、`extra/` 和其他同名动作，失败时尝试 `idle`。悬停、移出、选中分别使用 `hover`、`hover_fadeout` 和 `focus`。总览静音。
 
 卡片遵循 YSM 的 52 × 90 布局。`gui_background` 和 `gui_foreground` 覆盖整张卡片，角色画布位于两层之间，只占顶部 52 × 70。名称在最上层，居中叠在底部 20 个单位内，换行宽度为 45 个单位。窗口缩放时各层共享同一比例。`catalog.displayName` 从语言文件的 `metadata.name` 读取，优先使用 `zh_cn`，缺少该文件时尝试 `en_us`。没有译名时沿用清单名称。颜色和字形格式仅在显示时解析。
 
-角色使用固定正交相机，保留作者设计的进场偏移。宽高缩放分别计算，清单缺省或值为 0.7 时继承玩家主几何的对应值。可见卡片共用一个 WebGL 渲染器，绘制后把画面复制到各自的 2D 画布，避免为每个模型单独申请 WebGL 上下文。
+[选模相机](vibeview-web/src/catalogCamera.ts)使用固定正交投影，保留作者设计的进场偏移。按模组 `GuiFrameInput` 和 `RenderUtil` 的约定，默认身体朝向查询为 200°，相机围绕模型偏转 20°、俯视 10°。`properties.disable_preview_rotation` 为真时查询改为 180°，取消偏转和俯视并修正垂直位置。未记录此标志的旧包保持默认角度。宽高缩放分别计算，清单缺省或值为 0.7 时继承玩家主几何的对应值。可见卡片共用一个 WebGL 渲染器，绘制后把画面复制到各自的 2D 画布，避免为每个模型单独申请 WebGL 上下文。
 
 ## 6. 动画调度和 Molang
 
-`Viewer.tsx` 通过 `runtime.ts` 的 reducer 接收播放、拖动、输入、模式切换和逐帧事件。打开详情默认显示静态姿势。手动点播只处理所选动作，游戏模拟和总览共用控制器调度器。页面进入后台时 `clock.ts` 暂停帧驱动，恢复后从新的计时起点继续。
+`Viewer.tsx` 通过 `runtime.ts` 的 reducer 接收播放、拖动、输入、模式切换和逐帧事件。打开详情默认显示静态姿势。手动点播、游戏模拟和总览共用控制器调度器。普通点播按前置并行层、所选动作、后置并行层的顺序采样，跳过玩家级初始化和更新脚本。直接选中并行动作时单独播放。总览将选模动作及交互放在两组并行层之间。页面进入后台时 `clock.ts` 暂停帧驱动，恢复后从新的计时起点继续。
 
 ### 一次模拟更新
 
@@ -182,15 +202,15 @@ Java 的 `ModelFormat.detect` 先匹配 MXC 文件头，再交给 `LegacyContain
 2. [controller.ts](vibeview-web/src/controller.ts)按目标发现控制器。玩家主要顺序为前置并行层、主动作、持物及交互叠加层、额外动作与界面层、后置并行层、护甲层。后面的控制器能读到本步前面控制器写入的变量。载具和投射物有独立的控制器顺序。
 3. 先用上一采样状态计算 `query.any_animation_finished` 与 `query.all_animations_finished`，再按声明顺序选择首个命中的过渡条件。切换时先退出子状态，再运行旧状态的 `on_exit` 与新状态的 `on_entry`。同一次求值记录已访问状态，避免空状态反复跳转，`ysm-entry-` 子控制器最多进入五层。
 4. `scheduler.ts` 为每条轨道记录进入时刻、混合时长、循环方式和请求标识。普通入场混合延后轨道时间轴，内置起跳允许动作与混合同时开始。落地后若短动作仅余最多 0.2 秒，可继续采样收势，地面查询已经恢复。自定义主控制器按自身规则处理。
-5. [layers.ts](vibeview-web/src/layers.ts)二分查找关键帧，使用前一帧的 `post` 和后一帧的 `pre`，支持线性与 Catmull–Rom 插值。[pose.ts](vibeview-web/src/pose.ts)逐骨骼、逐轴混合，跟踪已写入的通道和过渡起点。支持固定时长和分段 `blend_transition` 曲线。循环边界先采样末帧，越过边界再进入下一轮。
+5. [layers.ts](vibeview-web/src/layers.ts)二分查找关键帧，使用前一帧的 `post` 和后一帧的 `pre`，支持线性与 Catmull–Rom 插值。[pose.ts](vibeview-web/src/pose.ts)逐骨骼、逐轴混合，跟踪已写入的通道和过渡起点。动画轨道按骨骼原名精确绑定，找不到的骨骼跳过。支持固定时长和分段 `blend_transition` 曲线。循环边界先采样末帧，越过边界再进入下一轮。
 6. `timeline.ts` 根据已跨过的时间区间触发脚本和声音。拖动进度时从运行时检查点重算，跳过补播音效。详情音效默认关闭，开启后由 `SoundPanel.tsx`、`audio.ts` 按需载入，音效入口统一为 `SoundBank`。源模型和现代 v1/v2 直接读本地文件，桌面服务解析的模型由 `PreviewAudio` 按需读取媒体。
 
 ### 脚本求值
 
 - [molangParser.ts](vibeview-web/src/molangParser.ts)将受支持的表达式解析为语法树，[expression.ts](vibeview-web/src/expression.ts)解释执行。分支只计算被选中的一侧，支持块、循环、`for_each`、`return`、`break` 和 `continue`。每次顶层执行有 65,536 次节点求值预算，计数型循环最多 1,024 次。
-- `properties.origin_ver` 决定指令语义。声明低于 3.0 时，数组中各条指令有独立局部变量和返回边界。3.x 将同组指令作为一个程序，并保留语句分隔。开启 `merge_multiline_expr` 时源文件解析先按换行合并。源模型缺省使用 3.x 语义，v3 导出缺省写入 2.7.0。跨格式排查时首先核对这个差异。
+- `properties.origin_ver` 决定指令语义。声明低于 3.0 时，数组中各条指令有独立局部变量和返回边界。3.x 将同组指令作为一个程序，并保留语句分隔。开启 `merge_multiline_expr` 时源文件解析先按换行合并。源模型缺省使用 3.x 语义，v3 导出缺省写入 2.6.5。跨格式排查时首先核对这个差异。
 - 函数目录默认为 `functions/`，也可通过 `files.function_path` 设置。文件 `sum.molang` 可用 `fn.sum(...)` 调用。调用帧独立保存 `args` 和 `t.*`，同一实例共享 `v.*` 与 `roaming.*`。同名控制器处理函数取首个匹配项。脚本可通过 `ctrl.set_animation`、`ctrl.set_beginning_transition_length` 和返回状态控制当前轨道。
-- 手动覆盖与脚本写值分开保存。未定义的 `v.size` 直接作为缩放时，该轴沿用输入姿势，初始值为 1。表达式 `v.size ?? 2` 显式指定缺省值，手动覆盖的 0 仍为有效数值。取消覆盖后使用脚本最近写入的值。
+- 手动覆盖与脚本写值分开保存。未定义的 `v.size` 直接作为缩放时，该轴沿用输入姿势，初始值为 1。表达式 `v.size ?? 2` 显式指定缺省值，手动覆盖的 0 仍为有效数值。取消覆盖后使用脚本最近写入的值。 未赋值的 `v.roaming.*` 与 `roaming.*` 均按模组的数值槽位读取为 0，空值合并 `??` 保留此值。
 - `perlin.ts` 提供 Perlin 噪声，`dynamics.ts` 管理一阶与二阶响应。它们独立于 Jolt。Java 的 `PreviewExpression` 优先使用表达式源码，缺少源码时尝试从已编码程序恢复。无法还原的字节码保留格式和载荷，由 `diagnostics.ts` 标记，前端不直接执行这类载荷。
 - `wheel.ts`、`WheelPanel.tsx` 和 `wheelLayout.ts` 处理 `extra_animation`、分类和按钮表单。动作通过 `player.cap` 进入叠加层。表单读写使用同一 Molang 环境，八边形分区的空位与分隔缝不触发动作。
 
@@ -221,20 +241,30 @@ Vite 只在用户进入相应模式时加载独立 Worker。TeaVM 编译的 `Phy
 
 ## 8. 导出兼容性与回读
 
-单模型和批量导出共用 [exportModel.ts](vibeview-web/src/exportModel.ts)、[exportCompatibility.ts](vibeview-web/src/exportCompatibility.ts) 和 [ModelExport.java](vibeview-core/src/main/java/vibeview/core/ModelExport.java)。
+单模型和批量导出共用 [exportModel.ts](vibeview-web/src/exportModel.ts) 和 [exportCompatibility.ts](vibeview-web/src/exportCompatibility.ts)。
 
-1. 前端把原始成员放入请求 ZIP。选择编译格式时先请求 `/api/export/check`。服务为 `mxc` 和 `v3` 分别返回 `issues` 与 `confirmation`。每项记录原因、路径、名称及受影响的字段。
+源文件包由 [legacyWriter.ts](vibeview-web/src/legacyWriter.ts) 写入。原始文件合计达到 1 MiB 时优先使用 [独立线程](vibeview-web/src/archiveWorker.ts)。写完回读，核对版本、文件名、长度及逐字节内容。Windows 客户端再用 `X-YSM-Verify-Source: 1` 交给本机服务验证同一份成品，并检查编译结果。缺少浏览器写入能力时，桌面开发环境保留原 Java 写入路径。封装模型只读。
+
+源模型依赖 `ysm.json`、含子目录，或缺少根层 `main.json`、`arm.json` 时，[legacyLayout](vibeview-web/src/exportCompatibility.ts) 会提示旧版读取限制。用户可以选择编译格式或明确确认仅封装。源文件保留原目录，不会自动改写为老版本模型。
+
+网页版使用下载。Android 的 [页面](vibeview-web/src/androidSave.ts) 通过专用消息端口连接 [系统保存对话框](android/src/DocumentSave.java)。用户选择文档后，页面每次发送最多 96 KiB 的数据并等待确认，最后一块写入且输出流关闭后才报告成功。页面不接收设备路径或文档 URI。
+
+编译格式走 [共享写入器](vibeview-web/src/packed/produce.ts)。网页和 Android 可直接生成、校验并保存，Windows 会额外调用 [ModelExport.java](vibeview-core/src/main/java/vibeview/core/ModelExport.java) 回读。
+
+1. [inspect.ts](vibeview-web/src/packed/inspect.ts) 在 Worker 中读取源文件，分别对 `mxc`、`v3` 生成 `issues` 与 `confirmation`。每项记录原因、路径、名称及受影响的字段。
 2. 遇到不兼容内容可以切换格式或明确确认舍弃。批量操作先按模型汇总，保留每个条目自己的确认值。确认值的 SHA-256 覆盖排序后的相对路径、文件大小、内容、目标格式及具体差异，不包含 ZIP 时间戳与临时预览图。
-3. 写入前服务复算报告并核对 `X-YSM-Accept-Loss`。确认过期或缺失时返回 HTTP 409 和最新报告。通过后只修改请求的临时副本。资源缺失、JSON 损坏或编译失败仍需先修复源模型。
-4. 成品通过对应路径回读后，桌面端写入所选目录并为重名文件编号，浏览器端接收字节下载。模型调试变量、当前动作与视口位移不会写进文件。
+3. 开始编译时重新读取并校验确认值。确认缺失或过期会返回最新报告，阻止本次保存。确认只适用于当前输入和目标格式，舍弃操作只修改内存副本。缺失的必需资源、无效 JSON 和编译错误仍需先解决。
+4. 写入器回读输出数据。桌面端附 `X-YSM-Verify-Compiled: 1` 与 `X-YSM-Model-Id` 提交成品，独立验证后保存或返回 204。桌面端给重名文件编号，网页和安卓按批次保存 ZIP。模型调试变量、当前动作与视口位移不会写入文件。
+
+缺少共享编译器的本机开发构建可以使用 Java 服务编译。该路径对请求 ZIP 执行 `/api/export/check`，并在导出时复算 `X-YSM-Accept-Loss`。缺少确认时会返回 HTTP 409 和最新报告。
 
 | 格式 | 保留内容与验证 | 主要差异 |
 | --- | --- | --- |
-| YSM v1、v2 | `LegacyExport` 分别写源文件容器，逐项回读检查 SHA-256，再编译检查渲染目标 | 未被清单引用的源文件也会打包。分享前检查文件列表。实际运行仍受目标模组版本限制 |
-| YSM v3 | `V3Writer` 写入内部版本 32，`LegacyModelImporter` 回读标识和各目标 | 无 Jolt 字段，模型标识转为哈希，单个音效最多 4 MiB，压缩后最多 66 MiB |
-| MXC | `PhysicsMxcCompiler` 绑定物理定义，`ModelExporter` 生成文件并校验标识、目标和物理字节 | 物理源文件与展开后的定义各限 10 MiB。优先使用作者缩略图，否则尝试生成 156 × 270 的待机首帧 |
+| YSM v1、v2 | 共用写入器逐字节回读，Windows另用 `LegacyExport` 校验摘要和渲染目标 | 未被清单引用的源文件也会打包。分享前检查文件列表。实际运行仍受目标模组版本限制 |
+| YSM v3 | `v3Writer.ts` 写入内部版本 32，解码并校验数据摘要。未声明时按 2.6.5 选择行为级别 | 无 Jolt 字段，模型标识转为哈希，单个音效最多 4 MiB，压缩后最多 66 MiB |
+| MXC | `mxcWriter.ts` 写入模型与物理定义，回读标识、清单和每个目标的数据。来源版本缺省为 3.0.0 | 容器限 128 MiB。物理源文件与展开后的定义各限 10 MiB。优先使用作者缩略图，否则尝试生成 156 × 270 预览 |
 
-两种编译格式均会检查玩家几何、动作分组、`anim_time_update` 和音效编码。当前支持 Ogg Opus 和 Vorbis。MXC 还会检查 `start_delay`、`loop_delay` 和 `override_previous_animation`。实际差异以 [ExportCompatibility.java](vibeview-core/src/main/java/com/elfmcys/ysm/format/parser/ExportCompatibility.java) 的逐项报告为准。
+两种编译格式均会检查玩家几何、动作分组、`anim_time_update` 和音效编码。当前支持 Ogg Opus 和 Vorbis。MXC 还会检查 `start_delay`、`loop_delay` 和 `override_previous_animation`。详见[共享格式实现与检查](formats/README.md)。
 
 ## 9. 测试与定位问题
 
@@ -246,6 +276,7 @@ Vite 只在用户进入相应模式时加载独立 Worker。TeaVM 编译的 `Phy
 | 用户提供的物理样本 | Gradle 任务可传 `"-PphysicsSample=$physicsZip"`，其中 `$physicsZip` 是含单个模型、有效物理定义和动态骨骼的 ZIP 绝对路径。额外断言可能依赖样本结构 |
 | 容器往返 | `node .\desktop\test-model.mjs --package $built --model $physicsZip --expect-mxc-physics --check-v3 --compare-readers` 适用于 MXC 可完整保存且 v3 仅损失 Jolt 的物理样本 |
 | 总览内存 | `node vibeview-web/tools/check-gallery-memory.mjs <本地大包.ysm> [vibeview-web/dist-pages]`，比较打开、翻页、刷新与关闭后的 JS 堆及 Worker 数 |
+| 跨端文件和触控 | [独立站点检查](vibeview-web/tools/check-standalone.mjs) 和 [多平台验收](docs/跨平台发布.md#验收) |
 
 可选的浏览器检查使用已安装的 Microsoft Edge 与独立的 Playwright Core。先完成第 2 节构建，在仓库根目录执行以下命令。指定 `YSM_TEST_PACKAGE` 可改用发行包内的服务和页面。
 

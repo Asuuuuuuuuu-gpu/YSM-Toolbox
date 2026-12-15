@@ -4,17 +4,17 @@
 
 ## 构建共用物理模块
 
-网页、Windows 与 Android 共用 `PhysicsCompiler` 和 [session.h](session.h)。TeaVM 将 Java 配置解析、校验与绑定姿势编译成 JavaScript。Emscripten 把上游求解器与规格解码器编译为 WebAssembly。两个模块都嵌入独立的 `physicsWorker-*.js`，按需加载，无须单独下载 WASM 或连接模型服务器。
+网页、Windows 与 Android 共用 `PhysicsCompiler` 和 [session.h](session.h)。TeaVM 将 Java 配置解析、校验与绑定姿势编译成 JavaScript。Emscripten 把上游求解器与规格解码器编译为 WebAssembly。独立的 `physicsWorker-*.js` 按需加载编译器和求解器，WebAssembly 随模块分发，计算在设备端完成。
 
-按下文准备上游代码，再激活 [Emscripten SDK](https://github.com/emscripten-core/emsdk) 4.0.19，使用 JDK 17、Python、CMake 和 Ninja。首次运行 Gradle 需要获取 TeaVM 0.17.1，之后可以给 `build-browser.mjs` 加 `--offline`。未设置 `EMSDK` 时可用 `--emscripten` 指定包含 `emcmake.py` 的目录。
+按[共享模块说明](../formats/README.md)恢复运行库和前端依赖，再激活 [Emscripten SDK](https://github.com/emscripten-core/emsdk) 4.0.19，使用 JDK 17、Python、CMake 和 Ninja。首次运行 Gradle 需要获取 TeaVM 0.17.1，之后可以给 `build-browser.mjs` 加 `--offline`。未设置 `EMSDK` 时可用 `--emscripten` 指定包含 `emcmake.py` 的目录。
 
 ```powershell
-node physics/prepare.mjs
-node physics/build-browser.mjs
+node tools/build-shared.mjs
+
 npm.cmd --prefix vibeview-web run build:pages
 ```
 
-生成的 `physics/build/browser/compiler.mjs` 和 `solver.mjs` 不进入源码库。二者都缺失时，可调试无 WebAssembly 的前端，Windows 完整版会调用本机服务。只缺一个时 Vite 报错。多平台打包要求四种构建的物理 Worker 摘要一致。
+生成的 `physics/build/browser/compiler.mjs` 和 `solver.mjs` 不进入源码库。单独调试物理可以依次运行 `node physics/prepare.mjs` 和 `node physics/build-browser.mjs`。两个模块都缺失时 Windows 开发构建可以使用本机服务。只缺一个时 Vite 会报错。跨端打包要求桌面、安卓和网页的物理 Worker 与共享模块摘要一致。
 
 [compiler](compiler/) 中的两个小型兼容类仅用于 TeaVM 编译。它们让 QuickBuffers 直接读取字节数组，并固定 JOML 的 FMA 探测结果。求解器保留上游物理补丁，WebAssembly 使用对应提交原版 Jolt 内存分配器，Windows 原生模块继续使用 mimalloc。两种适配层均由 [session.h](session.h) 执行步进、越界检查、瞬移复位和调试快照。
 
@@ -42,7 +42,7 @@ node physics/test-portable.mjs "$sample" "$trace"
 
 ## 从固定上游版本重建
 
-在 `VibeView` 同级目录放置 [YesSteveModel](https://github.com/YesSteveModel/YesSteveModel) 和 [YesSteveModel-Native](https://github.com/YesSteveModel/YesSteveModel-Native) 两个仓库，确保本地拥有下表的提交。可用 `git fetch origin experimental/jolt` 获取分支。准备脚本按提交归档源码，不切换上游工作区。需要 Git、tar、curl、Node.js、JDK 17、带 x64 C++ 工具链的 Visual Studio、CMake 和 Ninja。首次准备依赖需要联网。
+准备脚本按指定提交归档 [YesSteveModel](https://github.com/YesSteveModel/YesSteveModel) 和 [YesSteveModel-Native](https://github.com/YesSteveModel/YesSteveModel-Native)。它优先读取同级工作区中的 Git 对象，缺少对应提交时下载到 `native-cache/git`。需要 Git、tar、curl、Node.js、JDK 17、CMake 和 Ninja。编译原生 DLL 另需带 x64 C++ 工具链的 Visual Studio。首次准备依赖需要联网。
 
 | 来源 | 版本 | 用途 |
 | --- | --- | --- |

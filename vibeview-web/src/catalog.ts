@@ -1,4 +1,5 @@
 import {feedback} from './feedback.ts';
+import {catalogBodyYaw} from './catalogCamera.ts';
 import {copyInputs,overlay} from './molangHost.ts';
 import type {ScriptContext} from './controller.ts';
 import {emptySimulation,stepSimulation} from './scheduler.ts';
@@ -57,7 +58,7 @@ export class CatalogPreview {
         this.actions=actions;
         this.context.inputs.set('ctrl.idle',0).set('ysm.rendering_in_inventory',1).set('ysm.rendering_in_paperdoll',0)
             .set('ysm.person_view',2).set('ysm.head_yaw',0).set('ysm.head_pitch',0)
-            .set('query.body_y_rotation',disableRotation?180:200).set('query.is_first_person',0);
+            .set('query.body_y_rotation',catalogBodyYaw(disableRotation)).set('query.is_first_person',0);
     }
 
     sample(delta:number,hovered:boolean,focused:boolean){

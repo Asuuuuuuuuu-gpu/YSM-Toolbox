@@ -1,8 +1,11 @@
 import {useEffect,useRef,useState,type SyntheticEvent} from 'react';
-import {choose,release,type DesktopGrant} from './desktop';
+import {choose,release,type FileGrant} from './desktop';
+import {platform,sharedFormats} from './platform';
+import {inspectPacked} from './archiveWorker';
+import {saveDocument} from './androidSave';
 import {inspectExport} from './exportCompatibility';
-import {packageSource} from './exportModel';
-import {initialRuntime,runtime} from './runtime';
+import {exportFiles,packageSource} from './exportModel';
+import {catalogActions,CatalogPreview} from './catalog';
 import {Viewport} from './scene';
 import type {Bundle,ModelSource} from './types';
 
@@ -12,7 +15,7 @@ export function useExportDialog(close:()=>void,cancelText:string,
     const ref=useRef<HTMLDialogElement>(null);
     const request=useRef<AbortController|null>(null);
     const [pending,setPending]=useState(false);
-    const [location,setLocation]=useState<DesktopGrant>();
+    const [location,setLocation]=useState<FileGrant>();
     useEffect(()=>{
         const dialog=ref.current!;
         dialog.showModal();
@@ -48,18 +51,24 @@ export function useExportDialog(close:()=>void,cancelText:string,
 }
 
 export async function inspectSource(source:ModelSource,signal:AbortSignal){
+    if(sharedFormats){
+        const {files}=await exportFiles(source,signal);
+        return inspectPacked({action:'inspect',files},signal);
+    }
     return inspectExport(await packageSource(source,undefined,signal),signal);
 }
 
 export async function thumbnail(bundle:Bundle,signal:AbortSignal) {
     const target=bundle.targets.find(target=>target.id==='player');
     if(!target)throw Error('找不到玩家模型');
-    const loaded=runtime(initialRuntime,{type:'target',target});
-    const idle=runtime(loaded,{type:'simulate',scene:'idle',available:true});
-    return Viewport.thumbnail(target,bundle.defaultTexture,idle.layers,idle.values,signal);
+    const idle=new CatalogPreview(target,catalogActions(target,'idle')).sample(0,false,false);
+    return Viewport.thumbnail(target,bundle.defaultTexture,idle,signal,bundle.catalog);
 }
 
-export function download(blob:Blob,name:string) {
+export const saveAction=platform==='android'?'保存':'下载';
+export async function download(blob:Blob,name:string,signal:AbortSignal) {
+    signal.throwIfAborted();
+    if(platform==='android')return await saveDocument(blob,name,signal)?'已保存 · '+name:'已取消保存';
     const link=document.createElement('a');
     link.href=URL.createObjectURL(blob);
     link.download=name;
@@ -67,6 +76,7 @@ export function download(blob:Blob,name:string) {
     link.click();
     link.remove();
     window.setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    return '已请求下载 '+name;
 }
 
 export function size(bytes:number) {

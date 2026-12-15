@@ -23,16 +23,20 @@ gradle(java,['check','installDist'],offline);
 run(node,['--test','test/*.test.mjs'],{cwd:web});
 // All targets share the same source. Type-check it just once per batch.
 run(node,['node_modules/typescript/bin/tsc','--noEmit','--noUnusedLocals','--noUnusedParameters'],{cwd:web});
-const physics=new Set();
-for(const mode of ['production','win32','android','pages']){
+const shared=new Map();
+for(const mode of ['production','android','pages']){
     run(node,['node_modules/vite/bin/vite.js','build','--mode',mode],{cwd:web});
     const assets=join(web,mode==='production'?'dist':'dist-'+mode,'assets');
-    const worker=readdirSync(assets).find(file=>file.startsWith('physicsWorker-'));
-    if(!worker)throw Error('缺少共用物理模块，请先运行 node physics/build-browser.mjs');
-    physics.add(fileHash(join(assets,worker)));
+    const files=readdirSync(assets);
+    for(const module of ['physicsWorker','unpackWorker','ysm-compiler','ysm-solver','ysm-codec','ysm-programs','ysm-sound']){
+        const chunks=files.filter(file=>file.startsWith(module+'-'));
+        if(chunks.length!==1)throw Error(mode+' 缺少或重复打包 '+module+'，请先运行 node tools/build-shared.mjs');
+        const hash=fileHash(join(assets,chunks[0]));
+        if(shared.has(module)&&shared.get(module)!==hash)throw Error(mode+' 共用组件与桌面不一致 '+module);
+        shared.set(module,hash);
+    }
 }
-if(physics.size!==1)throw Error('各端使用的物理核心不一致');
-console.log('四种前端构建使用同一物理核心',...physics);
+console.log('桌面、安卓、网页共用格式和物理模块',Object.fromEntries(shared));
 run(node,['pages/build.mjs',...(release?['--matrix']:[])]);
 run(node,['android/build.mjs',...common,...signing],release?{env:process.env}:{});
 for(const [arch,name] of windows){

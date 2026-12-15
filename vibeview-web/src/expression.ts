@@ -322,6 +322,9 @@ function read(name:string,frame:Frame):Result{
     }
     const {values,scratch}=frame.exec;
     if(scratch?.has(name))return scratch.get(name);
+    // YSM registers roaming fields as zero-initialized numeric slots.
+    // Ordinary unassigned variables must remain absent for ?? and pose input.
+    if(name.startsWith('roaming.'))return values.get(name)??0;
     return values.get(name)??values.objects?.get(name);
 }
 

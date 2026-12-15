@@ -11,7 +11,7 @@ function layer(tracks,{weight=1,role='main',controller='player.main',condition}=
 function render(layers,state=new Map()){
     const pose=basePose(),mainChannels=new Set();
     const samples=sampleLayers(layers,0,0,state);
-    mixBoneSamples(pose,samples,state,'Head','head',mainChannels);
+    mixBoneSamples(pose,samples,state,'head',mainChannels);
     return {pose,mainChannels};
 }
 

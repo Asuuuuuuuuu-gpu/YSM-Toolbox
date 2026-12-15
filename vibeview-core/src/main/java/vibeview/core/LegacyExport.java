@@ -26,6 +26,8 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.zip.DeflaterOutputStream;
@@ -120,19 +122,45 @@ final class LegacyExport {
         return cipher;
     }
 
-    private static void verify(Path output, Map<String, byte[]> members, int version) throws IOException, GeneralSecurityException {
+    static void verify(Path output, Map<String, byte[]> members, int version) throws IOException, GeneralSecurityException {
         var expected = version == 1 ? LegacyContainerHeader.Version.V1_RAW : LegacyContainerHeader.Version.V2_RAW;
         if (LegacyContainerHeader.probe(output) != expected) throw new IOException("YSM 文件头校验失败");
+        if (members == null) {
+            // The shared writer already compared each resource against the
+            // source. Independently check the bytes received on loopback.
+            var digest = MessageDigest.getInstance("MD5");
+            try (var input = Files.newInputStream(output)) {
+                input.skipNBytes(8);
+                byte[] header = input.readNBytes(16);
+                new DigestInputStream(input, digest).transferTo(OutputStream.nullOutputStream());
+                if (!MessageDigest.isEqual(header, digest.digest())) throw new IOException("YSM 文件校验失败");
+            }
+        }
         var checksum = MessageDigest.getInstance("SHA-256");
         try (var archive = NativeArchive.open(output.toAbsolutePath().toString())) {
-            if (archive.members().size() != members.size()) throw new IOException("YSM 资源数量不匹配");
-            for (var entry : members.entrySet()) {
-                var restored = archive.getFile(entry.getKey());
-                if (restored == null) throw new IOException("YSM 缺少资源 " + entry.getKey());
-                checksum.update(restored.nio());
-                if (!MessageDigest.isEqual(checksum.digest(), entry.getValue()))
-                    throw new IOException("YSM 回读内容不匹配 " + entry.getKey());
+            var entries = archive.members();
+            if (entries.isEmpty() || entries.size() > ModelWorkspace.MAX_FILES ||
+                members != null && entries.size() != members.size()) throw new IOException("YSM 资源数量不匹配");
+            var names = new HashSet<String>();
+            long remaining = ModelWorkspace.LIMIT;
+            for (var entry : entries) {
+                var name = entry.name();
+                ModelWorkspace.validateName(name);
+                if (!names.add(name.toLowerCase(Locale.ROOT))) throw new IOException("YSM 资源重名 " + name);
+                if (entry.size() > remaining) throw new ModelWorkspace.TooLarge();
+                var restored = archive.getFile(name);
+                if (restored == null) throw new IOException("YSM 缺少资源 " + name);
+                var data = restored.nio();
+                remaining -= data.remaining();
+                if (remaining < 0) throw new ModelWorkspace.TooLarge();
+                if (members != null) {
+                    checksum.update(data);
+                    if (!MessageDigest.isEqual(checksum.digest(), members.get(name)))
+                        throw new IOException("YSM 回读内容不匹配 " + name);
+                }
             }
+            if (!names.contains("ysm.json") && !(names.contains("main.json") && names.contains("arm.json")))
+                throw new IOException("YSM 缺少模型清单");
         }
     }
 }

@@ -1,7 +1,10 @@
-import {materialize,type DesktopGrant} from './desktop.ts';
-import {MiB,maxBytes,maxMembers,modelFormat,validRelativePath,type ModelFormat} from './archive.ts';
-import {requestExport} from './exportCompatibility.ts';
-import {Zip,ZipDeflate} from 'fflate';
+import {materialize,type FileGrant} from './desktop.ts';
+import {MiB,maxBytes,modelFormat,validateSource,type ModelFormat} from './archive.ts';
+import {compiled,legacyLayout,requestExport,ReviewRequired} from './exportCompatibility.ts';
+import {canWriteLegacy,hasModelService,sharedFormats} from './platform.ts';
+import {compilePacked,encode} from './archiveWorker.ts';
+import type {ExportProgress} from './legacyWriter.ts';
+import {Zip,ZipDeflate,ZipPassThrough} from 'fflate';
 import type {ModelSource} from './types';
 
 const invalidFilename=/[\\/:*?"<>|\x00-\x1f]/g;
@@ -18,17 +21,10 @@ export function downloadName(input:string,format:ExportFormat) {
     return (reserved?'_':'')+stem.slice(0,180)+extension(format);
 }
 
-export async function packageSource(source:ModelSource,preview?:Blob,signal=new AbortController().signal,
-    progress?:(count:number,total:number)=>void) {
+export async function zipFiles(files:ReadonlyMap<string,File>,signal:AbortSignal,
+    progress?:(count:number,total:number)=>void,prefix='',preview?:Blob) {
     signal.throwIfAborted();
-    if(source.files.size>maxMembers)throw Error('模型源文件超过 10000 个，请选择单个模型目录');
-    let total=0;
-    for(const [path,file] of source.files){
-        if(!validRelativePath(path) || path.includes(':'))
-            throw Error('模型源文件路径无效：'+path);
-        total+=file.size;
-    }
-    if(total>maxBytes)throw Error('模型源文件合计超过 256 MiB');
+    validateSource(files);
     if(preview && preview.size>16*MiB)throw Error('预览图超过 16 MiB');
     const chunks:BlobPart[]=[];
     let size=0;
@@ -40,7 +36,7 @@ export async function packageSource(source:ModelSource,preview?:Blob,signal=new 
     });
     async function add(path:string,blob:Blob) {
         blob=await materialize(blob,signal);
-        const entry=new ZipDeflate(path,{level:1});
+        const entry=/\.(zip|7z|ysm|mxc)$/i.test(path)?new ZipPassThrough(path):new ZipDeflate(path,{level:1});
         zip.add(entry);
         const block=512*1024;
         for(let start=0;start<blob.size;start+=block){
@@ -51,19 +47,38 @@ export async function packageSource(source:ModelSource,preview?:Blob,signal=new 
         entry.push(new Uint8Array(),true);
     }
     let count=0;
-    for(const [path,file] of source.files){
+    for(const [path,file] of files){
         signal.throwIfAborted();
-        await add('model/'+path,file);
-        progress?.(++count,source.files.size);
+        await add(prefix+path,file);
+        progress?.(++count,files.size);
     }
     if(preview)await add('preview.png',preview);
     zip.end();
-    return new Blob(chunks,{type:'application/octet-stream'});
+    return new Blob(chunks,{type:prefix?'application/octet-stream':'application/zip'});
+}
+
+export function packageSource(source:ModelSource,preview?:Blob,signal=new AbortController().signal,
+    progress?:(count:number,total:number)=>void) {
+    return zipFiles(source.files,signal,progress,'model/',preview);
 }
 
 function exportInfo(headers:Headers){
     return {warnings:Number(headers.get('X-YSM-Warnings')??0),authorPreview:headers.get('X-YSM-Preview')==='author',
         modelId:headers.get('X-YSM-Model-Id')};
+}
+
+// Native directory entries are lazy handles. Only immutable Files can cross
+// the worker boundary. Re-read for export so a changed input invalidates review.
+export async function exportFiles(source:ModelSource,signal:AbortSignal,progress?:ExportProgress){
+    const size=validateSource(source.files);
+    const files=new Map<string,File>();
+    for(const [path,file] of source.files){
+        signal.throwIfAborted();
+        files.set(path,await materialize(file,signal));
+        progress?.(files.size,source.files.size);
+    }
+    signal.throwIfAborted();
+    return {files,size};
 }
 
 export async function exportModel(body:Blob,format:ExportFormat,signal:AbortSignal,confirmation?:string) {
@@ -82,10 +97,57 @@ export async function exportModel(body:Blob,format:ExportFormat,signal:AbortSign
     }
     return {file,...exportInfo(response.headers)};
 }
-export async function saveToFolder(body:Blob,format:ExportFormat,signal:AbortSignal,output:DesktopGrant,name:string,confirmation?:string){
-    const response=await requestExport(body,format,signal,confirmation,{
-        'X-YSM-Output':output.id,'X-YSM-Name':encodeURIComponent(name)
-    });
+async function saved(response:Response){
     const result:{name:string;path:string;size:number}=await response.json();
     return {...result,...exportInfo(response.headers)};
+}
+
+type Destination={output?:FileGrant;name:string};
+interface WriteOptions extends Destination {
+    format:ExportFormat;signal:AbortSignal;preview?:Blob;confirmation?:string;progress?:ExportProgress;
+    sourceOnly?:boolean;
+}
+export type SavedExport=Awaited<ReturnType<typeof saved>>;
+export type FileExport=Awaited<ReturnType<typeof exportModel>>;
+
+/** Same generator for single and batch exports. Only desktop grants can save
+ * directly into a directory. Standalone builds never submit a package. */
+export async function writeExport(source:ModelSource,options:WriteOptions):Promise<SavedExport|FileExport>{
+    const {format,signal,preview,confirmation,progress,output,name}=options;
+    signal.throwIfAborted();
+    if(!compiled(format)&&confirmation)throw Error('源文件包无需舍弃内容，请重新选择格式');
+    if(!options.sourceOnly&&legacyLayout(source,format))throw Error('旧版无法按原结构读取，请切换格式或确认仅封装源文件');
+    const headers:Record<string,string>=output?{'X-YSM-Output':output.id,'X-YSM-Name':encodeURIComponent(name)}:{};
+    if(sharedFormats && compiled(format)){
+        const {files}=await exportFiles(source,signal,progress);
+        const result=await compilePacked({action:'compile',files,format,preview,confirmation},signal);
+        signal.throwIfAborted();
+        if('review' in result)throw new ReviewRequired(result.review);
+        if(!hasModelService)return result;
+        headers['X-YSM-Verify-Compiled']='1';
+        headers['X-YSM-Model-Id']=result.modelId;
+        const response=await requestExport(result.file,format,signal,undefined,headers);
+        if(response.headers.get('X-YSM-Model-Id')!==result.modelId)throw Error('本机回读时模型标识不一致');
+        const warnings=result.warnings+exportInfo(response.headers).warnings;
+        if(output)return {...await saved(response),warnings,authorPreview:result.authorPreview};
+        if(response.status!==204)throw Error('本机验证未完成，请更新桌面模型服务');
+        return {...result,warnings};
+    }
+    if(!compiled(format) && canWriteLegacy()){
+        const {size,files}=await exportFiles(source,signal);
+        const file=await encode({files,version:format==='ysm-v1'?1:2},size,signal,progress);
+        signal.throwIfAborted();
+        if(!hasModelService)return {file,modelId:null,authorPreview:false,warnings:0};
+        // The native importer independently checks the exact bytes that will be saved.
+        headers['X-YSM-Verify-Source']='1';
+        const response=await requestExport(file,format,signal,undefined,headers);
+        if(output)return saved(response);
+        if(response.status!==204)throw Error('本机验证未完成，请更新桌面模型服务');
+        return {file,...exportInfo(response.headers)};
+    }
+    if(!hasModelService)throw Error('当前环境无法写入所选格式');
+    const body=await packageSource(source,preview,signal,progress);
+    signal.throwIfAborted();
+    if(output)return saved(await requestExport(body,format,signal,confirmation,headers));
+    return exportModel(body,format,signal,confirmation);
 }

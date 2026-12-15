@@ -41,13 +41,14 @@ interface HostContext {
 }
 interface Step extends HostContext {
     action:string;
+    manual?:{loop:boolean};
     takeoff?:number;
     landed?:boolean;
     gui?:{base:string;hover:string;focus:string;fade:string};
     seek?:boolean;
 }
 
-export function bindMolangHost({context,target,game,equipment,previous,clock}:HostContext){
+function bindMolangHost({context,target,game,equipment,previous,clock}:HostContext){
     Object.assign(context.inputs,{host:{feedback:context.feedback,targetId:target.id,world:game?.world,functions:target.functions,
         equipment:equipment??emptyEquipment,bones:skeleton(target),historicalInstructions:historicalInstructions(target.originVersion),
         previous:previous.pose.bones,random:randomStream(clock)}});
@@ -169,7 +170,7 @@ export function stepSimulation(step:Step):Simulation{
     advanceDynamics(context.dynamics,context.inputs.get('query.life_time')??0);
     const handlers=target.functions?library(target.functions).handlers:undefined;
     const coded=handlers?.size?new Map(previous.coded):undefined;
-    if(handlers && !step.seek && target.id==='player'){
+    if(handlers && !step.seek && !step.manual && target.id==='player'){
         const tick=!previous.initialized || clock>previous.clock;
         if(!previous.initialized)for(const program of handlers.get('player_init')??[])
             execute(program,0,scriptValues(context),true);
@@ -177,13 +178,19 @@ export function stepSimulation(step:Step):Simulation{
             execute(program,0,scriptValues(context),true,[+tick]);
     }
     const {ordered,aliases}=discover(target);
+    // A selected action owns the main slot. Keep both sets of parallel
+    // controllers, unless the user is inspecting a parallel clip itself.
+    const solo=step.manual && /(?:^|\/)(?:pre_)?parallel[0-7]$/.test(step.action);
     for(const {name,role,action} of ordered){
+        const selected=role==='main'?step.manual:undefined;
+        if(step.manual && !selected && (solo || !/\.(?:pre_)?parallel_/.test(name)))continue;
         const previousLayers=groups.get(name)??[];
         const old=previous.controllers.get(name);
-        const declared=Object.hasOwn(target.controllers??{},name);
-        if(context.feedback)context.feedback.scope=name;
-        const handler=handlers?.get(name.replace('.','_ctrl_'))?.[0];
-        let choice:Choice|undefined=resolveBuiltin(name,action,step,aliases,previousLayers[0]);
+        const declared=!selected && Object.hasOwn(target.controllers??{},name);
+        if(context.feedback)context.feedback.scope=selected?step.action:name;
+        const handler=selected?undefined:handlers?.get(name.replace('.','_ctrl_'))?.[0];
+        let choice:Choice|undefined=selected?{key:step.action,blend:0,mode:selected.loop?'loop':'hold'}:
+            resolveBuiltin(name,action,step,aliases,previousLayers[0]);
         let builtin=choice.key;
         const plainMain=name==='player.main' && !declared && handler===undefined;
         const landing=plainMain && finishJump(step,previousLayers[0]);
@@ -253,6 +260,12 @@ export function stepSimulation(step:Step):Simulation{
                 && !last.released && (last.track?.request===choice?.request || (step.seek && role==='main'))
                 ?last:undefined;
             layer.track=prior?.track??begin(layer,name,index,current,step,commands,choice);
+            if(selected && prior?.track && choice?.mode && prior.track.mode!==choice.mode){
+                // Changing loop mode preserves the visible sample and never
+                // replays old cycles or restarts the parallel controllers.
+                const time=localTime(prior,layerElapsed(prior,0,previous.clock));
+                layer.track={...prior.track,mode:choice.mode,entered:previous.clock-time};
+            }
             if(!prior && takeoff!==undefined)layer.track.takeoff=takeoff;
             if(landing)layer.landing=true;
             layer.startedAt=layer.track.entered;

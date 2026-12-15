@@ -32,7 +32,8 @@ export function hostInfo(dir){
     const fileVersion=number(8).join('.'),version=number(16).slice(0,3).join('.');
     if(!data.includes(Buffer.from(version+'\0','utf16le')) || !data.includes(Buffer.from(fileVersion+'\0','utf16le')))
         throw Error('程序版本信息不一致 '+path);
-    if(arch!=='x86')for(const lib of ['runtime/bin/java.exe','runtime/bin/server/jvm.dll','native/ysm.dll','native/toolbox-physics.dll']){
+    if(!Object.hasOwn(architectures,arch))throw Error('不支持的宿主架构 '+arch);
+    for(const lib of ['runtime/bin/java.exe','runtime/bin/server/jvm.dll','native/ysm.dll','native/toolbox-physics.dll']){
         if(architecture(join(dir,lib))!=='x64')throw Error('模型服务组件必须统一为 x64 架构 '+lib);
     }
     return {arch,version,fileVersion};
@@ -40,6 +41,7 @@ export function hostInfo(dir){
 
 // The same allowlist drives ZIP verification, installer contents and uninstall.
 export function manifestEntries(content,arch){
+    if(!Object.hasOwn(architectures,arch))throw Error('不支持的宿主架构 '+arch);
     const names=new Set(),files=new Map();
     for(const line of content.replace(/\r?\n$/,'').split(/\r?\n/)){
         const [,hash,name]=line.match(/^([0-9a-f]{64})  (.+)$/i)??[];
@@ -49,8 +51,7 @@ export function manifestEntries(content,arch){
         names.add(name.toLowerCase());
         files.set(name,hash.toLowerCase());
     }
-    const required=['YSMToolbox.exe','web/index.html'];
-    if(arch!=='x86')required.push('lib/vibeview-core.jar','native/ysm.dll','runtime/bin/java.exe');
+    const required=['YSMToolbox.exe','web/index.html','lib/vibeview-core.jar','native/ysm.dll','runtime/bin/java.exe'];
     for(const name of required)if(!files.has(name))throw Error('清单缺少 '+name);
     return files;
 }

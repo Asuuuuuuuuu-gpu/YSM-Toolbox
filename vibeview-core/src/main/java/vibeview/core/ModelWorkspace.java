@@ -20,7 +20,7 @@ import java.util.zip.ZipFile;
 /** A private staging area for one request. No upload can choose an output or a host path. */
 final class ModelWorkspace implements AutoCloseable {
     static final int LIMIT = 256 * 1024 * 1024;
-    private static final int MAX_FILES = 10_000;
+    static final int MAX_FILES = 10_000;
     private static final Pattern DEVICE = Pattern.compile("(?i)(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\\..*)?");
     private final byte[] block = new byte[65536];
     final Path root;
@@ -83,13 +83,19 @@ final class ModelWorkspace implements AutoCloseable {
     }
 
     private Path destination(String name) throws IOException {
+        validateName(name);
+        return root.resolve(name);
+    }
+
+    static void validateName(String name) throws IOException {
+        if (name == null || name.length() > 8192 || name.chars().anyMatch(c -> c < 32 || "*?\"<>|".indexOf(c) >= 0))
+            throw new IOException("模型文件路径无效");
         for (var part : name.split("/", -1)) {
             if (part.isBlank() || part.endsWith(".") || part.endsWith(" ") || part.contains("\\")
                 || part.contains(":") || DEVICE.matcher(part).matches()) {
                 throw new IOException("模型文件路径无效 " + name);
             }
         }
-        return root.resolve(name);
     }
 
     @Override

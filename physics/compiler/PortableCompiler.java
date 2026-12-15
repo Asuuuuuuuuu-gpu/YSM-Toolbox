@@ -27,9 +27,14 @@ public final class PortableCompiler {
                     b.has("parent") ? b.get("parent").getAsString() : "",
                     vector(b.get("pivot")), vector(b.get("rotation"))));
             }
-            var asset = PhysicsCompiler.compile(new PhysicsCompiler.Request(bones,
+            var request = new PhysicsCompiler.Request(bones,
                 input.has("json") ? input.get("json").getAsString() : null,
-                input.has("compiled") ? input.get("compiled").getAsString() : null));
+                input.has("compiled") ? input.get("compiled").getAsString() : null);
+            if (input.has("export") && input.get("export").getAsBoolean()) {
+                out.addProperty("data", Base64.getEncoder().encodeToString(PhysicsCompiler.encode(request)));
+                return out.toString();
+            }
+            var asset = PhysicsCompiler.compile(request);
             var names = new JsonArray();
             for (var name : asset.names()) names.add(name);
             out.add("names", names);

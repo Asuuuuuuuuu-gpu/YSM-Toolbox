@@ -71,7 +71,25 @@ await withPreview(async(call,url)=>{
         page.setDefaultTimeout(25000);
         const errors=[],writes=[];
         page.on('pageerror',e=>errors.push(String(e)));
-        page.on('request',r=>{if(/\/api\/export\/(?:mxc|ysm-v[123])$/.test(r.url()))writes.push([r.url().split('/').pop(),r.headers()['x-ysm-accept-loss']])});
+        await page.addInitScript(()=>{
+            const send=Worker.prototype.postMessage;
+            window.compilations=[];
+            Worker.prototype.postMessage=function(job,...args){
+                if(job?.action==='inspect'&&window.holdCheck){
+                    window.checkStarted=true;
+                    return; // abort must terminate this worker and still settle the dialog
+                }
+                if(job?.action==='compile')window.compilations.push([job.format,job.confirmation]);
+                return send.call(this,job,...args);
+            };
+        });
+        page.on('request',r=>{
+            if(!/\/api\/export\/(?:mxc|ysm-v[123])$/.test(r.url()))return;
+            const headers=r.headers();
+            const verifying=headers['x-ysm-verify-compiled']==='1';
+            if(verifying)assert(headers['x-ysm-model-id']&&!headers['x-ysm-accept-loss']);
+            writes.push([r.url().split('/').pop(),verifying?'verified':headers['x-ysm-accept-loss']]);
+        });
         const button=name=>page.getByRole('button',{name,exact:true});
         const choose=async (data,name='测试.zip')=>{
             await page.goto(url);
@@ -82,7 +100,7 @@ await withPreview(async(call,url)=>{
             await button('游戏外导出').click();
         };
         const select=page.getByLabel('导出格式');
-        const warning=page.locator('.export-review');
+        const warning=page.getByRole('region',{name:'导出兼容性'});
         const download=async control=>{
             const [event]=await Promise.all([page.waitForEvent('download'),control.click()]);
             return {bytes:readFileSync(await event.path()),name:event.suggestedFilename()};
@@ -118,7 +136,10 @@ await withPreview(async(call,url)=>{
         assert.equal(await page.getByLabel('输出文件名').inputValue(),'保留命名');
         assert.equal(await warning.count(),0);
         assert.deepEqual(writes,[]);
-        const raw=await download(button('下载 .ysm'));
+        await page.getByRole('region',{name:'旧版结构检查'}).getByText(/根目录缺少/).waitFor();
+        await page.getByLabel('输出文件名').press('Enter');
+        assert.deepEqual(writes,[]);
+        const raw=await download(button('仅封装源文件 .ysm'));
         assert.equal(raw.name,'保留命名.ysm');
         assert.equal(raw.bytes[7],2);
         assert((await normalize(raw.bytes)).targets[0].physics.json);
@@ -129,11 +150,25 @@ await withPreview(async(call,url)=>{
         assert.equal(bundle.legacyInnerVersion,32);
         assert(!bundle.targets[0].physics);
         assert.equal(bundle.targets[0].animations['main/idle'].timeline.length,1);
-        assert.deepEqual(writes.at(-1),['ysm-v3',report.v3.confirmation]);
+        const shared=writes.at(-1)[1]==='verified';
+        assert.deepEqual(writes.at(-1),['ysm-v3',shared?'verified':report.v3.confirmation]);
         await select.selectOption('mxc');
         const modern=await download(button('舍弃并导出 .mxc'));
         assert((await normalize(modern.bytes)).targets[0].physics.compiled);
-        assert.deepEqual(writes.at(-1),['mxc',report.mxc.confirmation]);
+        assert.deepEqual(writes.at(-1),['mxc',shared?'verified':report.mxc.confirmation]);
+        if(shared){
+            const jobs=await page.evaluate(()=>window.compilations);
+            assert.deepEqual(jobs.map(([format])=>format),['ysm-v3','mxc']);
+            for(const [,key] of jobs)assert.match(key,/^[a-f0-9]{64}$/);
+            assert.notEqual(jobs[0][1],jobs[1][1]);
+            for(const [format,body] of [['ysm-v3',legacy.bytes],['mxc',modern.bytes],['mxc',legacy.bytes]]){
+                const headers={'Content-Type':'application/octet-stream','Origin':url,'X-YSM-Output':destination.id,
+                    'X-YSM-Name':'wrong.'+(format==='mxc'?'mxc':'ysm'),'X-YSM-Verify-Compiled':'1','X-YSM-Model-Id':'wrong'};
+                const result=await fetch(url+'/api/export/'+format,{method:'POST',body,headers});
+                assert(!result.ok);
+                assert.equal(readdirSync(output).filter(file=>file.startsWith('wrong.')).length,0);
+            }
+        }
         console.log('Single model: Enter blocked, format switch and selective V3/MXC confirmed in browser');
 
         const many=fixture('长列表');
@@ -162,11 +197,12 @@ await withPreview(async(call,url)=>{
         assert.equal(await warning.count(),0);
         assert.equal(await select.inputValue(),'mxc');
         assert.equal(writes.length,count);
-        const kept=await download(button('下载 .mxc'));
+        const kept=await download(page.getByRole('button',{name:/^(下载|仍要导出) \.mxc$/}));
         assert((await normalize(kept.bytes)).targets[0].physics.compiled);
-        assert.deepEqual(writes.at(-1),['mxc',undefined]);
+        assert.deepEqual(writes.at(-1),['mxc',shared?'verified':undefined]);
         console.log('Jolt kept via switch to MXC without implicit export');
-        const batch=zipSync({...nested('1-正常/同名',simple),...nested('2-物理/同名',jolt)});
+        // Keep two selectable siblings. Plain subdirectories now open as nested galleries.
+        const batch=zipSync({'1-正常.zip':zipSync(nested('同名',simple)),'2-物理.zip':zipSync(nested('同名',jolt))});
         const openBatch=async()=>{
             await choose(batch);
             await button('批量导出').click();
@@ -174,7 +210,7 @@ await withPreview(async(call,url)=>{
             await button('导出所选 · 2').click();
             await select.selectOption('ysm-v3');
             await button('开始导出').click();
-            await warning.filter({hasText:'2-物理/同名'}).waitFor();
+            await warning.filter({hasText:'2-物理.zip'}).waitFor();
             assert.doesNotMatch(await warning.innerText(),/1-正常/);
         };
         const beforeBatch=writes.length;
@@ -185,11 +221,17 @@ await withPreview(async(call,url)=>{
         await select.selectOption('ysm-v3');
         let resume;
         const waiting=new Promise(resolve=>{resume=resolve});
-        await page.route('**/api/export/check',async route=>{
-            await waiting;
-            await route.continue().catch(()=>{});
-        },{times:1});
-        await Promise.all([page.waitForRequest('**/api/export/check'),button('开始导出').click()]);
+        if(shared){
+            await page.evaluate(()=>window.holdCheck=true);
+            await button('开始导出').click();
+            await page.waitForFunction(()=>window.checkStarted);
+        }else{
+            await page.route('**/api/export/check',async route=>{
+                await waiting;
+                await route.continue().catch(()=>{});
+            },{times:1});
+            await Promise.all([page.waitForRequest('**/api/export/check'),button('开始导出').click()]);
+        }
         await button('取消导出').click();
         resume();
         await page.getByText(/已取消检查，未导出文件/).waitFor();
@@ -197,6 +239,12 @@ await withPreview(async(call,url)=>{
         await openBatch();
         assert.equal(writes.length,beforeBatch);
         await capture('batch');
+        await select.selectOption('ysm-v1');
+        await button('开始导出').click();
+        const layout=page.getByRole('region',{name:'旧版结构检查'});
+        await layout.filter({hasText:'2-物理.zip'}).waitFor();
+        assert.match(await layout.innerText(),/1-正常/);
+        assert.equal(writes.length,beforeBatch);
         await button('全部改用 MXC').click();
         assert.equal(await select.inputValue(),'mxc');
         assert.equal(await warning.count(),0);
@@ -204,7 +252,7 @@ await withPreview(async(call,url)=>{
         await page.getByText(/2 成功 · 0 失败/).waitFor();
         const pack=await download(page.locator('.pack-download'));
         assert.deepEqual(Object.keys(unzipSync(pack.bytes)).sort(),['同名 (2).mxc','同名.mxc']);
-        assert.deepEqual(writes.slice(beforeBatch),[['mxc',undefined],['mxc',undefined]]);
+        assert.deepEqual(writes.slice(beforeBatch),Array(2).fill(['mxc',shared?'verified':undefined]));
         await openBatch();
         assert.equal(writes.length,beforeBatch+2);
         await button('舍弃并批量导出').click();
@@ -212,7 +260,9 @@ await withPreview(async(call,url)=>{
         const ysm=unzipSync((await download(page.locator('.pack-download'))).bytes);
         assert.deepEqual(Object.keys(ysm).sort(),['同名 (2).ysm','同名.ysm']);
         for(const data of Object.values(ysm))assert.equal((await normalize(data)).legacyInnerVersion,32);
-        assert.equal(writes.slice(-2).filter(([,key])=>key!==undefined).length,1);
+        const batchJobs=shared?await page.evaluate(()=>window.compilations):writes.slice(-2);
+        assert.equal(batchJobs.length,2);
+        assert.equal(batchJobs.filter(([,key])=>!!key).length,1);
         console.log('Batch: checked both models before writing, switched formats, accepted one loss, preserved duplicate names');
         let picks=0;
         await page.exposeFunction('host',async({type})=>{
@@ -237,7 +287,7 @@ await withPreview(async(call,url)=>{
         assert.equal(picks,1);
         assert.equal((await normalize(readFileSync(join(output,'原模型.ysm')))).legacyInnerVersion,32);
         await select.selectOption('ysm-v2');
-        await button('保存 .ysm').click();
+        await button('仅封装源文件 .ysm').click();
         await page.getByText(/已保存 · .+原模型 \(2\)\.ysm/).waitFor();
         assert.equal(readFileSync(join(output,'原模型 (2).ysm'))[7],2);
         assert.equal(picks,1);

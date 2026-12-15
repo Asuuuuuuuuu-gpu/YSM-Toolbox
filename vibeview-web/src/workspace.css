@@ -62,6 +62,16 @@
 .inspector-nav button+button { border-left:1px solid var(--fine) }
 .inspector-nav button:hover,.inspector-nav button:focus-visible { background:var(--soft); color:var(--signal) }
 .resources { position:relative; padding:11px 0; border-bottom:1px solid var(--fine) }
+.resource-tools { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; margin:8px 0 2px }
+.resource-tools button { display:inline-flex; gap:6px; align-items:center; font-size:12px; min-height:29px; padding:4px 8px }
+.resource-tools button svg { width:15px; height:15px; color:var(--signal) }
+.resource-tools label.check { width:auto; margin:0; color:var(--sub); font-size:12px; white-space:nowrap }
+button.location-option {
+    position:fixed; z-index:120; display:flex; align-items:center; gap:9px; padding:0 15px; min-height:40px;
+    border:1px solid var(--line); border-left:3px solid var(--signal); background:var(--panel);
+    color:var(--ink); box-shadow:0 6px 18px #07182b26; font-size:13px; white-space:nowrap;
+}
+.location-option .icon { color:var(--signal); width:17px; height:17px }
 .resources-toggle { position:absolute; top:11px; right:0; width:28px; height:28px; padding:4px; display:grid; place-items:center; color:var(--sub); background:none; border:0 }
 .resources-toggle:hover { background:var(--soft) }
 .resources-toggle .icon { width:16px; height:16px }

@@ -34,6 +34,14 @@ public final class PhysicsCompiler {
         return PhysicsBindPose.from(geometry.build());
     }
 
+    /** MXC stores the admitted definition, not the transient Jolt runtime spec. */
+    public static byte[] encode(Request input) throws IOException {
+        if (input.json == null) throw new IOException("缺少物理配置");
+        var definition = PhysicsRawParser.parse(input.json, bindPose(input)).definition();
+        if (definition.getSerializedSize() > 10 * 1024 * 1024) throw new IOException("展开后物理定义超出限制");
+        return definition.toByteArray();
+    }
+
     public static Asset compile(Request input) throws IOException {
         var pose = bindPose(input);
         if (input.compiled == null && input.json == null) throw new IOException("缺少物理配置");

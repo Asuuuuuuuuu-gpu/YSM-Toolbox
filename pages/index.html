@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="在本机预览 YSM 模型，调试动画、Molang 与物理。下载 Windows 版或用浏览器直接打开源模型。">
+  <meta name="description" content="在本机预览 YSM 模型，调试动画、Molang 与物理。在浏览器中打开和导出 .ysm、.mxc，或下载 Windows 版。">
   <title>YSM 工具箱 · 模型预览与调试</title>
   <link rel="icon" href="mark.svg">
   <link rel="stylesheet" href="site.css">
@@ -18,14 +18,14 @@
   <main>
     <section class="hero">
       <div>
-        <div class="label"><i></i> YSM TOOLBOX <span>/</span> {{tag}}</div>
+        <div class="label"><i></i> YSM TOOLBOX <span>/</span> 网页版 {{webTag}}</div>
         <h1>YSM 工具箱</h1>
         <p>打开模型，预览动作和选模动画。<br>在本机模拟游戏操作，调试变量与物理效果。</p>
         <div class="actions">
           <a class="primary" href="https://github.com/{{repo}}/releases/download/{{tag}}/YSMToolbox-{{tag}}-Windows-x64-Setup.exe">下载 Windows 版 <span>↓</span></a>
           <a href="viewer/">打开网页版 <span>↗</span></a>
         </div>
-        <small>网页版支持含 ysm.json 的 YSM v1/v2、目录和 ZIP，文件不上传。</small>
+        <small>支持 .ysm、.mxc、ZIP、7Z 和模型文件夹。文件留在本机。</small>
       </div>
       <svg class="blueprint" aria-hidden="true" viewBox="0 0 450 370" fill="none">
         <defs>
@@ -55,13 +55,13 @@
       <div class="section-head"><h2>选择版本</h2><a href="https://github.com/{{repo}}/releases/tag/{{tag}}">发行说明与校验值 ↗</a></div>
       <div class="option">
         <h3>Windows x64</h3>
-        <p>Windows 10 / 11 · 支持源模型、.ysm 和 .mxc，可导出模型和测试 Jolt 物理。</p>
+        <p>{{tag}} · Windows 10 / 11，可离线使用，支持模型预览、导出和物理测试。</p>
         <div><a href="https://github.com/{{repo}}/releases/download/{{tag}}/YSMToolbox-{{tag}}-Windows-x64-Setup.exe">安装包 ↓</a>
           <a href="https://github.com/{{repo}}/releases/download/{{tag}}/YSMToolbox-{{tag}}-Windows-x64.zip">便携 ZIP ↓</a></div>
       </div>
       <div class="option">
-        <h3>网页轻量版</h3>
-        <p>支持 WebGL 2 的浏览器 · 可查看模型、播放动画、模拟移动和调整 Molang 变量。</p>
+        <h3>网页版</h3>
+        <p>{{webTag}} · 在现代浏览器中预览模型、模拟动作与物理，从源模型导出 YSM v1 至 v3 和 MXC。</p>
         <div><a href="viewer/">在线打开 ↗</a></div>
       </div>
       {{platforms}}

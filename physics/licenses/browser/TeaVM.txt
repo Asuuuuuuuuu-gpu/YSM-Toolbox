@@ -1,4 +1,4 @@
-The portable physics compiler includes the JavaScript runtime and selected
+The portable model and physics compilers include the JavaScript runtime and selected
 class library code from TeaVM 0.17.1 (https://github.com/konsoletyper/teavm),
 Gson 2.10.1 (https://github.com/google/gson), fastutil 8.5.9
 (https://github.com/vigna/fastutil), and the QuickBuffers runtime distributed

@@ -17,8 +17,8 @@ inline std::vector<wstring> choose(HWND owner, const wstring& type) {
     winrt::check_hresult(dialog->SetOkButtonLabel(model ? L"打开" : (output ? L"选择此目录" : L"读取文件夹")));
     if (model) {
         const COMDLG_FILTERSPEC types[] = {
-            {L"模型文件 (*.ysm, *.mxc, *.zip)", L"*.ysm;*.mxc;*.zip"},
-            {L"YSM 模型", L"*.ysm"}, {L"MXC 模型", L"*.mxc"}, {L"ZIP 压缩包", L"*.zip"}
+            {L"模型文件 (*.ysm, *.mxc, *.zip, *.7z)", L"*.ysm;*.mxc;*.zip;*.7z"},
+            {L"YSM 模型", L"*.ysm"}, {L"MXC 模型", L"*.mxc"}, {L"压缩包", L"*.zip;*.7z"}
         };
         winrt::check_hresult(dialog->SetFileTypes(static_cast<UINT>(std::size(types)), types));
     }
@@ -40,7 +40,7 @@ inline std::vector<wstring> choose(HWND owner, const wstring& type) {
         if (model) {
             auto extension = absolute.extension();
             require(!_wcsicmp(extension.c_str(), L".ysm") || !_wcsicmp(extension.c_str(), L".mxc") ||
-                !_wcsicmp(extension.c_str(), L".zip"), L"只支持 .ysm、.mxc 和 .zip 模型。");
+                !_wcsicmp(extension.c_str(), L".zip") || !_wcsicmp(extension.c_str(), L".7z"), L"只支持 .ysm、.mxc、.zip 和 .7z 模型。");
         }
         selected.push_back(absolute.wstring());
     }
@@ -52,6 +52,24 @@ struct Registration {
     wstring id, type, selected;
     wstring result, error;
 };
+
+inline void revealModel(const JsonObject& location, bool test) {
+    const auto path = named(location,L"path");
+    require(fs::path(path).is_absolute(), L"无法定位模型，请刷新列表。");
+    const bool folder = location.GetNamedBoolean(L"folder");
+    const auto attrs = GetFileAttributesW(path.c_str());
+    require(attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_REPARSE_POINT) &&
+        bool(attrs & FILE_ATTRIBUTE_DIRECTORY) == folder,L"模型位置已变更，请刷新列表。");
+    if (folder) {
+        if (!test) require(reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"explore",path.c_str(),nullptr,nullptr,SW_SHOWNORMAL)) > 32,
+            L"无法打开模型目录，请检查文件权限。");
+        return;
+    }
+    // Use the shell item ID, not an explorer.exe command line. Never execute a model.
+    Owned<PIDLIST_ABSOLUTE,CoTaskMemFree> item;
+    winrt::check_hresult(SHParseDisplayName(path.c_str(),nullptr,&item.value,0,nullptr));
+    if (!test) winrt::check_hresult(SHOpenFolderAndSelectItems(item.value,0,nullptr,0));
+}
 
 struct Bridge {
     HWND window;
@@ -74,7 +92,16 @@ struct Bridge {
                 response.SetNamedValue(L"data",preferences.data);
             } else {
                 std::vector<wstring> paths;
-                if (type == L"reopen.folder") {
+                if (type == L"reveal.model") {
+                    auto data = object(input,L"data");
+                    paths = {named(data,L"grant"),named(data,L"path")};
+                    require(!paths.front().empty() && data.HasKey(L"path"),L"缺少模型位置。");
+                } else if (type == L"drop.item") {
+                    const auto path = named(input,L"nativeDrop");
+                    require(!path.empty(),L"请通过选择器打开模型。");
+                    type = object(input,L"data").GetNamedBoolean(L"folder",false) ? L"choose.folder" : L"choose.model";
+                    paths.push_back(path);
+                } else if (type == L"reopen.folder") {
                     const auto path = named(object(input, L"data"), L"path");
                     require(preferences.known(path), L"请通过选择器重新授权此目录。");
                     type = L"choose.folder";
@@ -90,7 +117,10 @@ struct Bridge {
                         Registration reply{id,type,paths.front(),{},{}};
                         try {
                             winrt::init_apartment();
-                            try { reply.result = wstring(server->grant(type,paths).Stringify()); }
+                            try {
+                                auto result = type == L"reveal.model" ? server->locate(paths[0],paths[1]) : server->grant(type,paths);
+                                reply.result = wstring(result.Stringify());
+                            }
                             catch (...) { reply.error = explain(); }
                             winrt::uninit_apartment();
                         } catch (...) { reply.error = explain(); }
@@ -112,6 +142,12 @@ struct Bridge {
         set(response,L"id",reply.id);
         try {
             if (!reply.error.empty()) fail(reply.error);
+            if (reply.type == L"reveal.model") {
+                revealModel(JsonObject::Parse(reply.result),test);
+                response.SetNamedValue(L"data",JsonValue::CreateNullValue());
+                response.SetNamedValue(L"ok",JsonValue::CreateBooleanValue(true));
+                return response;
+            }
             auto registered = JsonArray::Parse(reply.result);
             require(registered.Size() != 0,L"本机服务未返回选择结果。");
             if (reply.type == L"choose.folder") {

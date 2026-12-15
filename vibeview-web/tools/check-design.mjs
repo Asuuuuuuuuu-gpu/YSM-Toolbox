@@ -211,11 +211,45 @@ await withPreview(async(_call,url)=>{
             assert.equal(await page.locator('.jolt-key i').first().evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(48, 134, 239)');
             await capture('physics');
             await page.getByLabel('显示碰撞体').uncheck();
+            const follow=page.getByLabel('视角跟随鼠标');
+            assert(!await follow.isChecked());
+            const ball=button('旋转视角');
+            const axis=()=>ball.locator('.axis-Z circle').getAttribute('cx');
+            const before=await axis();
+            const pivot=await ball.boundingBox();
+            await page.mouse.move(pivot.x+pivot.width/2,pivot.y+pivot.height/2);
+            await page.mouse.down();
+            await page.mouse.move(pivot.x+pivot.width*1.35,pivot.y+15,{steps:4});
+            await page.mouse.up();
+            assert.notEqual(await axis(),before,'旋转球拖出控件仍应转动相机');
+            await ball.press('Home');
+            await follow.check();
+            const rect=await canvas.boundingBox();
+            const move=(x,y)=>page.mouse.move(rect.x+x*rect.width,rect.y+y*rect.height);
+            for(const sign of [1,-1,1,-1]){
+                await move(sign>0?.94:.06,sign>0?.05:.87);
+                await page.waitForFunction(sign=>{
+                    const [yaw,pitch]=Array.from(document.querySelectorAll('.look-angles span'),el=>parseFloat(el.textContent.slice(3)));
+                    return yaw*sign>30 && pitch*sign>10 && Math.abs(yaw)<=85 && Math.abs(pitch)<=50;
+                },sign,{timeout:4000});
+                assert.deepEqual(await page.locator('.motion-readout output').allTextContents(),['0.00','0.00','0.00']);
+            }
+            await ball.hover();
+            await page.waitForFunction(()=>Array.from(document.querySelectorAll('.look-angles span')).every(el=>el.textContent.includes(' 0.0°')));
+            await follow.uncheck();
+            console.log('旋转球、快速转头和回正与 XYZ 平移隔离通过');
             await button('折叠模型资源').click();
             assert.equal(await page.locator('.resource-fields').isVisible(),false);
             await button('重置物理').click();
             await mode('游戏模式');
             await page.locator('.movement-pad').waitFor();
+            const lines=page.getByLabel('速度线');
+            assert(!await lines.isChecked(),'减少动态效果时默认关闭速度线');
+            await lines.check();
+            await page.keyboard.down('d');
+            await page.locator('.move-KeyD[aria-pressed=true]').waitFor({timeout:3000});
+            await page.keyboard.up('d');
+            await lines.uncheck();
             await checkDrift();
             await theme();
             await capture('game-dark');
@@ -277,7 +311,7 @@ await withPreview(async(_call,url)=>{
                     const box=card.querySelector('.catalog-stage').getBoundingClientRect();
                     return box.top<view.bottom && box.bottom>view.top;
                 });
-                return visible.length>0 && visible.every(card=>card.querySelector('canvas[data-animation],.card-collection,.card-error'));
+                return visible.length>0 && visible.every(card=>card.querySelector('canvas[data-animation],.pack-default,.pack-cover,.card-error'));
             },null,{timeout:60000});
             await waitForVisibleCards();
             await page.locator('.library:visible .catalog-stage canvas').first().waitFor();

@@ -1,7 +1,6 @@
 // Read the v1/v2 source containers written by LegacyExport.java. Never write
 // archive paths to disk. MD5 here is a format requirement, not authentication.
 import {md5} from '@noble/hashes/legacy.js';
-import {edition} from './platform.ts';
 import {archivePath,maxBytes,maxMembers,memberFile,modelFormat} from './archive.ts';
 
 const stride=4*1024*1024;
@@ -10,7 +9,7 @@ const utf8=new TextDecoder('utf-8',{fatal:true});
 type Bytes=Uint8Array<ArrayBuffer>;
 
 // Equivalent to new Random(ByteBuffer.wrap(md5(payload)).getLong(8)).nextBytes(key).
-async function memberKey(payload:Bytes,signal?:AbortSignal):Promise<Bytes>{
+export async function memberKey(payload:Bytes,signal?:AbortSignal):Promise<Bytes>{
     const hash=md5.create();
     for(let at=0;at<payload.length;at+=stride){
         if(at)await new Promise<void>(resolve=>setTimeout(resolve,0));
@@ -78,8 +77,7 @@ export async function readLegacyArchive(file:File,signal?:AbortSignal){
     // The host has already converted any desktop grant into a real File.
     const head=new Uint8Array(await file.slice(0,24).arrayBuffer());
     const format=modelFormat(head);
-    if(format==='mxc')throw Error(edition+'暂不支持 MXC，请用 Windows 完整版打开。');
-    if(format==='ysm-v3')throw Error(edition+'暂不支持 YSM v3，请用 Windows 完整版打开。');
+    if(format==='mxc'||format==='ysm-v3')throw Error('请使用 '+(format==='mxc'?'MXC':'YSM v3')+' 读取器打开编译模型');
     if(head.length!==24 || !format)throw badData();
     const version=format==='ysm-v1'?1:2;
     // Check the whole archive before decoding. The second pass reuses the same

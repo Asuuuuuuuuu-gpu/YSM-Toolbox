@@ -1,14 +1,56 @@
 import {alternative,formatNames,planFor,type Loss,type ReviewItem} from './exportCompatibility';
 import type {ExportFormat} from './exportModel';
 import {Icon} from './icons';
+import {canCompile,canWriteLegacy,hasModelService} from './platform';
+import type {AnimationNotice} from './animationCheck';
+
+export function AnimationReview({items}:{items:{model?:string;notice:AnimationNotice}[]}){
+    if(!items.length)return null;
+    return <section className="export-review" aria-label="动画检查">
+        <div className="review-heading"><Icon name="warning"/>
+            <strong>{items.length===1?items[0].notice.summary:items.length+' 个模型的动画需要核对'}</strong>
+        </div>
+        <details open={items.length===1}>
+            <summary>查看受影响的动作</summary>
+            <div className="loss-list" tabIndex={0}>{items.map(({model,notice},i)=><div key={i} className="loss-model">
+                {model&&<div className="loss-model-name">{model} · {notice.summary}</div>}
+                {notice.divisions.length>0&&<div className="loss-group">
+                    <strong>3.0 中除以零可能使换模失败。请在分母可能为零时加上条件判断。</strong>
+                    {notice.divisions.map((line,j)=><div key={j} className="loss-path">{line}</div>)}
+                </div>}
+                {notice.details.map((line,j)=><div key={j} className="loss-path">{line}</div>)}
+            </div>)}</div>
+        </details>
+        {items.some(i=>i.notice.details.length>0)&&<p>详情页的「骨骼绑定」可按动作和骨骼查询。导出保留源文件的名称，游戏会跳过未匹配的轨道。若是刻意共用的动作，可继续导出。</p>}
+    </section>;
+}
+
+export function IdentityNote({format}:{format:ExportFormat}){
+    if(format==='ysm-v3')return null;
+    return <p className="stats">同一模型的 v1、v2 和 MXC 在 YSM 3.0 中可能共用一个标识。测试时请一次只放一份，改文件名无法避免冲突。</p>;
+}
 
 export function FormatOptions(){
     return <>
-        <option value="mxc">.mxc · YSM 3.0</option>
-        <option value="ysm-v3">.ysm · v3 编译模型（内部版本 32）</option>
-        <option value="ysm-v2">.ysm · v2 源文件包</option>
-        <option value="ysm-v1">.ysm · v1 源文件包</option>
+        {canCompile&&<option value="mxc">.mxc · YSM 3.0</option>}
+        {canCompile&&<option value="ysm-v3">.ysm · v3 编译模型（内部版本 32）</option>}
+        {(hasModelService||canWriteLegacy())&&<>
+            <option value="ysm-v2">.ysm · v2 源文件包</option>
+            <option value="ysm-v1">.ysm · v1 源文件包</option>
+        </>}
     </>;
+}
+
+export function LegacyReview({items,format}:{items:{model?:string;reason:string}[];format:ExportFormat}){
+    if(!items.length)return null;
+    return <section className="export-review" aria-label="旧版结构检查">
+        <div className="review-heading"><Icon name="warning"/>
+            <strong>源文件结构不兼容旧版模型布局 · {formatNames[format]}</strong>
+        </div>
+        <div className="loss-list" tabIndex={0}>{items.map(({model,reason},i)=>
+            <div className="loss-path" key={i}>{model&&<strong>{model} · </strong>}{reason}</div>)}</div>
+        <p>旧版模组可能无法加载模型或播放选择界面动画。仅封装会原样保留全部源文件，不会转换目录和脚本。接收端需要支持该源模型结构。</p>
+    </section>;
 }
 
 const descriptions:Record<string,[string,string]>={

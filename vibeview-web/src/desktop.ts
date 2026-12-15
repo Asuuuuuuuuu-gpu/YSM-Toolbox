@@ -1,9 +1,12 @@
 import {pageSize as defaultPageSize,pageSizes,orders,type Order} from './library.ts';
-import {hasModelService} from './platform.ts';
+import {hasModelService,useDocumentTree} from './platform.ts';
+import {releaseTree} from './androidFolder.ts';
+import type {FileGrant} from './nativeFile.ts';
+export {materialize,type FileGrant} from './nativeFile.ts';
 
-export interface DesktopGrant {id:string;type:'choose.model'|'choose.folder'|'choose.output';path:string;name:string}
 interface WebView {
     postMessage(data:{id:string;type:string;data:object}):void;
+    postMessageWithAdditionalObjects?(data:{id:string;type:string;data:object},files:File[]):void;
     addEventListener(name:'message',handler:(event:MessageEvent)=>void):void;
 }
 const bridge=hasModelService?(globalThis as typeof globalThis & {chrome?:{webview?:WebView}}).chrome?.webview:undefined;
@@ -19,26 +22,33 @@ bridge?.addEventListener('message',e=>{
     if(response.ok)callback.success(response.data);
     else callback.reject(Error(response.error||'桌面操作未完成'));
 });
-export function invoke<T>(type:string,data:object={}):Promise<T>{
+export function invoke<T>(type:string,data:object={},file?:File):Promise<T>{
     return new Promise<T>((success,reject)=>{
         if(!bridge)return reject(Error('当前环境没有桌面宿主'));
         const id='app-'+(++seq);
         callbacks.set(id,{success,reject});
-        try{bridge.postMessage({id,type,data})}
+        try{
+            if(file){
+                if(!bridge.postMessageWithAdditionalObjects)throw Error('此 WebView 版本仅支持普通拖放');
+                bridge.postMessageWithAdditionalObjects({id,type,data},[file]);
+            }else bridge.postMessage({id,type,data});
+        }
         catch(e){callbacks.delete(id);reject(e)}
     });
 }
-export function choose(type:DesktopGrant['type']|'reopen.folder',path?:string){
-    return invoke<DesktopGrant[]|null>(type,path?{path}:{});
+export function choose(type:FileGrant['type']|'reopen.folder',path?:string){
+    return invoke<FileGrant[]|null>(type,path?{path}:{});
 }
-export function release(grant?:DesktopGrant){
+export function release(grant?:FileGrant){
+    if(useDocumentTree && grant)releaseTree(grant.id);
     if(hasModelService && grant)void fetch('/api/desktop/release',{method:'POST',headers:{'X-YSM-Grant':grant.id}}).catch(()=>{});
 }
 export interface Preferences {
+    vanillaLighting:boolean;
     theme:'day'|'night';pageSize:number;order:Order;recent:string[];
     presets:Record<string,Record<string,number>>;
 }
-export const defaultSettings:Preferences={theme:'day',pageSize:defaultPageSize,order:'path',recent:[],presets:{}};
+export const defaultSettings:Preferences={theme:'day',pageSize:defaultPageSize,order:'path',recent:[],presets:{},vanillaLighting:false};
 export function preferences(raw:(Partial<Preferences>&{libraryLayout?:number})|undefined):Preferences{
     const recent=Array.isArray(raw?.recent)?raw.recent.filter(s=>typeof s==='string').slice(0,10):[];
     const presets:Preferences['presets']=Object.create(null);
@@ -49,10 +59,11 @@ export function preferences(raw:(Partial<Preferences>&{libraryLayout?:number})|u
     const saved=raw?.pageSize;
     const legacyDefault=saved===8 && !raw?.libraryLayout;
     const pageSize=saved!==undefined && pageSizes.includes(saved) && !legacyDefault?saved:defaultPageSize;
-    return {theme:raw?.theme==='night'?'night':'day',pageSize,
+    return {theme:raw?.theme==='night'?'night':'day',pageSize,vanillaLighting:raw?.vanillaLighting===true,
         order:typeof raw?.order==='string'&&Object.hasOwn(orders,raw.order)?raw.order:'path',recent,presets};
 }
-export function modelPath(path:string,grant?:DesktopGrant){
+export function modelPath(path:string,grant?:FileGrant){
+    if(useDocumentTree)return 'android/'+path;
     if(!grant)return 'web/'+path;
     const full=path.includes('/')?grant.path+'/'+path.slice(path.indexOf('/')+1):grant.path;
     return 'desktop/'+full.replaceAll('\\','/').toLowerCase();
@@ -72,71 +83,4 @@ export async function savePreferences(settings:Preferences){
     const stored={...settings,libraryLayout:2};
     if(desktop)await invoke('settings.set',stored);
     else localStorage.setItem('ysm-toolbox',JSON.stringify(stored));
-}
-
-// A folder scan transfers metadata. Content is only read when opening a
-// model, building its card, or exporting a selected source.
-class DiskFile extends File {
-    private grant:DesktopGrant;
-    private path:string;
-    private byteCount:number;
-    constructor(grant:DesktopGrant,path:string,size:number,lastModified:number){
-        super([],path.split('/').at(-1)!,{lastModified,type:/\.png$/i.test(path)?'image/png':/\.ogg$/i.test(path)?'audio/ogg':''});
-        this.grant=grant;
-        this.path=path;
-        this.byteCount=size;
-    }
-    override get size(){return this.byteCount}
-    async fetchBytes(signal?:AbortSignal){
-        const response=await fetch('/api/desktop/read',{method:'POST',signal,headers:{
-            'X-YSM-Grant':this.grant.id,'X-YSM-Path':encodeURIComponent(this.path),
-            'X-YSM-Stamp':this.byteCount+'-'+this.lastModified
-        }});
-        if(!response.ok)throw Error((await response.text()).slice(0,320)||'读取本机文件失败');
-        const buffer=await response.arrayBuffer();
-        if(buffer.byteLength!==this.byteCount)throw Error('文件已变化，请刷新模型或列表 · '+this.name);
-        return buffer;
-    }
-    override arrayBuffer(){return this.fetchBytes()}
-    override async text(){return new TextDecoder().decode(await this.fetchBytes())}
-}
-export async function materialize<T extends Blob>(file:T,signal?:AbortSignal):Promise<T|File>{
-    if(!hasModelService || !(file instanceof DiskFile))return file;
-    return new File([await file.fetchBytes(signal)],file.name,{type:file.type,lastModified:file.lastModified});
-}
-export async function scanDesktop(grant:DesktopGrant,signal:AbortSignal,progress:(count:number)=>void,relative?:string){
-    if(!hasModelService)throw Error('当前环境没有桌面模型服务');
-    const headers:Record<string,string>={'X-YSM-Grant':grant.id};
-    if(relative)headers['X-YSM-Path']=encodeURIComponent(relative);
-    const response=await fetch('/api/desktop/scan',{method:'POST',headers,signal});
-    if(!response.ok || !response.body)throw Error((await response.text()).slice(0,320)||'无法列出目录');
-    const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
-    const files=new Map<string,File>();
-    let warnings=0,tail='',last=0;
-    const collect=(line:string)=>{
-        if(!line.trim())return;
-        const item=JSON.parse(line);
-        if(!Array.isArray(item)){warnings++;return}
-        const [path,size,mtime]=item;
-        const key=grant.type==='choose.folder'?grant.name+'/'+path:path;
-        files.set(key,new DiskFile(grant,path,size,mtime));
-    };
-    try{
-        for(;;){
-            signal.throwIfAborted();
-            const chunk=await reader.read();
-            if(chunk.done)break;
-            const lines=(tail+chunk.value).split('\n');
-            tail=lines.pop()!;
-            lines.forEach(collect);
-            if(performance.now()-last>60){
-                progress(files.size);
-                last=performance.now();
-                await new Promise<void>(resolve=>setTimeout(resolve,0));
-            }
-        }
-        collect(tail);
-        signal.throwIfAborted();
-        return {files,warnings};
-    }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
 }

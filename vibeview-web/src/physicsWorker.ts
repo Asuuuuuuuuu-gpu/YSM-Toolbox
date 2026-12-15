@@ -1,4 +1,3 @@
-import {compilePhysics} from '../../physics/build/browser/compiler.mjs';
 import init,{type Solver} from '../../physics/build/browser/solver.mjs';
 import type {PhysicsInput,WorldInfo} from './physicsBackend.ts';
 
@@ -8,6 +7,7 @@ let wasm:Solver,world:WorldInfo;
 async function open(input:PhysicsInput){
     const json=JSON.stringify(input);
     if(new TextEncoder().encode(json).length>16*1024*1024)throw Error('物理输入过大');
+    const {compilePhysics}=await import('../../physics/build/browser/compiler.mjs');
     const parsed:Spec|{error:string}=JSON.parse(compilePhysics(json));
     if('error' in parsed)throw Error(parsed.error);
     const {spec,dynamic,...info}=parsed;

@@ -16,19 +16,32 @@ import android.widget.Toast;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Offline WebGL viewer. The only external input is a user-selected document. */
+/** Offline WebGL viewer. Input is limited to user-selected documents and trees. */
 public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net/";
     private static final int PICK_MODEL = 14;
-    private static final long MAX_FILE_BYTES = 256L * 1024 * 1024;
+    static final long MAX_FILE_BYTES = 256L * 1024 * 1024;
     private final ExecutorService fileChecks = Executors.newSingleThreadExecutor();
+    private final DocumentSave exporter = new DocumentSave(this, fileChecks);
+    private final DocumentTree folders = new DocumentTree(this, fileChecks);
     private WebView web;
     private ValueCallback<Uri[]> pending;
+    private boolean pickingCover;
+    private boolean pickingMany;
+    // A document selection grants access to the file, never to its parent.
+    // Keep URI hints in memory for the system picker and never send them to JS.
+    private final java.util.Map<String,Uri> documentHints = new java.util.concurrent.ConcurrentHashMap<>();
+
+    Uri documentHint(String name) {
+        Uri hint = documentHints.get(name);
+        return Uri.EMPTY.equals(hint) ? null : hint;
+    }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -45,6 +58,16 @@ public final class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setBlockNetworkLoads(true);
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                exporter.detach();
+                folders.detach();
+            }
+            @Override public void onPageFinished(WebView view, String url) {
+                if ((ORIGIN + "index.html").equals(url)) {
+                    exporter.attach(view, ORIGIN);
+                    folders.attach(view, ORIGIN);
+                }
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return true;
             }
@@ -52,6 +75,8 @@ public final class MainActivity extends Activity {
                 String url = request.getUrl().toString();
                 if ("GET".equals(request.getMethod()) && url.startsWith(ORIGIN)) {
                     String path = url.substring(ORIGIN.length());
+                    if (path.equals("_device/scan") || path.equals("_device/read"))
+                        return folders.request(path, request.getRequestHeaders());
                     if (path.equals("index.html") || path.matches("assets/[a-zA-Z0-9_-]+\\.(js|css|svg)")) {
                         String mime = path.endsWith(".js") ? "text/javascript" :
                             path.endsWith(".css") ? "text/css" : path.endsWith(".svg") ? "image/svg+xml" : "text/html";
@@ -72,10 +97,12 @@ public final class MainActivity extends Activity {
                     return true;
                 }
                 pending = callback;
+                pickingCover = java.util.Arrays.asList(params.getAcceptTypes()).contains("image/png");
+                pickingMany = !pickingCover && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
                 // Most providers have no registered .ysm MIME type. Check the actual name below.
                 Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY, true)
-                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false);
+                    .setType(pickingCover ? "image/png" : "*/*").putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, pickingMany);
                 try {
                     startActivityForResult(pick, PICK_MODEL);
                 } catch (ActivityNotFoundException missing) {
@@ -90,41 +117,56 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == DocumentSave.REQUEST) {
+            exporter.selected(result, data);
+            return;
+        }
+        if (request == DocumentTree.REQUEST) {
+            folders.selected(result, data);
+            return;
+        }
         if (request != PICK_MODEL || pending == null) return;
         if (result != RESULT_OK || data == null) {
             finishPick(null, null);
             return;
         }
         ClipData clip = data.getClipData();
-        if (clip != null && clip.getItemCount() > 1) {
+        if (!pickingMany && clip != null && clip.getItemCount() > 1) {
             finishPick(null, "请一次选择一个模型");
             return;
         }
-        Uri uri = data.getData();
-        if (uri == null && clip != null && clip.getItemCount() == 1) uri = clip.getItemAt(0).getUri();
-        if (uri == null || !"content".equals(uri.getScheme()) || uri.getAuthority() == null || uri.getAuthority().isEmpty()) {
-            finishPick(null, "请从系统文件选择器打开本机的 ZIP 或 YSM 文件");
-            return;
-        }
-        final Uri selected = uri;
+        final ArrayList<Uri> selected = new ArrayList<>();
+        if (clip != null) for (int i = 0; i < clip.getItemCount(); i++) selected.add(clip.getItemAt(i).getUri());
+        if (selected.isEmpty()) selected.add(data.getData());
         final ValueCallback<Uri[]> target = pending;
+        final boolean cover = pickingCover;
         fileChecks.execute(() -> {
-            final String problem = checkDocument(selected);
+            ArrayList<Uri> valid = new ArrayList<>();
+            String lastError = null;
+            for (Uri uri : selected) {
+                String problem = checkDocument(uri, cover);
+                if (problem == null) valid.add(uri);
+                else lastError = problem;
+            }
+            final String notice = valid.isEmpty() ? lastError : lastError == null ? null :
+                "已跳过 " + (selected.size() - valid.size()) + " 个文件 · " + lastError;
             runOnUiThread(() -> {
-                if (pending == target) finishPick(problem == null ? selected : null, problem);
+                if (pending == target) finishPick(valid.isEmpty() ? null : valid.toArray(new Uri[0]), notice);
             });
         });
     }
 
-    private void finishPick(Uri uri, String problem) {
+    private void finishPick(Uri[] uris, String problem) {
         ValueCallback<Uri[]> callback = pending;
         pending = null;
         if (callback == null) return;
         if (problem != null) Toast.makeText(this, problem, Toast.LENGTH_LONG).show();
-        callback.onReceiveValue(uri == null ? null : new Uri[]{uri});
+        callback.onReceiveValue(uris);
     }
 
-    private String checkDocument(Uri uri) {
+    private String checkDocument(Uri uri, boolean cover) {
+        if (uri == null || !"content".equals(uri.getScheme()) || uri.getAuthority() == null || uri.getAuthority().isEmpty())
+            return "请从系统文件选择器打开本机文件";
         try {
             String name = null;
             long size = -1;
@@ -140,11 +182,18 @@ public final class MainActivity extends Activity {
             if (name == null || name.isEmpty()) name = uri.getLastPathSegment();
             if (name == null || name.isEmpty()) return "无法获取文件名，请先将模型保存到本机";
             String lower = name.toLowerCase(Locale.ROOT);
-            if (lower.endsWith(".mxc")) return "Android 版暂不支持 MXC，请使用 Windows 完整版";
-            if (!lower.endsWith(".zip") && !lower.endsWith(".ysm")) return "请选择 ZIP 或 YSM 模型文件";
+            if (cover) {
+                if (!lower.endsWith(".png")) return "请选择 PNG 封面";
+            } else {
+                if (!lower.endsWith(".zip") && !lower.endsWith(".7z") && !lower.endsWith(".ysm")
+                    && !lower.endsWith(".mxc")) return "请选择 ZIP、7Z、YSM 或 MXC 模型文件";
+            }
             if (size < 0) size = measureDocument(uri);
+            if (cover && size > 16L * 1024 * 1024) return "封面超过 16 MiB";
             if (size == 0) return "所选模型文件为空";
-            if (size > MAX_FILE_BYTES) return "模型文件超过 256 MiB，请使用 Windows 完整版";
+            if (size > MAX_FILE_BYTES) return "模型文件超过 256 MiB，请缩小文件或分开导入";
+            if (!cover && documentHints.size() < 512)
+                documentHints.merge(name, uri, (a,b) -> a.equals(b) ? a : Uri.EMPTY);
             return null;
         } catch (IOException | RuntimeException failure) {
             return "无法读取所选文件，请先将模型保存到本机后重新选择";
@@ -152,7 +201,7 @@ public final class MainActivity extends Activity {
     }
 
     // A provider may omit SIZE. Bound the fallback read without buffering the entire file.
-    private long measureDocument(Uri uri) throws IOException {
+    long measureDocument(Uri uri) throws IOException {
         try (AssetFileDescriptor asset = getContentResolver().openAssetFileDescriptor(uri, "r")) {
             if (asset == null) throw new IOException("Missing document");
             long length = asset.getLength();
@@ -176,7 +225,9 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); web.onResume(); }
     @Override protected void onDestroy() {
         finishPick(null, null);
-        fileChecks.shutdownNow();
+        exporter.detach();
+        folders.detach();
+        fileChecks.shutdown();
         web.destroy();
         super.onDestroy();
     }

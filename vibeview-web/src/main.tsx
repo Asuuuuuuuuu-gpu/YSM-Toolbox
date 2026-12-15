@@ -1,12 +1,15 @@
 import {lazy,Suspense,useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
+import './androidSave';
 import {Home} from './Home';
-import {canPickFolder,hasModelService,modelAccept,multiSelect} from './platform';
+import {useDocumentTree,hasModelService,modelAccept} from './platform';
+import {chooseTree} from './androidFolder';
 import {Backdrop,FlightProvider} from './Backdrop';
 import {PortraitGuide} from './Portraits';
 import {Icon,ToolboxMark} from './icons';
-import {evict,indexAsync,readEntry,reconcile,single,type Contents,type Entry} from './library';
-import {choose,defaultSettings,desktop,loadPreferences,modelPath,release,replacePreset,savePreferences,type Preferences} from './desktop';
+import {evict,scanLibrary,refreshLibrary,readEntry,reconcile,single,type Collection,type Contents,type Entry} from './library';
+import {choose,defaultSettings,desktop,invoke,loadPreferences,modelPath,release,replacePreset,savePreferences,type FileGrant,type Preferences} from './desktop';
+import {revealModel} from './modelLocation';
 import {fromDrop,fromGrant,fromHandle,pickHandles,refreshedEntries,refreshedModel,scanSource,snapshot,type Source} from './sources';
 import {RefreshButton} from './RefreshButton';
 import type {Bundle} from './types';
@@ -26,7 +29,7 @@ const Library=lazy(async()=>({default:(await import('./LibraryPanel')).Library})
 const Viewer=lazy(async()=>({default:(await import('./Viewer')).Viewer}));
 
 type Tab={id:number;title:string;source:Source;origin?:number;archive?:string;revision?:number;refreshing?:boolean;notice?:string} & (
-    {type:'library';entry?:Entry;entries:Entry[];summary?:string} |
+    {type:'library';entry?:Entry;summary?:string} & Collection |
     {type:'model';entry:Entry;bundle?:Bundle;error?:string}
 );
 const message=(reason:unknown)=>reason instanceof Error?reason.message:String(reason);
@@ -119,11 +122,11 @@ function App(){
                 await scanSource(source,signal,count=>setProgress('已扫描 '+count+' 个文件'));
             signal.throwIfAborted();
             setProgress('正在整理 '+files.size+' 个文件…');
-            const entries=await indexAsync(files,signal);
+            const library=await scanLibrary(files,source.name,signal);
             signal.throwIfAborted();
-            add({id:++serial.current,type:'library',title:source.name,entries,source,
+            add({id:++serial.current,type:'library',title:library.pack?.name||source.name,...library,source,
                 summary:warnings?'已跳过 '+warnings+' 个无法读取的项目':''});
-            if(grant)updateSettings({recent:[grant.path,...settings.recent.filter(p=>p!==grant.path)].slice(0,10)});
+            if(desktop && grant)updateSettings({recent:[grant.path,...settings.recent.filter(p=>p!==grant.path)].slice(0,10)});
         }catch(e){
             release(grant);
             if(!signal.aborted)setError(message(e));
@@ -136,9 +139,9 @@ function App(){
             tab.origin===origin?.id && (tab.type==='library'||!tab.error));
         if(existing){setActive(existing.id);return}
         const id=++serial.current;
-        const info={id,entry,source,origin:origin?.id,archive:origin?.entry?.path};
+        const info={id,entry,source,origin:origin?.id,archive:entry.container?origin?.entry?.path:undefined};
         const resolve=(result?:Contents):Tab=>result && 'entries' in result?
-            {...info,type:'library',title:entry.label,entries:result.entries}:
+            {...info,type:'library',title:result.pack?.name||entry.label,...result}:
             {...info,type:'model',bundle:result,title:result?.name||entry.label};
         add(resolve(contents));
         if(contents)return;
@@ -188,6 +191,11 @@ function App(){
         if(desktop)return nativeChoose(directory?'choose.folder':'choose.model');
         const fallback=()=> (directory?folder:file).current?.click();
         try{
+            if(directory && useDocumentTree){
+                const grant=await chooseTree();
+                if(grant)await openSource(fromGrant(grant));
+                return;
+            }
             const selection=pickHandles(directory);
             if(!selection)return fallback();
             for(const handle of await selection)await openSource(fromHandle(handle));
@@ -197,7 +205,34 @@ function App(){
         }
     }
     const chooseFile=()=>void pick(false);
-    const chooseFolder=()=>void pick(canPickFolder);
+    const chooseFolder=()=>void pick(true);
+    async function reveal(source:Source,entry:Entry){
+        try{
+            if(useDocumentTree&&!source.grant){
+                const grant=await chooseTree(undefined,source.name);
+                if(grant)await openSource(fromGrant(grant));
+                return;
+            }
+            const files=await revealModel(source,entry);
+            if(files)for(const handle of files)await openSource(fromHandle(handle));
+        }catch(e){if(!canceled(e))setError(message(e))}
+    }
+    async function dropped(item:DataTransferItem):Promise<Source|undefined>{
+        // Capture all handles while the original drop event is still active.
+        const file=item.getAsFile?.(),entry=item.webkitGetAsEntry?.();
+        if(desktop&&file){
+            try{
+                const [grant]=await invoke<FileGrant[]>('drop.item',{folder:!!entry?.isDirectory},file);
+                if(grant)return fromGrant(grant);
+            }catch{/* Older WebView2 runtimes still provide a browser entry. */}
+        }else if(!desktop){
+            const available=item as DataTransferItem & {getAsFileSystemHandle?:()=>Promise<FileSystemHandle|null>};
+            const handle=await available.getAsFileSystemHandle?.().catch(()=>null);
+            if(handle)return fromHandle(handle as FileSystemFileHandle|FileSystemDirectoryHandle);
+        }
+        if(entry)return fromDrop(entry);
+        if(file)openFile(file);
+    }
     function openFile(f:File){open(single(f),{name:f.name,folder:false})}
     async function refresh(tab:Tab,source=tab.source){
         if(updates.current.has(tab.id) || (tab.type==='model'&&!tab.bundle&&!tab.error)){
@@ -209,12 +244,12 @@ function App(){
         updates.current.set(tab.id,controller);
         replace({...tab,refreshing:true,notice:undefined});
         try{
-            const archive=tab.type==='library'?tab.entry?.path:tab.archive;
-            const {files,warnings}=await scanSource(source,signal,()=>{},archive??tab.entry?.path);
-            const entries=await refreshedEntries(files,archive,signal);
+            const scope=tab.entry?.container??tab.entry?.path;
+            const {files,warnings}=await scanSource(source,signal,()=>{},scope);
             signal.throwIfAborted();
             const done={source,revision:(tab.revision??0)+1,refreshing:false,notice:undefined};
             if(tab.type==='model'){
+                const entries=await refreshedEntries(files,tab.archive,signal);
                 const model=await refreshedModel(entries,tab.entry.path,signal);
                 signal.throwIfAborted();
                 if(tab.bundle && !model.bundle.targets.some(t=>Object.values(t.geometry).some(bones=>bones.length)))
@@ -222,11 +257,13 @@ function App(){
                 evict([tab.entry]);
                 replace({...tab,...model,...done,error:undefined});
             }else{
+                const {entries,pack}=await refreshLibrary(files,tab.entry?.path??source.name,signal);
+                signal.throwIfAborted();
                 const delta=reconcile(tab.entries,entries);
                 const summary='新增 '+delta.added+' · 更新 '+delta.updated+' · 移除 '+delta.removed+(warnings?' · 已跳过 '+warnings+' 项':'');
                 // Always use the newly scanned files, even when a tool preserved size and mtime.
                 evictUnused(tab.entries);
-                replace({...tab,...done,entries,summary});
+                replace({...tab,...done,entries,pack,title:pack?.name||tab.entry?.label||source.name,summary});
             }
         }catch(e){
             if(source!==tab.source)release(source.grant);
@@ -272,9 +309,10 @@ function App(){
         onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDrag(false)}}
         onDrop={e=>{
             e.preventDefault();setDrag(false);
-            const items=Array.from(e.dataTransfer.items,item=>item.webkitGetAsEntry?.());
-            const entries=items.filter((item):item is FileSystemEntry=>!!item);
-            if(entries.length)void (async()=>{for(const entry of entries)await openSource(fromDrop(entry))})();
+            const items=Array.from(e.dataTransfer.items).filter(item=>item.kind==='file');
+            if(items.length)void Promise.all(items.map(dropped)).then(async sources=>{
+                for(const source of sources)if(source)await openSource(source);
+            }).catch(e=>setError(message(e)));
             else for(const f of e.dataTransfer.files)openFile(f);
         }}>
         <header className="topbar">
@@ -286,7 +324,7 @@ function App(){
                 <div className="tabs" ref={bar}>{renderedTabs.slice(1)}</div>
             </div>
             <div className="quick-actions">
-                {canPickFolder&&<button className="quick-open" aria-label={active?'选择文件夹':'快速打开文件夹'} title="选择文件夹" onClick={chooseFolder}><Icon name="folder"/></button>}
+                <button className="quick-open" aria-label={active?'选择文件夹':'快速打开文件夹'} title="选择文件夹" onClick={chooseFolder}><Icon name="folder"/></button>
                 <button className="quick-open" aria-label={active?'选择模型':'快速打开模型'} title="选择模型" onClick={chooseFile}><Icon name="cube"/></button>
                 {hasModelService&&<PortraitGuide refresh={()=>setRevision(n=>n+1)}/>}
                 <button className="theme" title={day?'切换到深色':'切换到浅色'} aria-label="切换明暗主题" aria-pressed={day}
@@ -295,9 +333,9 @@ function App(){
                 </button>
             </div>
         </header>
-        <input hidden type="file" multiple={multiSelect} ref={file} accept={modelAccept} onChange={e=>{
+        <input hidden type="file" multiple ref={file} accept={modelAccept} onChange={e=>{
             const selected=Array.from(e.target.files??[]);e.target.value='';selected.forEach(openFile)}}/>
-        {canPickFolder&&<input hidden type="file" multiple ref={folder} onChange={e=>{
+        {!useDocumentTree&&<input hidden type="file" multiple ref={folder} onChange={e=>{
             const selected=Array.from(e.target.files??[]);e.target.value='';
             if(selected.length){
                 const {source,files}=snapshot(selected,true);
@@ -310,9 +348,13 @@ function App(){
         {tabs.map(tab=><div role="tabpanel" id={'panel-'+tab.id} aria-labelledby={'tab-'+tab.id} hidden={active!==tab.id} key={tab.id}>
             <Suspense fallback={<div className="missing" role="status">{active===tab.id&&<Backdrop/>}正在打开 {tab.title}…</div>}>
             {tab.type==='library'?<Library entries={tab.entries} name={tab.title} active={active===tab.id}
+                reveal={entry=>void reveal(tab.source,entry)}
+                pack={tab.pack} back={tab.origin && tabs.some(t=>t.id===tab.origin)?()=>setActive(tab.origin!):undefined}
                 settings={settings} update={updateSettings} refresh={()=>void refresh(tab)} refreshing={tab.refreshing}
                 revision={tab.revision} summary={tab.summary} open={(entry,model)=>open(entry,tab.source,model,tab)}/>:
              tab.bundle?<Viewer bundle={tab.bundle} active={active===tab.id} sourceName={tab.entry.label}
+                reveal={()=>void reveal(tab.source,tab.entry)} vanillaLighting={settings.vanillaLighting}
+                changeLighting={vanillaLighting=>updateSettings({vanillaLighting})}
                 refresh={()=>void refresh(tab)} refreshing={tab.refreshing} revision={tab.revision}
                 modelPath={modelPath(tab.entry.path,tab.source.grant)} presets={settings.presets}
                 storePreset={(key,values)=>updateSettings({presets:replacePreset(settings.presets,key,values)})}

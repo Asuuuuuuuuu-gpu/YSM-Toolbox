@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {fileHash,releases,version,web} from './project.mjs';
 
 export const {unzipSync,zipSync}=createRequire(join(web,'package.json'))('fflate');
-export const architectures={x86:'32bit-Compat',x64:'x64',arm64:'arm64'};
+export const architectures={x64:'x64',arm64:'arm64'};
 export const tag='v'+version;
 export function packageDir(batch){
     if(!batch)return releases;
@@ -13,7 +13,7 @@ export function packageDir(batch){
 }
 export function packageNames(preview){
     const prefix='YSMToolbox-'+tag,suffix=preview?'-Preview':'';
-    const apk=prefix+'-Android-Lite'+suffix+'.apk';
+    const apk=prefix+'-Android'+suffix+'.apk';
     const windows=Object.entries(architectures).map(([arch,name])=>[arch,prefix+suffix+'-Windows-'+name]);
     return {apk,windows,assets:[apk,...windows.flatMap(([,name])=>[name+'-Setup.exe',name+'.zip'])].sort()};
 }

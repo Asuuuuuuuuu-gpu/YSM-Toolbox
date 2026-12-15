@@ -7,7 +7,6 @@ import {WorldPanel} from './WorldPanel';
 import type {Surroundings} from './gameplay';
 import {hasPlaybackScripts} from './expression';
 import {EquipmentPanel} from './EquipmentPanel';
-import {copyInputs} from './molangHost';
 import {useCallback,useEffect,useLayoutEffect,useMemo,useReducer,useRef,useState} from 'react';
 import {RefreshButton,type RefreshProps} from './RefreshButton';
 import {animate} from './clock';
@@ -21,6 +20,10 @@ import {canExport,hasJolt} from './platform';
 import {geometryKey,initialTarget,skinKey} from './modelDefaults';
 import {shapeColors,type JoltStatus} from './jolt';
 import {Viewport} from './scene';
+import {CameraBall} from './CameraBall';
+import {centerLook,lookLimit} from './look';
+import {usePointerLook} from './usePointerLook';
+import './viewport.css';
 import {Icon} from './icons';
 import {Backdrop} from './Backdrop';
 import type {Bundle,Target} from './types';
@@ -33,6 +36,9 @@ function displayNumber(value:number,precision:number){
 }
 
 interface Props extends RefreshProps {
+    reveal:()=>void;
+    vanillaLighting:boolean;
+    changeLighting:(enabled:boolean)=>void;
     modelPath:string;
     presets:Record<string,Record<string,number>>;
     storePreset:(key:string,values?:Record<string,number>)=>void;
@@ -43,7 +49,7 @@ interface Props extends RefreshProps {
     navigate:(id:number)=>void;
 }
 
-export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,presets,storePreset,...refresh}:Props){
+export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,presets,storePreset,reveal,vanillaLighting,changeLighting,...refresh}:Props){
     const host=useRef<HTMLDivElement>(null),view=useRef<Viewport|null>(null);
     const camera=useRef<ReturnType<Viewport['cameraState']>>(undefined);
     const [status,setStatus]=useState('');
@@ -68,6 +74,8 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
     const simulating=session.mode==='simulation';
     const mode:Mode=motion?'physics':simulating?'game':'viewer';
     const current=state.target;
+    const player=simulating && current?.id==='player' && geo===geometryKey(current);
+    const yaw=values.get('ysm.head_yaw')??0,pitch=values.get('ysm.head_pitch')??0;
     const presetKey=JSON.stringify([modelPath,current?.id]);
     const bones=current?.geometry[geo],texture=current?.textures[skin],clip=current?.animations[action];
     const activeClips=useMemo(()=>layers.map(layer=>layer.clip),[layers]);
@@ -79,11 +87,12 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
     const [jolt,setJolt]=useState<JoltStatus>({});
     const [wire,setWire]=useState(false);
     const [grid,setGrid]=useState(true);
+    const [speedLines,setSpeedLines]=useState(()=>!matchMedia('(prefers-reduced-motion:reduce)').matches);
     const [restart,setRestart]=useState(0);
     const travel=mode==='game' && current?.id==='player'?state.travel.offset:undefined;
     const prone=!!travel && (state.driver.medium==='crawl'||state.driver.medium==='glide'||state.driver.medium==='water');
     const moving=travel && (state.driver.jumped!==undefined || state.travel.tether!==rest || state.velocity.some(Boolean));
-    const canPlay=!!motion || state.driver.manual || !!moving || (!!physics && !physics.error) || layers.length>0 || controllers.size>0
+    const canPlay=!!motion || (simulating && (state.follow || state.look!==centerLook)) || state.driver.manual || !!moving || (!!physics && !physics.error) || layers.length>0 || controllers.size>0
         || (simulating && hasPlaybackScripts(current?.functions));
     const poseTime=mainLayers[0]?.controller?mainTime:time;
     const visibleActions=mainLayers.filter(layer=>visible(layer,poseTime,values)).map(layer=>layer.key);
@@ -119,7 +128,7 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
         setStatus('');
         dispatch({type:'reload',target});
     },[bundle,current?.id]);
-    useEffect(()=>{
+    useLayoutEffect(()=>{
         if(!active)return;
         try{view.current=new Viewport(host.current!)}catch(e){setStatus('无法启动 WebGL：'+e)}
         return ()=>{
@@ -131,6 +140,7 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
             view.current=null;
         };
     },[active]);
+    const pointer=usePointerLook(view,active && player && state.follow && playing && !exporting);
     useEffect(()=>{view.current?.enablePhysics(mode==='physics')},[active,mode]);
     useEffect(()=>{
         if(bones)try{view.current?.setGeometry(bones,current?.forceCulling)}catch(e){setStatus('几何读取失败：'+e)}
@@ -140,17 +150,17 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
         if(active && bones && physics && !physics.error)return view.current?.startJolt(physics,setJolt,mode==='game');
     },[active,bones,physics,mode,restart]);
     useEffect(()=>{view.current?.showGrid(grid)},[active,grid]);
+    useEffect(()=>{view.current?.setVanillaLighting(vanillaLighting)},[active,vanillaLighting]);
     useEffect(()=>{view.current?.showShapes(wire)},[active,bones,physics,mode,restart,wire]);
     useEffect(()=>{view.current?.texture(texture??'').catch(e=>setStatus('贴图加载失败：'+e))},[active,texture]);
     useEffect(()=>{
         view.current?.applyEffects(state.feedback.tints,mode==='game'?light:15);
         view.current?.setMotion(motion,travel,prone);
-        if(simulating)view.current?.poseFrame(pose,age,worldToModel(state.position,values.get('query.body_y_rotation')));
-        else{
-            const poseValues=Object.assign(copyInputs(values).set('query.life_time',age),{responses:dynamics});
-            view.current?.poseLayers(layers,poseTime,age,poseValues);
-        }
-    },[active,state.feedback,state.position,light,layers,poseTime,age,pose,bones,values,dynamics,motion,travel,prone,mode,restart,simulating]);
+        const bodyYaw=values.get('query.body_y_rotation');
+        view.current?.poseFrame(pose,age,simulating?worldToModel(state.position,bodyYaw):undefined,
+            player?{yaw,pitch}:undefined);
+        view.current?.showMovement(age,player && mode==='game' && playing && speedLines?worldToModel(state.velocity,bodyYaw):undefined);
+    },[active,state.feedback,state.position,state.velocity,light,age,playing,speedLines,pose,bones,values,motion,travel,prone,mode,restart,simulating,player,yaw,pitch]);
     useEffect(()=>{view.current?.refitIfAutomatic()},[mode]);
     useEffect(()=>{if(!bones||!view.current)return;
         view.current.fit();
@@ -161,8 +171,8 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
     useEffect(()=>{
         if(!active||!playing||!canPlay)return;
         return animate(delta=>{
-            if(mode==='physics')dispatch({type:'motion',delta,goal:view.current?.takeDragGoal()});
-            else dispatch({type:'tick',delta,duration:manualDuration});
+            if(mode==='physics')dispatch({type:'motion',delta,goal:view.current?.takeDragGoal(),look:pointer.current});
+            else dispatch({type:'tick',delta,duration:manualDuration,look:pointer.current});
         });
     },[active,playing,canPlay,manualDuration,mode]);
     const opts=(list:string[])=>list.map(k=><option key={k} value={k}>{k}</option>);
@@ -191,6 +201,7 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
       <div className="workspace" data-wide={wide}><section className="stage" data-mode={mode} data-contrast={contrast}>
         <Backdrop/>
         <div className="canvas" ref={host}/>
+        <CameraBall view={view}/>
         {mode==='game' && current?.id==='player' && <GameControls key={refresh.revision} wheel={bundle.wheel} state={state}
             active={active&&!exporting} dispatch={dispatch}/>}
         <div className="viewport-actions" role="group" aria-label="视口工具">
@@ -213,6 +224,12 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
             aria-label={resourcesOpen?'折叠模型资源':'展开模型资源'} title={resourcesOpen?'折叠模型资源':'展开模型资源'}
             onClick={()=>setResourcesOpen(!resourcesOpen)}><Icon name="chevron"/></button>
         <h2>{bundle?.name||'尚未加载'}</h2>
+        <div className="resource-tools">
+            <button type="button" onClick={reveal} title="打开模型所在文件夹" aria-label="打开模型所在文件夹"><Icon name="folder"/>所在文件夹</button>
+            <label className="check" title="模拟 Minecraft 原版实体的双向光照，只影响模型预览">
+                <input type="checkbox" checked={vanillaLighting} onChange={e=>changeLighting(e.target.checked)}/>启用原版光照
+            </label>
+        </div>
         {bundle.warnings?.map((warning,i)=><p key={i} className="stats" role="status">{warning}</p>)}
         <div className="resource-body" hidden={!resourcesOpen}>
         {bundle.audio&&<SoundPanel key={'sound-'+current?.id+'-'+refresh.revision} audio={bundle.audio} state={state} active={active}/>}
@@ -227,10 +244,22 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
         </div>
         </section>
         <section className="actions-block">
+        {player&&<div className="view-options">
+            <label className="check" title={`在画面中移动鼠标或轻点触屏，水平 ±${lookLimit.yaw}°，俯仰 ±${lookLimit.pitch}°`}>
+                <input type="checkbox" checked={state.follow} onChange={e=>dispatch({type:'follow',enabled:e.target.checked})}/>视角跟随鼠标
+            </label>
+            {mode==='game'&&<label className="check" title="移动时显示方向和速度，停止或暂停时隐藏">
+                <input type="checkbox" checked={speedLines} onChange={e=>setSpeedLines(e.target.checked)}/>速度线
+            </label>}
+            {state.follow&&<div className="look-angles">
+                <span title="ysm.head_yaw · query.head_x_rotation">水平 {displayNumber(yaw,1)}°</span>
+                <span title="ysm.head_pitch · query.head_y_rotation">俯仰 {displayNumber(pitch,1)}°</span>
+            </div>}
+        </div>}
         {mode==='viewer'&&<><label>动画点播<select disabled={!current} value={action}
             onChange={e=>dispatch({type:'manual',action:e.target.value,clip:current?.animations[e.target.value]})}>
             <option value="">静态姿势</option>{actionOptions}</select></label>
-            {current&&<p className="stats">{actionOptions.length} 个动作</p>}</>}
+            {current&&<p className="stats">{actionOptions.length} 个动作{parallelCount>0 && ` · 同步 ${parallelCount} 个并行动作`}</p>}</>}
         {physics&&<section className="jolt-panel">
             <div className="jolt-title"><strong>Jolt · YSM 3.0</strong>
                 {jolt.world&&<label className="check"><input type="checkbox" checked={wire}
@@ -246,7 +275,7 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
                 <p>正在创建物理世界…</p>}
         </section>}
         {motion&&<section className="physics-panel">
-            <p>按住模型平移，松手后观察回弹。拖动空白处可旋转视角。下方速度使用游戏世界坐标。</p>
+            <p>按住模型平移，松手后观察回弹。拖动左下角旋转球或空白处调整视角。下方速度使用游戏世界坐标。</p>
             {dynamics.size>0?<details>
                 <summary>Molang 响应（{dynamics.size}）</summary>
                 <dl>{Array.from(dynamics,([key,response])=><div key={key}>

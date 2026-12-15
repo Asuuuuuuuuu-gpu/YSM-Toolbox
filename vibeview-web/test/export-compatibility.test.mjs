@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {alternative,inspectExport,planFor,requestExport,ReviewRequired} from '../src/exportCompatibility.ts';
-import {saveToFolder,exportModel} from '../src/exportModel.ts';
+import {writeExport,exportModel} from '../src/exportModel.ts';
 
 const clear={issues:[],confirmation:''};
 const physics={issues:[{code:'physics',path:'配置/物理.json',name:'',field:'files.player.physics'}],confirmation:'1'.repeat(64)};
@@ -49,7 +49,8 @@ test('stale confirmation on download or desktop save returns an updated review i
     });
     const stale=e=>e instanceof ReviewRequired&&e.report.v3.confirmation===physics.confirmation;
     await assert.rejects(exportModel(body,'ysm-v3',signal),stale);
-    await assert.rejects(saveToFolder(body,'ysm-v3',signal,{id:'dir'},'副本.ysm',timing.confirmation),stale);
+    await assert.rejects(writeExport({files:new Map([['ysm.json',new File(['{}'],'ysm.json')]])},
+        {format:'ysm-v3',signal,output:{id:'dir'},name:'副本.ysm',confirmation:timing.confirmation}),stale);
     assert.deepEqual(requests[0],{url:'/api/export/ysm-v3',headers:{}});
     assert.deepEqual(requests[1].headers,{'X-YSM-Output':'dir','X-YSM-Name':encodeURIComponent('副本.ysm'),
         'X-YSM-Accept-Loss':timing.confirmation});

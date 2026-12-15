@@ -16,7 +16,7 @@ interface Props {
     dispatch:(event:ControlEvent)=>void;
 }
 function editing(target:EventTarget|null){
-    return target instanceof Element && !!target.closest('input:not([type=radio]),select,textarea,[contenteditable=true],dialog,[role=textbox]');
+    return target instanceof Element && !!target.closest('input:not([type=radio],[type=checkbox]),select,textarea,[contenteditable=true],dialog,[role=textbox]');
 }
 
 // A second finger may not generate a click while the first is dragging.
@@ -94,7 +94,7 @@ export function MovementPad({driver,scene,velocity,active,wheelOpen,dispatch}:Pr
             if(ctrlTap && code!==ctrlTap)ctrlTap='';
             if(e.defaultPrevented||e.isComposing||e.altKey||e.metaKey||editing(e.target))return;
             if(e.ctrlKey && !code.startsWith('Control'))return;
-            if(code==='Space' && e.target instanceof HTMLElement && e.target.matches('button:focus-visible'))return;
+            if(code==='Space' && e.target instanceof HTMLElement && e.target.matches('button:focus-visible,input[type=checkbox]:focus-visible'))return;
             if(code==='Escape'){clear();return}
             if(code==='ControlLeft'||code==='ControlRight'){
                 if(!e.repeat)ctrlTap=code;

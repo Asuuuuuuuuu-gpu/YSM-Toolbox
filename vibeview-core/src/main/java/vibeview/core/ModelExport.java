@@ -8,6 +8,7 @@ import com.elfmcys.ysm.format.parser.RawCompileResult;
 import com.elfmcys.ysm.format.parser.V3Writer;
 import com.elfmcys.ysm.format.schema.file.FileChunkDataSource;
 import com.elfmcys.ysm.format.vfs.Directory;
+import com.elfmcys.ysm.model.catalog.content.DirectContainerAdmission;
 import com.elfmcys.ysm.model.catalog.content.ManagedContainer;
 import com.elfmcys.ysm.model.catalog.content.ModelExporter;
 import com.elfmcys.ysm.model.domain.CatalogLocation;
@@ -50,9 +51,7 @@ final class ModelExport {
             if (confirmation != null) throw new IOException("源文件包无需舍弃内容，请重新选择格式");
             var output = staging.resolve("model.ysm");
             LegacyExport.write(directory, output, format == ModelFormat.YSM_V1 ? 1 : 2);
-            var compiled = compileRawBundle(output, staging);
-            verify(compiled.stagedContainer(), compiled);
-            return new Result(output, compiled.modelHash().toString(), compiled.diagnostics().size(), "source");
+            return verifySource(output, staging);
         }
         var report = ExportCompatibility.inspect(directory);
         var plan = format == ModelFormat.YSM_V3 ? report.v3() : report.mxc();
@@ -67,6 +66,40 @@ final class ModelExport {
             var filtered = ExportCompatibility.copyWithout(directory, copy.root.resolve("model"), plan);
             return writeCompiled(filtered, staging, format);
         }
+    }
+
+    static Result verifyPrepared(Path output, Path staging, ModelFormat format) throws Exception {
+        if (format != ModelFormat.YSM_V1 && format != ModelFormat.YSM_V2)
+            throw new IOException("仅能回读 YSM v1 或 v2 源文件包");
+        LegacyExport.verify(output, null, format == ModelFormat.YSM_V1 ? 1 : 2);
+        return verifySource(output, staging);
+    }
+
+    // Independent importer for bytes produced by the shared worker. Never
+    // recompile the source or replace the file between verification and save.
+    static Result verifyCompiled(Path output, Path staging, ModelFormat format) throws IOException {
+        if (format != ModelFormat.MXC && format != ModelFormat.YSM_V3 || ModelFormat.detect(output) != format)
+            throw new IOException("待验证文件与指定编译格式不匹配");
+        if (format == ModelFormat.YSM_V3) {
+            var imported = new LegacyModelImporter().stage(output, staging);
+            verify(imported.stagedContainer(), imported);
+            return new Result(output, imported.modelHash().toString(), imported.diagnostics().size(), "embedded");
+        }
+        var container = ManagedContainer.openDirect(output, new CatalogLocation(CatalogRoot.LOCAL, "model.mxc"));
+        try (var representation = container.representation()) {
+            DirectContainerAdmission.requireEmbeddedPreview(container);
+        }
+        try (var checked = ManagedContainer.verifyFile(output)) {
+            var chunks = new FileChunkDataSource(output);
+            for (var target : checked.view().getRenderTargets()) target.readDefinition(() -> false, chunks);
+            return new Result(output, checked.modelId().toString(), 0, "embedded");
+        }
+    }
+
+    private static Result verifySource(Path output, Path staging) throws IOException {
+        var compiled = compileRawBundle(output, staging);
+        verify(compiled.stagedContainer(), compiled);
+        return new Result(output, compiled.modelHash().toString(), compiled.diagnostics().size(), "source");
     }
 
     private static Result writeCompiled(Path directory, Path staging, ModelFormat format) throws Exception {

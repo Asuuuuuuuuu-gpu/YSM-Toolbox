@@ -1,17 +1,18 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 import {delimiter,join} from 'node:path';
 import {dependency,mkdir,root,run} from '../tools/project.mjs';
+import {upstreamRepo} from '../tools/upstream.mjs';
 
 export const cache=join(root,'native-cache');
 export const parser='src/main/java/com/elfmcys/ysm/format/parser';
 const plugin='libs/protoc-gen-quickbuf-1.4.1-ysm-shaded.jar';
 
 // Read committed snapshots without checking out or modifying either upstream tree.
-export function snapshot(work,native,files){
+export function snapshot(work,native,files,offline=true){
     const name=native?'YesSteveModel-Native':'YesSteveModel';
     const rev=native?'f8947a263be820384f9520fc3bdebb7190b90af6':'967b8cd089b8c5e9b80975d2995fb9b3903f5d57';
     const dir=mkdir(join(work,name)),tar=dir+'.tar';
-    run('git',['-C',join(root,'..',name),'archive','--format=tar','--output='+tar,rev,...files,'LICENSE',...(native?[]:[plugin])]);
+    run('git',['-C',upstreamRepo(name,rev,offline),'archive','--format=tar','--output='+tar,rev,...files,'LICENSE',...(native?[]:[plugin])]);
     run('tar.exe',['-xf',tar,'-C',dir]);
     return dir;
 }

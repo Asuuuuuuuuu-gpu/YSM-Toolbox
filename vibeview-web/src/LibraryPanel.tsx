@@ -1,9 +1,13 @@
 import {BatchDialog} from './BatchDialog';
+import {PackDialog} from './PackDialog';
+import {PackArt} from './PackArt';
+import type {ModelPack} from './modelPack';
 import {canExport,supportedModels} from './platform';
 import {Backdrop} from './Backdrop';
 import type {Preferences} from './desktop';
-import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import {orders,pageOf,pageSizes,readEntry,workQueue,type Contents,type Entry} from './library';
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
+import {matchesEntry,orders,pageOf,pageSizes,readEntry,workQueue,type Contents,type Entry} from './library';
 import {initialTarget,previewAssets} from './modelDefaults';
 import {animate} from './clock';
 import {CatalogPreview,catalogActions,catalogLabel} from './catalog';
@@ -12,20 +16,23 @@ import {Icon} from './icons';
 import {RefreshButton,type RefreshProps} from './RefreshButton';
 
 type Open=(entry:Entry,contents?:Contents)=>void;
+type Context={entry:Entry;x:number;y:number;owner:HTMLElement};
 const message=(error:unknown)=>error instanceof Error?error.message:String(error);
 
 interface CardProps {
+    menu:(value:Context)=>void;
     markReadOnly:(entry:Entry)=>void;readOnly:boolean;
     batch:boolean;checked:boolean;entry:Entry;number:number;open:Open;queue:ReturnType<typeof workQueue>;
     active:boolean;playing:boolean;selected:boolean;select:()=>void;
 }
 
-function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,active,playing,selected,select}:CardProps){
+function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,active,playing,selected,select,menu}:CardProps){
     const host=useRef<HTMLDivElement>(null);
     const [visible,setVisible]=useState(false);
     const [contents,setContents]=useState<Contents>();
     const bundle=contents && !('entries' in contents)?contents:undefined;
-    const group=contents && 'entries' in contents?contents.entries:undefined;
+    const group=contents && 'entries' in contents?contents:undefined;
+    const pack=group?.pack;
     const [error,setError]=useState('');
     const interaction=useRef({hover:false,focus:false,selected});
     // A draw callback captures the entire decoded model. A ref lets cleanup
@@ -70,7 +77,7 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
                 const result=await readEntry(entry);
                 if(canceled)return;
                 setContents(result);
-                if(entry.kind==='ZIP' && ('entries' in result || !result.source))markReadOnly(entry);
+                if((entry.kind==='ZIP'||entry.kind==='7Z') && ('entries' in result || !result.source))markReadOnly(entry);
             }catch(reason){if(!canceled)setError(message(reason))}
         });
         return ()=>{canceled=true};
@@ -120,26 +127,44 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
             return 1000/(hover||focus||selected?30:15);
         });
     },[active,visible,playing,bundle,error]);
-    const format=bundle?.format??entry.kind;
+    const archive=!!group && !pack;
+    const format=archive?entry.kind+' 合集':bundle?.format??entry.kind;
     const art=bundle?.catalog;
-    const name=art?.displayName?.trim()||bundle?.name?.trim()||entry.label;
+    const name=pack?.name||art?.displayName?.trim()||bundle?.name?.trim()||
+        (group?entry.label.replace(/\.(zip|7z)$/i,''):entry.label);
     const {text:label,parts}=useMemo(()=>catalogLabel(name),[name]);
     const anim=actions?.base?.slice(actions.base.indexOf('/')+1);
     const disabled=batch && readOnly;
-    const details=[number+' · '+label+' · '+format,bundle?.authors?.join(' / '),entry.path,anim&&'选模动画 '+anim,error]
+    const details=[number+' · '+label+' · '+format,pack?.description,group&&group.entries.length+' 项',
+        bundle?.authors?.join(' / '),entry.path,anim&&'选模动画 '+anim,pack?.warning,error]
         .filter(Boolean).join('\n');
     return <div className={'card-slot'+(checked?' checked':'')}
+        onContextMenu={e=>{
+            e.preventDefault();
+            const owner=e.currentTarget.querySelector<HTMLElement>('.model-card')!;
+            const rect=owner.getBoundingClientRect();
+            const atPointer=e.clientX!==0||e.clientY!==0;
+            menu({entry,owner,x:atPointer?e.clientX:rect.left+10,y:atPointer?e.clientY:rect.top+10});
+        }}
         onPointerEnter={()=>{interaction.current.hover=true}}
         onPointerLeave={()=>{interaction.current.hover=false}}>
-      <button type="button" className="model-card" data-index={number} disabled={disabled}
-        aria-pressed={batch?checked:undefined} title={details} onClick={()=>open(entry,contents)}
+      <button type="button" className={'model-card'+(group?' pack-card':'')} data-index={number} disabled={disabled}
+        aria-pressed={batch?checked:undefined} aria-label={archive?'合集 · '+label:undefined}
+        title={details} onClick={()=>open(entry,contents)}
+        onKeyDown={e=>{
+            if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){
+                e.preventDefault();
+                const rect=e.currentTarget.getBoundingClientRect();
+                menu({entry,owner:e.currentTarget,x:rect.left+10,y:rect.top+10});
+            }
+        }}
         onFocus={()=>{interaction.current.focus=true}} onBlur={()=>{interaction.current.focus=false}}>
         <div className="catalog-stage" ref={host}>
+            {group&&<PackArt cover={pack?.cover} archive={archive}/>}
             {art?.background&&<img className="catalog-back" src={art.background} alt="" onError={e=>e.currentTarget.hidden=true}/>}
             {art?.foreground&&<img className="catalog-front" src={art.foreground} alt="" onError={e=>e.currentTarget.hidden=true}/>}
         </div>
-        {group?<span className="card-collection"><Icon name="folder"/>打开总览 · {group.length} 个模型</span>:
-         error?<span className="card-error">{error}</span>:!bundle?<span className="card-pending">正在读取…</span>:null}
+        {error?<span className="card-error">{error}</span>:!contents?<span className="card-pending">正在读取…</span>:null}
         <span className="card-name"><strong>{parts.map(({text,style},i)=>
             <span key={i} style={style}>{text}</span>)}</strong></span>
         {batch&&<span className="card-choice">{disabled?'只读':checked?'✓ 已选':'选择'}</span>}
@@ -153,17 +178,43 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
 }
 
 interface LibraryProps extends RefreshProps {
+    reveal:(entry:Entry)=>void;
     name:string;entries:Entry[];active:boolean;open:Open;settings:Preferences;
+    pack?:ModelPack;back?:()=>void;
     update:(patch:Partial<Preferences>)=>void;summary?:string;
 }
-export function Library({name,entries,active,open,settings,update,summary,...refresh}:LibraryProps){
+export function Library({name,entries,active,open,settings,update,summary,pack,back,reveal,...refresh}:LibraryProps){
+    const [menu,setMenu]=useState<Context>();
+    const option=useRef<HTMLButtonElement>(null);
+    useLayoutEffect(()=>{
+        if(!menu)return;
+        const el=option.current;
+        const close=()=>setMenu(undefined);
+        if(!el||!active||!entries.includes(menu.entry)){close();return}
+        const box=el.getBoundingClientRect();
+        el.style.left=Math.max(6,Math.min(menu.x,innerWidth-box.width-6))+'px';
+        el.style.top=Math.max(6,Math.min(menu.y,innerHeight-box.height-6))+'px';
+        el.focus({preventScroll:true});
+        const outside=(e:Event)=>{if(!el.contains(e.target as Node))close()};
+        window.addEventListener('pointerdown',outside,true);
+        window.addEventListener('scroll',close,true);
+        window.addEventListener('resize',close);
+        window.addEventListener('blur',close);
+        return ()=>{
+            window.removeEventListener('pointerdown',outside,true);
+            window.removeEventListener('scroll',close,true);
+            window.removeEventListener('resize',close);
+            window.removeEventListener('blur',close);
+        };
+    },[menu,active,entries]);
     const {pageSize,order}=settings;
     const [batch,setBatch]=useState(false);
     const [selected,setSelected]=useState<Entry>();
     const [marked,setMarked]=useState<Set<Entry>>(new Set());
     const [archives,setArchives]=useState<Set<Entry>>(new Set());
     const markReadOnly=useCallback((e:Entry)=>setArchives(prev=>prev.has(e)?prev:new Set(prev).add(e)),[]);
-    const exportable=(e:Entry)=>e.kind!=='YSM' && e.kind!=='MXC' && !archives.has(e);
+    const exportable=(e:Entry)=>!e.children && e.kind!=='YSM' && e.kind!=='MXC' && !archives.has(e);
+    const [packing,setPacking]=useState(false);
     const [exporting,setExporting]=useState(false);
     useEffect(()=>{
         const present=new Map(entries.map(entry=>[entry.path,entry]));
@@ -194,25 +245,33 @@ export function Library({name,entries,active,open,settings,update,summary,...ref
         if(scroll.current)scroll.current.scrollTop=0;
     }
     const from=Math.max(1,Math.min(page-2,pages-4));
+    const unit=entries.some(e=>e.children || archives.has(e))?'项':'个模型';
     return <section className="library" hidden={!active}>
         {active&&<Backdrop/>}
         <div className="library-head">
-            <div><h1>模型总览 <span title={name}>{name}</span></h1></div>
+            <div className="library-title">
+                {back&&<button aria-label="返回上一级" title="返回上一级" onClick={back}><Icon name="arrow"/></button>}
+                <h1>模型总览 <span title={name}>{name}</span></h1>
+            </div>
             <RefreshButton kind="library" {...refresh}/>
+            {!batch && !!entries.length&&<button onClick={()=>setPacking(true)} disabled={refresh.refreshing}>
+                <Icon name="folder"/>制作模型包</button>}
             {canExport&&(batch||entries.some(exportable))&&<button className="choose-batch" aria-pressed={batch} onClick={()=>{setBatch(!batch);setMarked(new Set())}}><Icon name={batch?'close':'download'}/>{batch?'退出选择':'批量导出'}</button>}
-            <button type="button" className="catalog-toggle" onClick={()=>setPlaying(!playing)}>
-                <Icon name={playing?'pause':'play'}/>{playing?'暂停预览':'播放预览'}
+            <button type="button" className="catalog-toggle" aria-label={playing?'暂停预览':'播放预览'} onClick={()=>setPlaying(!playing)}>
+                <Icon name={playing?'pause':'play'}/><span>{playing?'暂停预览':'播放预览'}</span>
             </button>
-            <label className="filter"><Icon name="search"/><input type="search" value={query} aria-label="筛选模型"
-                placeholder="搜索文件名或目录" onChange={e=>{setQuery(e.target.value);changePage(1)}}/></label>
         </div>
         <div className="library-tools">
+            <label className="filter"><Icon name="search"/><input type="search" value={query} aria-label="筛选模型"
+                placeholder="搜索名称或目录" onChange={e=>{setQuery(e.target.value);changePage(1)}}/></label>
             {batch?<div className="batch-tools">
                 <button onClick={()=>setMarked(new Set([...marked,...items.filter(exportable)]))}>选择本页</button>
-                <button onClick={()=>setMarked(new Set(entries.filter(e=>exportable(e)&&e.path.toLowerCase().includes(query.trim().toLowerCase()))))}>全部源模型</button>
+                <button onClick={()=>setMarked(new Set(entries.filter(e=>exportable(e)&&matchesEntry(e,query))))}>全部源模型</button>
                 <button onClick={()=>setMarked(new Set())}>清空</button>
                 <button className="accent" disabled={!chosen.length || refresh.refreshing} onClick={()=>setExporting(true)}>导出所选 · {chosen.length}</button>
-            </div>:<span>{summary||'共 '+entries.length+' 个模型'}</span>}
+            </div>:<span className={'library-summary'+(pack?.description||pack?.warning?' pack-info':'')} title={[pack?.description,pack?.warning].filter(Boolean).join('\n')}>
+                {summary||'共 '+entries.length+' '+unit}{pack?.description&&' · '+pack.description}
+                {pack?.warning&&<em> · {pack.warning}</em>}</span>}
             <label>排序<select aria-label="排序" value={order} onChange={e=>{update({order:e.target.value as Preferences['order']});changePage(1)}}>
                 {Object.entries(orders).map(([id,label])=><option key={id} value={id}>{label}</option>)}
             </select></label>
@@ -222,9 +281,9 @@ export function Library({name,entries,active,open,settings,update,summary,...ref
         </div>
         <div className="library-scroll" ref={scroll}>
             {total?<div className="model-grid" data-page-size={pageSize}>{items.map((entry,i)=>
-                <Card key={entry.path+'@'+(refresh.revision??0)} entry={entry} readOnly={!exportable(entry)} markReadOnly={markReadOnly}
+                <Card key={entry.path+'@'+(refresh.revision??0)} entry={entry} menu={setMenu} readOnly={!exportable(entry)} markReadOnly={markReadOnly}
                     batch={batch} checked={batch&&marked.has(entry)&&exportable(entry)} number={(page-1)*pageSize+i+1} queue={queue} open={batch?toggle:open}
-                    active={active} playing={playing&&!exporting} selected={selected===entry} select={()=>setSelected(selected===entry?undefined:entry)}/>)}</div>:
+                    active={active} playing={playing&&!exporting&&!packing} selected={selected===entry} select={()=>setSelected(selected===entry?undefined:entry)}/>)}</div>:
                 <div className="missing"><Icon name="folder"/>
                     <h2>{entries.length?'没有匹配的模型':'未在此目录中找到模型'}</h2>
                     {entries.length?<button onClick={()=>{setQuery('');changePage(1)}}>清除筛选</button>:
@@ -232,12 +291,23 @@ export function Library({name,entries,active,open,settings,update,summary,...ref
                 </div>}
         </div>
         <nav className="pager" aria-label="模型分页">
-            <span aria-live="polite">共 {total} 个模型 · 第 {page} / {pages} 页</span>
+            <span aria-live="polite">共 {total} {unit} · 第 {page} / {pages} 页</span>
             <button disabled={page===1} onClick={()=>changePage(page-1)}>上一页</button>
             {Array.from({length:Math.min(5,pages)},(_,i)=>i+from).map(n=>
                 <button key={n} aria-current={n===page?'page':undefined} onClick={()=>changePage(n)}>{n}</button>)}
             <button disabled={page===pages} onClick={()=>changePage(page+1)}>下一页</button>
         </nav>
         {canExport&&exporting&&<BatchDialog entries={chosen} close={()=>setExporting(false)}/>}
+        {packing&&<PackDialog entries={entries} name={name} pack={pack} close={()=>setPacking(false)}/>}
+        {menu&&active&&createPortal(<div role="menu" style={{display:'contents'}} aria-label="模型操作">
+            <button ref={option} className="location-option" type="button" role="menuitem"
+                onBlur={()=>setMenu(undefined)}
+                onKeyDown={e=>{
+                    if(e.key==='Escape'){e.preventDefault();setMenu(undefined);menu.owner.focus({preventScroll:true})}
+                }}
+                onClick={()=>{setMenu(undefined);reveal(menu.entry)}}>
+                <Icon name="folder"/>打开模型所在文件夹
+            </button>
+        </div>,document.querySelector('main')!)}
     </section>
 }

@@ -396,7 +396,8 @@ public final class ModelExportCheck {
             } else if (format == ModelFormat.YSM_V3) {
                 checkV3(result, "测试模型");
                 var bundle = com.elfmcys.ysm.natives.legacy.LegacyInspection.preview(result.file());
-                if (!"2.7.0".equals(bundle.originVersion())) throw new AssertionError("Wrong default v3 origin");
+                // 2.6.5 shares historical level 31 with 2.6.0, the label used by the importer.
+                if (!"2.6.0".equals(bundle.originVersion())) throw new AssertionError("Wrong default v3 origin");
                 var header = publicV3Header(result.file());
                 if (!header.contains("<hash> " + id.substring(5, 37) + "\r\n")
                     || !header.contains("\r\n    <model-main> ") || !header.contains("\r\n    <model-arm> ")

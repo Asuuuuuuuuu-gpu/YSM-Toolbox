@@ -39,9 +39,10 @@ export function fixture(path=fileURLToPath(new URL('../../../YesSteveModel/src/v
     return zipSync(entries,{level:1});
 }
 
-export async function check(call,body,visit){
-    for(const format of ['ysm-v1','ysm-v2','ysm-v3','mxc']){
-        const response=await call('export/'+format,body);
+export async function check(call,body,visit,compile){
+    const formats=compile?['ysm-v3','mxc']:['ysm-v1','ysm-v2','ysm-v3','mxc'];
+    for(const format of formats){
+        const response=compile?await compile(format):await call('export/'+format,body);
         const data=Buffer.from(await response.arrayBuffer());
         const bundle=await (await call('normalize',data)).json();
         if(format==='ysm-v1'||format==='ysm-v2')await compareReaders(call,data,bundle);

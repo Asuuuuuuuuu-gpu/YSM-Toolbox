@@ -41,7 +41,6 @@ run('tar.exe',['-xf',archive,'-C',work]);
 const icon=join(import.meta.dirname,'../YSMToolbox.ico');
 const args=['/NOCD','/NOCONFIG','/INPUTCHARSET','UTF8','/V2','/WX','/DVERSION='+version,'/DFILE_VERSION='+fileVersion,
     '/DPACKAGE='+src,'/DAPPICON='+icon,'/DWORK='+work,'/DSIZE_KIB='+Math.ceil(size/1024)];
-if(arch==='x86')args.push('/DX86_LITE');
 if(arch==='arm64')args.push('/DARM64_HOST');
 if(testMode)args.push('/DISOLATED_TEST');
 run(join(work,'nsis-3.13/Bin/makensis.exe'),[...args,join(import.meta.dirname,'setup.nsi')]);

@@ -17,8 +17,19 @@ import java.util.regex.Pattern;
 /** Normalizes portable expressions and instruction programs for the source model evaluator. */
 final class PreviewExpression {
     private static final Pattern NAME = Pattern.compile("[a-z_][a-z0-9_]*");
-    private static final Pattern FILTER_NAME = Pattern.compile("[\\p{L}\\p{N}_ .-]{1,128}");
-    private static final Pattern LITERAL = Pattern.compile("[\\p{L}\\p{N}_ .:/#$-]{1,256}");
+    // TeaVM does not support Unicode property classes in a Java regex.
+    private static boolean safeText(String text, boolean filter) {
+        int limit = filter ? 128 : 256;
+        for (int i = 0; i < text.length();) {
+            int c = text.codePointAt(i);
+            if (--limit < 0) return false;
+            if (!Character.isLetterOrDigit(c) && Character.getType(c) != Character.LETTER_NUMBER
+                && Character.getType(c) != Character.OTHER_NUMBER && "_ .-".indexOf(c) < 0
+                && (filter || ":/#$".indexOf(c) < 0)) return false;
+            i += Character.charCount(c);
+        }
+        return !text.isEmpty();
+    }
     private static final Set<String> EQUIPMENT = Set.of("ctrl:armor", "ctrl:hold", "ctrl:use", "ctrl:swing",
         "query:is_item_name_any", "query:equipped_item_any_tag", "query:equipped_item_all_tags", "ysm:equipped_enchantment_level");
     private static final Set<String> BONE_QUERY = Set.of("ysm:bone_rot", "ysm:bone_pos", "ysm:bone_scale", "ysm:bone_pivot_abs");
@@ -215,7 +226,7 @@ final class PreviewExpression {
                             if (control && i == 2) {
                                 if (!append(arg, out, depth + 1)) return false;
                             } else if (arg instanceof ProgramNode.StringLiteral literal
-                                && LITERAL.matcher(literal.value()).matches()) {
+                                && safeText(literal.value(), false)) {
                                 out.append("'").append(literal.value()).append("'");
                             } else if (arg instanceof ProgramNode.StringLiteral || !append(arg, out, depth + 1)) {
                                 return false;
@@ -247,7 +258,7 @@ final class PreviewExpression {
         out.append('(');
         if (filter) {
             if (arguments.size() < 2 || !(arguments.get(0) instanceof ProgramNode.StringLiteral key)
-                || !FILTER_NAME.matcher(key.value()).matches()) return false;
+                || !safeText(key.value(), true)) return false;
             out.append('\'').append(key.value()).append('\'');
         }
         for (int i = filter ? 1 : 0; i < arguments.size(); i++) {

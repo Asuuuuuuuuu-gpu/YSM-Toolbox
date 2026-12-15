@@ -149,13 +149,24 @@ struct Service {
         JsonArray list;
         for (const auto& path : paths) list.Append(JsonValue::CreateStringValue(path));
         body.SetNamedValue(L"paths", list);
+        return hostRequest(L"/api/desktop/register",body);
+    }
+
+    IJsonValue locate(const wstring& grantId, const wstring& relative) const {
+        JsonObject body;
+        set(body,L"grant",grantId);
+        set(body,L"path",relative);
+        return hostRequest(L"/api/desktop/locate",body);
+    }
+
+    IJsonValue hostRequest(const wchar_t* route, const JsonObject& body) const {
         auto bytes = winrt::to_string(body.Stringify());
         require(bytes.size() <= 1024*1024, L"本次选择的路径过多。请分批打开。");
         Internet http(WinHttpOpen(product, WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
         require(http && WinHttpSetTimeouts(http.value, 1000, 2000, 10000, 30000), L"无法建立本机连接。");
         Internet connection(WinHttpConnect(http.value, L"127.0.0.1", port, 0));
         require(bool(connection), L"无法连接本机 Java 服务。");
-        Internet request(WinHttpOpenRequest(connection.value, L"POST", L"/api/desktop/register", nullptr,
+        Internet request(WinHttpOpenRequest(connection.value, L"POST", route, nullptr,
             WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, 0));
         DWORD disabled = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
         require(request && WinHttpSetOption(request.value, WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof(disabled)),

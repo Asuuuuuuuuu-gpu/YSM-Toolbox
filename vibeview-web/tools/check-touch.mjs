@@ -63,6 +63,10 @@ await withPreview(async(_call,url)=>{
                 const stage=el.closest('.stage').getBoundingClientRect();
                 const page=document.scrollingElement;
                 const faults=[];
+                const ball=el.closest('.stage').querySelector('.camera-ball');
+                const rect=ball.getBoundingClientRect();
+                if(!ball.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))
+                    || rect.top<stage.top || rect.bottom>stage.bottom)faults.push('旋转球超出视口或被遮挡');
                 if(page.scrollWidth>page.clientWidth+1 || page.scrollHeight>page.clientHeight+1)
                     faults.push('页面出现滚动条');
                 for(const node of el.querySelectorAll('.touch-stick,.touch-stick-thumb,button')){
@@ -70,6 +74,8 @@ await withPreview(async(_call,url)=>{
                     const style=getComputedStyle(node);
                     const label=node.getAttribute('aria-label')||node.textContent.trim()||node.className;
                     const hit=(x,y)=>node.contains(document.elementFromPoint(x,y));
+                    if(rect.left<b.right && rect.right>b.left && rect.top<b.bottom && rect.bottom>b.top)
+                        faults.push('旋转球与移动控制重叠 '+label);
                     if(node.matches('button')){
                         if(style.borderRadius!=='0px' || style.clipPath!=='none')faults.push(label+' 按键本体应为完整直角矩形');
                         for(const x of [b.left+2,b.right-2])for(const y of [b.top+2,b.bottom-2]){
@@ -95,6 +101,25 @@ await withPreview(async(_call,url)=>{
         await stick.waitFor();
         await expectMotion('idle');
         await shot('touch-ground');
+
+        const ball=page.locator('.camera-ball');
+        const pose=()=>ball.locator('.axis-X circle').getAttribute('cx');
+        const before=await pose();
+        const pivot=await center(ball);
+        await touch('touchStart',{...pivot,id:1});
+        await touch('touchMove',{x:pivot.x+81,y:pivot.y-15,id:1});
+        await touch('touchEnd');
+        assert.notEqual(await pose(),before,'拖出旋转球后仍应能转动');
+        await expectMotion('idle');
+        await page.getByRole('button',{name:'适应视图'}).tap();
+        const follow=page.getByLabel('视角跟随鼠标');
+        await follow.check();
+        const canvas=await page.locator('.canvas canvas').boundingBox();
+        await page.touchscreen.tap(canvas.x+.84*canvas.width,canvas.y+.32*canvas.height);
+        await page.waitForFunction(()=>parseFloat(document.querySelector('.look-angles span').textContent.slice(3))>15);
+        await page.waitForFunction(()=>document.querySelector('.look-angles span').textContent.includes(' 0.0°'));
+        await follow.uncheck();
+        console.log('触屏旋转、轻点跟随、自动回正和摇杆隔离通过');
 
         const origin=await center(stick);
         const size=(await stick.boundingBox()).width;

@@ -4,7 +4,6 @@
 #include <deque>
 
 namespace toolbox {
-constexpr wchar_t liteOrigin[] = L"https://viewer.ysm-toolbox.invalid/";
 constexpr UINT handleRequest = WM_APP + 47;
 using Microsoft::WRL::Callback;
 
@@ -27,7 +26,7 @@ struct Window {
     int requestedShow = SW_SHOWNORMAL;
 
     explicit Window(bool smoke) : test(smoke), prefs(smoke ? fs::current_path() / L"test-profile" :
-        (lite ? userDirectory() / L"Lite" : userDirectory())) {}
+        userDirectory()) {}
 
     void failWindow(wstring reason) noexcept {
         if (closing || !error.empty()) return;
@@ -142,7 +141,7 @@ struct Window {
             DeleteObject(font);
         };
         line(L"YSM TOOLBOX",0,20,FW_BOLD,dark ? RGB(233,242,255) : RGB(22,42,72));
-        line(lite ? L"正在打开32位兼容版" : L"正在启动本地服务",34,13,FW_NORMAL,dark ? RGB(157,191,248) : RGB(65,95,145));
+        line(L"正在启动本地服务",34,13,FW_NORMAL,dark ? RGB(157,191,248) : RGB(65,95,145));
         EndPaint(hwnd, &ps);
     }
 
@@ -155,6 +154,22 @@ struct Window {
         if (!JsonObject::TryParse(value.value, data)) return;
         auto id = named(data, L"id");
         if (id.empty() || id.size() > 128 || requests.size() > 64) return;
+        if (named(data,L"type") == L"drop.item") {
+            // Only WebView2's file object can vouch for a dropped path.
+            // Overwrite any text sent by the page, including on older runtimes.
+            ComPtr<ICoreWebView2WebMessageReceivedEventArgs2> extra;
+            ComPtr<ICoreWebView2ObjectCollectionView> objects;
+            ComPtr<IUnknown> item;
+            ComPtr<ICoreWebView2File> file;
+            TaskString path;
+            UINT32 count{};
+            const bool local = SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&extra))) &&
+                SUCCEEDED(extra->get_AdditionalObjects(&objects)) && objects &&
+                SUCCEEDED(objects->get_Count(&count)) && count == 1 &&
+                SUCCEEDED(objects->GetValueAtIndex(0,&item)) && item && SUCCEEDED(item.As(&file)) &&
+                SUCCEEDED(file->get_Path(&path.value)) && path;
+            set(data,L"nativeDrop",local ? path.value : L"");
+        }
         requests.push_back(data);
         // Native modal dialogs must be opened after WebView2's callback returns.
         PostMessageW(hwnd, handleRequest, 0, 0);
@@ -190,7 +205,7 @@ struct Window {
     void openView();
     void runChecks();
     void timer() {
-        if (!lite) service.pump();
+        service.pump();
         if (pending.valid() && pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             Bridge bridge{hwnd,prefs,service,test};
             send(bridge.complete(pending.get()));

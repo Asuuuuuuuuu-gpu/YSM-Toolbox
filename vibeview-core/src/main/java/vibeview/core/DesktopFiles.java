@@ -90,8 +90,8 @@ final class DesktopFiles {
         try {
             requireDesktop(e);
             String endpoint = e.getRequestURI().getPath();
-            if ("/api/desktop/register".equals(endpoint)) {
-                register(e);
+            if ("/api/desktop/register".equals(endpoint) || "/api/desktop/locate".equals(endpoint)) {
+                hostRequest(e, endpoint.endsWith("/locate"));
                 return;
             }
             var grant = grant(e, "X-YSM-Grant");
@@ -130,7 +130,7 @@ final class DesktopFiles {
         e.getResponseBody().write(bytes);
     }
 
-    private static void register(HttpExchange e) throws IOException {
+    private static void hostRequest(HttpExchange e, boolean locate) throws IOException {
         if (!MessageDigest.isEqual(SESSION.getBytes(StandardCharsets.UTF_8),
             header(e, "X-YSM-Session").getBytes(StandardCharsets.UTF_8)))
             throw new Rejected(403, "桌面会话验证失败");
@@ -139,6 +139,27 @@ final class DesktopFiles {
         var bytes = e.getRequestBody().readNBytes(REGISTRATION_LIMIT + 1);
         if (bytes.length > REGISTRATION_LIMIT) throw new Rejected(413, "选择的文件过多，请分批打开");
         var body = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes));
+        if (locate) {
+            record Location(String grant, String path) {}
+            var query = JSON.fromJson(body.toString(), Location.class);
+            if (query == null || query.grant == null || query.path == null)
+                throw new Rejected(400, "缺少模型位置信息");
+            var grant = GRANTS.get(query.grant);
+            if (grant == null || OUTPUT.equals(grant.type)) throw new Rejected(403, "请重新选择模型或文件夹");
+            grant.checkRoot();
+            Path target = query.path.isEmpty() && !grant.single() ? grant.root : selectedPath(grant, query.path);
+            var attrs = inspect(target);
+            var real = target.toRealPath();
+            if (!real.startsWith(grant.root) || !real.equals(target) ||
+                (!attrs.isDirectory() && !isModel(real.getFileName().toString())))
+                throw new Rejected(403, "无法定位到所选模型或目录");
+            grant.checkRoot();
+            byte[] reply = JSON.toJson(Map.of("path", real.toString(), "folder", attrs.isDirectory())).getBytes(StandardCharsets.UTF_8);
+            e.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+            e.sendResponseHeaders(200, reply.length);
+            e.getResponseBody().write(reply);
+            return;
+        }
         var request = JSON.fromJson(body.toString(), Request.class);
         if (request == null || request.type == null || !Set.of(MODEL, FOLDER, OUTPUT).contains(request.type)
             || request.paths == null || request.paths.isEmpty())
@@ -162,7 +183,7 @@ final class DesktopFiles {
             var path = selected.toRealPath();
             var grant = new Grant(token(), request.type, path, attrs.fileKey(), attrs.creationTime());
             if (grant.single() ? !attrs.isRegularFile() || !isModel(grant.name()) : !attrs.isDirectory())
-                throw new Rejected(400, "请选择目录，或选择 .zip、.ysm、.mxc 格式的模型文件");
+                throw new Rejected(400, "请选择目录，或选择 .zip、.7z、.ysm、.mxc 格式的模型文件");
             pending.add(grant);
             result.add(new Selection(grant.id, grant.type, grant.name(), grant.root.toString()));
         }
@@ -184,7 +205,7 @@ final class DesktopFiles {
 
     private static boolean isModel(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
-        return lower.endsWith(".zip") || lower.endsWith(".ysm") || lower.endsWith(".mxc");
+        return lower.endsWith(".zip") || lower.endsWith(".7z") || lower.endsWith(".ysm") || lower.endsWith(".mxc");
     }
 
     private static void checkName(String part) throws Rejected {

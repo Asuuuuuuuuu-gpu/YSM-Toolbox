@@ -1,20 +1,21 @@
 import {useState} from 'react';
 import {zipSync} from 'fflate';
 import {desktop} from './desktop';
-import {downloadName,exportModel,packageSource,saveToFolder,type ExportFormat} from './exportModel';
-import {compiled,planFor,type Compatibility} from './exportCompatibility';
-import {ExportReview,FormatOptions,FormatSwitch} from './ExportReview';
-import {download,inspectSource,size,thumbnail,useExportDialog} from './exportShared';
+import {downloadName,writeExport,type ExportFormat} from './exportModel';
+import {compiled,defaultFormat,legacyLayout,planFor,type Compatibility} from './exportCompatibility';
+import {AnimationReview,ExportReview,FormatOptions,FormatSwitch,IdentityNote,LegacyReview} from './ExportReview';
+import {inspectAnimations,type AnimationNotice} from './animationCheck';
+import {download,inspectSource,saveAction,size,thumbnail,useExportDialog} from './exportShared';
 import {readEntry,type Entry} from './library';
 
 interface Job {result:string;error?:boolean}
 interface Pack {name:string;blob:Blob}
-interface Check {entry:Entry;report?:Compatibility;error?:string}
+interface Check {entry:Entry;report?:Compatibility;notice?:AnimationNotice;layout?:string;error?:string}
 
 async function sourceModel(entry:Entry,signal:AbortSignal){
     const model=await readEntry(entry);
     signal.throwIfAborted();
-    if('entries' in model)throw Error('此 ZIP 含多个模型，请打开压缩包后选择源模型');
+    if('entries' in model)throw Error('请进入此目录或模型包后选择源模型');
     if(!model.source)throw Error('已打包模型仅供阅览');
     return {model,source:model.source};
 }
@@ -22,15 +23,21 @@ async function sourceModel(entry:Entry,signal:AbortSignal){
 export function BatchDialog({entries,close}:{entries:Entry[];close:()=>void}){
     const [jobs,setJobs]=useState<Job[]>([]);
     const [packs,setPacks]=useState<Pack[]>([]);
-    const [format,setFormat]=useState<ExportFormat>('mxc');
+    const [format,setFormat]=useState<ExportFormat>(defaultFormat);
+    function animationCheck(model:Awaited<ReturnType<typeof sourceModel>>['model']){
+        return inspectAnimations(model,format==='mxc');
+    }
     const [checks,setChecks]=useState<Check[]>();
     const [checking,setChecking]=useState<number>();
     const {dialog,dismiss,location,pick,pending,run,status,setStatus}=useExportDialog(close,'正在取消，已完成的文件会保留');
     const reviewed=checks?.flatMap(({entry,report})=>report?[{model:entry.path,report}]:[])??[];
-    const needsApproval=reviewed.some(item=>planFor(item.report,format)?.issues.length);
+    const notices=checks?.flatMap(({entry,notice})=>notice?[{model:entry.path,notice}]:[])??[];
+    const hasLoss=reviewed.some(item=>planFor(item.report,format)?.issues.length);
+    const layouts=checks?.flatMap(({entry,layout})=>layout?[{model:entry.path,reason:layout}]:[])??[];
+    const needsApproval=hasLoss||notices.length>0||layouts.length>0;
     function changeFormat(next:ExportFormat){
         setFormat(next);setJobs([]);setStatus('');setPacks([]);
-        if(!compiled(next))setChecks(undefined);
+        setChecks(undefined);
     }
     function start(acceptLoss=false){
         if(needsApproval&&!acceptLoss)return;
@@ -39,16 +46,16 @@ export function BatchDialog({entries,close}:{entries:Entry[];close:()=>void}){
             // Inspect the entire selection before opening a destination or
             // producing even the first compatible file. Keep no model blobs.
             let checked=checks;
-            if(compiled(format)&&!checked){
+            if(!checked){
                 checked=[];
                 for(const entry of entries){
                     if(signal.aborted)break;
                     setChecking(checked.length);
                     setStatus('正在检查兼容性 '+(checked.length+1)+' / '+entries.length+' · '+entry.label);
                     try{
-                        const {source}=await sourceModel(entry,signal);
-                        const report=await inspectSource(source,signal);
-                        checked.push({entry,report});
+                        const {model,source}=await sourceModel(entry,signal);
+                        const report=compiled(format)?await inspectSource(source,signal):undefined;
+                        checked.push({entry,report,notice:animationCheck(model),layout:legacyLayout(source,format)});
                     }catch(e){
                         if(signal.aborted)break;
                         checked.push({entry,error:e instanceof Error?e.message:String(e)});
@@ -56,7 +63,7 @@ export function BatchDialog({entries,close}:{entries:Entry[];close:()=>void}){
                 }
                 setChecking(undefined);
                 if(signal.aborted){setStatus('已取消检查，未导出文件');return}
-                if(checked.some(item=>planFor(item.report,format)?.issues.length)){
+                if(checked.some(item=>item.layout||item.notice||planFor(item.report,format)?.issues.length)){
                     setChecks(checked);
                     setStatus('已暂停，尚未写入任何模型。');
                     return;
@@ -83,25 +90,27 @@ export function BatchDialog({entries,close}:{entries:Entry[];close:()=>void}){
                     const item=checked?.[i];
                     if(item?.error)throw Error(item.error);
                     const plan=planFor(item?.report,format);
-                    if(compiled(format)&&(!plan||item?.entry!==entry))throw Error('模型列表已变化，请重新检查');
+                    if(item?.entry!==entry||(compiled(format)&&!plan))throw Error('模型列表已变化，请重新检查');
                     const confirmation=acceptLoss&&plan?.issues.length?plan.confirmation:undefined;
                     const {model,source}=await sourceModel(entry,signal);
+                    if(legacyLayout(source,format)!==item.layout)throw Error('源文件结构已变化，请重新检查');
+                    if(JSON.stringify(animationCheck(model))!==JSON.stringify(item.notice))
+                        throw Error('动画绑定已变化，请重新检查');
                     const preview=format==='mxc' && !source.thumbnail?await thumbnail(model,signal):undefined;
-                    const body=await packageSource(source,preview,signal);
                     const name=downloadName(source.name||model.name,format)||downloadName('模型',format);
-                    let result:string,warnings:number;
-                    if(dest){
-                        const saved=await saveToFolder(body,format,signal,dest,name,confirmation);
-                        result=saved.name+' · '+size(saved.size);warnings=saved.warnings;
+                    const out=await writeExport(source,{format,signal,output:dest,name,preview,confirmation,sourceOnly:!!item.layout&&acceptLoss});
+                    const {warnings}=out;
+                    let result:string;
+                    if('path' in out){
+                        result=out.name+' · '+size(out.size);
                     }else{
-                        const out=await exportModel(body,format,signal,confirmation);
                         signal.throwIfAborted();
                         if(bytes+out.file.size>128*1024*1024)seal();
                         let unique=name,n=1;
                         while(names.has(unique.toLowerCase()))unique=name.replace(/(\.[^.]+)$/,' ('+(++n)+')$1');
                         names.add(unique.toLowerCase());
                         parts[unique]=new Uint8Array(await out.file.arrayBuffer());
-                        bytes+=out.file.size;warnings=out.warnings;
+                        bytes+=out.file.size;
                         result=unique+' · '+size(out.file.size);
                     }
                     if(confirmation)result+=' · 已舍弃 '+plan!.issues.length+' 项';
@@ -125,26 +134,34 @@ export function BatchDialog({entries,close}:{entries:Entry[];close:()=>void}){
             <FormatOptions/>
         </select></label>
         {desktop&&<button type="button" onClick={()=>void pick()} disabled={pending}>选择保存位置</button>}
-        <p className="stats">{location?.path|| (desktop?'保存时选择输出目录':'浏览器将提供 ZIP 下载')} · 同名自动编号</p>
+        <p className="stats">{location?.path|| (desktop?'保存时选择输出目录':'完成后可'+saveAction+' ZIP')} · 同名自动编号</p>
         {!compiled(format)&&<p className="stats">源文件包会包含每个模型目录中的完整资源，请检查分享范围。</p>}
         {compiled(format)&&!checks&&!pending&&!jobs.length&&<p className="stats">开始后会先检查所有模型，遇到不兼容内容将暂停并询问。</p>}
-        {format==='ysm-v3'&&<p className="stats">内部版本 32 · 未声明行为版本时使用 2.7.0。模型标识可能与游戏导出不同。</p>}
-        {needsApproval&&<ExportReview key={format} items={reviewed} format={format}/>}
+        {format==='ysm-v3'&&<p className="stats">内部版本 32 · 未声明行为版本时使用 2.6.5。模型标识可能与游戏导出不同。</p>}
+        <IdentityNote format={format}/>
+        <AnimationReview items={notices}/>
+        <LegacyReview items={layouts} format={format}/>
+        {hasLoss&&<ExportReview key={format} items={reviewed} format={format}/>}
         {!!status&&<p role="status">{status}</p>}
         {!checks&&<progress value={checking??jobs.length} max={entries.length}/>}
         {!checks&&checking===undefined&&<p>{jobs.length-failed} 成功 · {failed} 失败 · {entries.length-jobs.length} 未完成</p>}
         <ol>{entries.map((entry,i)=>{
             const check=checks?.[i],loss=planFor(check?.report,format)?.issues.length;
-            const state=check?.error || (loss?loss+' 项不兼容':check?'检查通过':checking!==undefined&&i<checking?'已检查':'等待处理');
+            const state=check?.error || (check?.layout?'旧版结构不兼容':loss?loss+' 项不兼容':check?.notice?.summary??(check?'检查通过':checking!==undefined&&i<checking?'已检查':'等待处理'));
             return <li key={entry.path} className={jobs[i]?.error||check?.error?'failed':''}>
                 <strong title={entry.path}>{entry.path}</strong> <span>{jobs[i]?.result??state}</span></li>;
         })}</ol>
-        {packs.map(p=><button className="pack-download" key={p.name} onClick={()=>download(p.blob,p.name)}>下载 {p.name} · {size(p.blob.size)}</button>)}
+        {packs.map(p=><button className="pack-download" key={p.name} disabled={pending}
+            onClick={()=>void run(async signal=>{
+                const message=await download(p.blob,p.name,signal);
+                if(!signal.aborted)setStatus(message);
+            })}>{saveAction} {p.name} · {size(p.blob.size)}</button>)}
         <div className="export-buttons">{pending?<button onClick={dismiss}>取消导出</button>:<>
             <button onClick={dismiss}>关闭</button>
             {needsApproval?<div className="review-actions">
-                <button className="discard-export" onClick={()=>void start(true)}>舍弃并批量导出</button>
-                <FormatSwitch items={reviewed} format={format} change={changeFormat} disabled={pending}/>
+                <button className="discard-export" onClick={()=>void start(true)}>{layouts.length?'仅批量封装源文件':hasLoss?'舍弃并批量导出':'仍要批量导出'}</button>
+                {layouts.length>0&&compiled(defaultFormat)&&<button className="accent" onClick={()=>changeFormat(defaultFormat)}>全部改用 MXC</button>}
+                {hasLoss&&<FormatSwitch items={reviewed} format={format} change={changeFormat} disabled={pending}/>}
             </div>:
                 <button className="accent" onClick={()=>void start()}>{jobs.length?'再次导出':'开始导出'}</button>}
         </>}</div>

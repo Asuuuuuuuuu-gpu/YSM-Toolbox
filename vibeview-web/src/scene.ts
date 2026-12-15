@@ -1,30 +1,49 @@
 import type {Tint} from './feedback';
-import {aliases,type PoseFrame} from './pose';
+import {catalogCamera} from './catalogCamera';
+import type {PoseFrame} from './pose';
 import {JoltSession,type JoltStatus} from './jolt';
 import {hasJolt} from './platform';
 import {openPhysics} from '@toolbox/physics';
 import {previewAssets} from './modelDefaults';
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {mixBoneSamples,sampleLayers,type BonePose,type Layer} from './layers';
+import type {BonePose} from './layers';
 import {cubeWinding, fullUv, inspectTexture, sharedInteriorFaces,
     type FaceTexture, type InspectTexture, type JoinedFace} from './faces';
-import type {Bone,Bundle,Clip,Target} from './types';
+import type {Bone,Bundle,Target} from './types';
 import type {Motion,Point} from './physics';
+import {isHead,pointerAngles,type HeadAngles} from './look';
+import {SpeedLines} from './speedLines';
 
 const rad=Math.PI/180;
 const fitDirection=new T.Vector3(.16,.12,-1).normalize();
 const fitRight=new T.Vector3().crossVectors(T.Object3D.DEFAULT_UP,fitDirection).normalize();
 const fitUp=new T.Vector3().crossVectors(fitDirection,fitRight);
 const newPose=():BonePose=>({rotation:[0,0,0],position:[0,0,0],scale:[1,1,1]});
-function previewMaterial(parameters: T.MeshBasicMaterialParameters) {
+function previewMaterial(lighting:{value:boolean},parameters: T.MeshBasicMaterialParameters) {
     const material = new T.MeshBasicMaterial(parameters);
     material.onBeforeCompile = shader => {
-        shader.vertexShader = 'attribute vec4 faceUvBounds; varying vec4 vFaceUvBounds;\n' +
-            shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvFaceUvBounds = faceUvBounds;');
-        shader.fragmentShader = 'varying vec4 vFaceUvBounds;\n' + shader.fragmentShader.replace(
+        shader.uniforms.vanillaLighting=lighting;
+        // The geometric normal follows mirrored/scaled bones and the visible
+        // side of thin faces. Keep the flat, two-light response in display RGB.
+        const varyings='varying vec4 vFaceUvBounds; varying vec3 vFaceWorld;\n';
+        shader.vertexShader = 'attribute vec4 faceUvBounds;\n' + varyings +
+            shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvFaceUvBounds = faceUvBounds;')
+                .replace('#include <project_vertex>',`#include <project_vertex>
+                    vFaceWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+        shader.fragmentShader = 'uniform bool vanillaLighting;\n' + varyings + shader.fragmentShader.replace(
             '#include <map_fragment>', T.ShaderChunk.map_fragment.replace(
-                'texture2D( map, vMapUv )', 'texture2D( map, clamp(vMapUv, vFaceUvBounds.xy, vFaceUvBounds.zw) )'));
+                'texture2D( map, vMapUv )', 'texture2D( map, clamp(vMapUv, vFaceUvBounds.xy, vFaceUvBounds.zw) )'))
+            .replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
+                float faceLight = 1.0;
+                if (vanillaLighting) {
+                    vec3 area = cross(dFdx(vFaceWorld), dFdy(vFaceWorld));
+                    vec3 n = area * inversesqrt(max(dot(area, area), 1e-30));
+                    float a = max(0.0, dot(n, normalize(vec3(0.2, 1.0, -0.7))));
+                    float b = max(0.0, dot(n, normalize(vec3(-0.2, 1.0, 0.7))));
+                    faceLight = min(1.0, 0.4 + 0.6 * (a + b));
+                }`)
+            .replace('#include <colorspace_fragment>', '#include <colorspace_fragment>\ngl_FragColor.rgb *= faceLight;');
     };
     return material;
 }
@@ -74,17 +93,20 @@ export class Viewport {
     readonly controls: OrbitControls;
     private model = new T.Group();
     private nodes = new Map<string, T.Group>();
+    private heads:T.Group[]=[];
     private bones: Bone[] = [];
     private inspect?: InspectTexture;
     private forceCulling = false;
     private map: T.Texture | null = null;
-    private solidFront = previewMaterial({side: T.FrontSide});
-    private solidDouble = previewMaterial({side: T.DoubleSide});
-    private cutoutFront = previewMaterial({side: T.FrontSide, alphaTest: .08, alphaToCoverage: true});
-    private cutoutDouble = previewMaterial({side: T.DoubleSide, alphaTest: .08, alphaToCoverage: true});
+    private readonly lighting={value:false};
+    setVanillaLighting(enabled:boolean){this.lighting.value=enabled}
+    private solidFront = previewMaterial(this.lighting,{side: T.FrontSide});
+    private solidDouble = previewMaterial(this.lighting,{side: T.DoubleSide});
+    private cutoutFront = previewMaterial(this.lighting,{side: T.FrontSide, alphaTest: .08, alphaToCoverage: true});
+    private cutoutDouble = previewMaterial(this.lighting,{side: T.DoubleSide, alphaTest: .08, alphaToCoverage: true});
     // Inward winding keeps the far side. Test it after ordinary geometry and
     // give the base surface priority at equal or almost equal depth.
-    private shell = previewMaterial({side: T.FrontSide, depthFunc: T.LessDepth,
+    private shell = previewMaterial(this.lighting,{side: T.FrontSide, depthFunc: T.LessDepth,
         polygonOffset: true, polygonOffsetUnits: 1,
         alphaTest: .08, alphaToCoverage: true});
     private materials = [this.solidFront, this.solidDouble, this.cutoutFront, this.cutoutDouble, this.shell];
@@ -144,6 +166,7 @@ export class Viewport {
     private physics = false;
     private travel?:Point;
     private travelScale=1;
+    private streaks?:SpeedLines;
     private prone=false;
     private poseLift=0;
     private grab?: {id:number; x:number; y:number; start:T.Vector3; right:T.Vector3; up:T.Vector3};
@@ -288,7 +311,8 @@ export class Viewport {
         });
     }
 
-    static async thumbnail(target:Target,skin:string|undefined,layers:Layer[],values:ReadonlyMap<string,number>,signal:AbortSignal) {
+    static async thumbnail(target:Target,skin:string|undefined,frame:{pose:PoseFrame;tints:ReadonlyMap<string,Tint>},
+        signal:AbortSignal,catalog?:Bundle['catalog']) {
         const {bones,texture}=previewAssets(target,skin);
         if(!bones?.length)throw Error('玩家模型缺少可渲染的几何');
         const view=new Viewport();
@@ -296,42 +320,18 @@ export class Viewport {
             await view.texture(texture);
             signal.throwIfAborted();
             view.setGeometry(bones,target.forceCulling);
-            view.poseLayers(layers,0,0,values);
-            return await view.renderThumbnail();
+            view.applyEffects(frame.tints);
+            view.poseFrame(frame.pose);
+            return await view.renderThumbnail(catalog);
         }finally{
             view.dispose();
             view.renderer.forceContextLoss();
         }
     }
 
-    private previewCamera(width:number,height:number) {
-        if(this.bounds.isEmpty())throw Error('预览首帧没有可见的模型');
-        const camera=new T.OrthographicCamera(-1,1,1,-1,.001,4*this.radius);
-        camera.position.set(.16,.12,-1).normalize().multiplyScalar(2*this.radius).add(this.center);
-        camera.lookAt(this.center);
-        camera.updateMatrixWorld();
-        const frame=this.bounds.clone().applyMatrix4(camera.matrixWorldInverse);
-        const size=frame.getSize(new T.Vector3());
-        const scale=Math.max(size.x/width,size.y/height)*1.08;
-        camera.left=-width*scale/2;
-        camera.right=-camera.left;
-        camera.top=height*scale/2;
-        camera.bottom=-camera.top;
-        camera.updateProjectionMatrix();
-        this.grid.visible=false;
-        return camera;
-    }
-
     mountCard(host:HTMLElement,catalog?:Bundle['catalog']) {
-        // YSM uses a 52×90 GUI card. The bottom 20 units are reserved for the
-        // name. Fitting a posed bounding box would cancel authored offsets/zoom.
-        const {widthScale=.7,heightScale=.7,disableRotation=false}=catalog??{};
-        this.model.scale.set(widthScale,heightScale,widthScale);
-        const scale=30,top=65+(disableRotation?5.5:0);
-        const camera=new T.OrthographicCamera(-26/scale,26/scale,top/scale,(top-70)/scale,.01,128);
-        const yaw=disableRotation?0:20*rad,pitch=disableRotation?0:10*rad;
-        camera.position.set(0,0,-64).applyEuler(new T.Euler(pitch,-yaw,0,'YXZ'));
-        camera.lookAt(0,0,0);
+        // Fitting a posed bounding box would cancel authored offsets/zoom.
+        const camera=catalogCamera(this.model,catalog);
         this.grid.visible=false;
         this.renderer.setSize(52*5,70*5,false);
         const canvas=this.cardCanvas;
@@ -347,9 +347,11 @@ export class Viewport {
         };
     }
 
-    private async renderThumbnail() {
+    private async renderThumbnail(catalog?:Bundle['catalog']) {
         const width=156,height=270;
-        const camera=this.previewCamera(width,height);
+        if(this.bounds.isEmpty())throw Error('预览首帧没有可见的模型');
+        const camera=catalogCamera(this.model,catalog,'thumbnail');
+        this.grid.visible=false;
         this.renderer.setSize(width*2,height*2,false);
         this.renderer.render(this.scene,camera);
         const output=document.createElement('canvas');
@@ -423,6 +425,7 @@ export class Viewport {
         this.clearMeshes();
         this.model.clear();
         this.nodes.clear();
+        this.heads=[];
         this.bones = bones;
         this.forceCulling = forceCulling;
         const specs = new Map(bones.map(b => [b.name, b]));
@@ -435,6 +438,7 @@ export class Viewport {
             node.userData.base = node.position.clone();
             node.userData.angles = node.rotation.clone();
             this.nodes.set(bone.name, node);
+            if(isHead(bone.name))this.heads.push(node);
         }
         for (const bone of bones) (this.nodes.get(bone.parent) ?? this.model).add(this.nodes.get(bone.name)!);
         this.buildMeshes();
@@ -552,6 +556,41 @@ export class Viewport {
         this.camera.updateProjectionMatrix();
     }
 
+    showMovement(clock:number,velocity?:Point){
+        if(!velocity || this.bounds.isEmpty() || !velocity.some(Boolean)){
+            if(this.streaks)this.streaks.mesh.visible=false;
+            return;
+        }
+        if(!this.streaks){
+            this.streaks=new SpeedLines();
+            this.scene.add(this.streaks.mesh);
+        }
+        this.streaks.update(velocity,clock,this.center,this.travelScale,this.camera.getWorldDirection(this.cameraDirection));
+    }
+
+    pointerLook(x:number,y:number):HeadAngles|undefined {
+        const rect=this.renderer.domElement.getBoundingClientRect();
+        if(this.grab || !rect.width || !rect.height)return;
+        this.camera.updateMatrixWorld();
+        const head=this.nodes.get('Head')??this.heads[0];
+        const neck=head?.getWorldPosition(new T.Vector3()).project(this.camera);
+        return pointerAngles(2*(x-rect.left)/rect.width-1,1-2*(y-rect.top)/rect.height,
+            neck?.x,neck?.y,this.camera.position.z>this.controls.target.z);
+    }
+
+    // Use the same target, radius and drag convention as OrbitControls. No
+    // synthetic pointer events on the canvas, even if it is full of geometry.
+    orbit(dx:number,dy:number) {
+        const {controls,camera}=this;
+        if(this.grab || !controls.enabled)return;
+        const offset=new T.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+        offset.theta-=dx;
+        offset.phi=T.MathUtils.clamp(offset.phi-dy,.01,Math.PI-.01);
+        this.autoFrame=false;
+        camera.position.setFromSpherical(offset).add(controls.target);
+        controls.update();
+    }
+
     cameraState() {
         return {position:this.camera.position.clone(),target:this.controls.target.clone(),auto:this.autoFrame};
     }
@@ -651,29 +690,14 @@ export class Viewport {
         this.buildMeshes();
     }
 
-    pose(clip: Clip | undefined, time: number, state: ReadonlyMap<string, number>) {
-        this.poseLayers(clip?[{key:'',clip,role:'main'}]:[],time,time,state);
-    }
-
-    poseLayers(layers:Layer[],time:number,parallelTime:number,state:ReadonlyMap<string,number>){
-        const samples=sampleLayers(layers,time,parallelTime,state);
-        const pose=newPose();
-        this.applyPose((name,other)=>{
-            pose.rotation.fill(0);pose.position.fill(0);pose.scale.fill(1);
-            mixBoneSamples(pose,samples,state,name,other);
-            return pose;
-        },parallelTime);
-    }
-
-    poseFrame(frame:PoseFrame,clock=frame.clock,position?:readonly number[]){
+    poseFrame(frame:PoseFrame,clock=frame.clock,position?:readonly number[],head?:HeadAngles){
         const bind=newPose();
-        this.applyPose((name,other)=>frame.bones.get(name)??(other?frame.bones.get(other):undefined)??bind,clock,position);
+        this.applyPose(name=>frame.bones.get(name)??bind,clock,position,head);
     }
 
-    private applyPose(read:(name:string,other?:string)=>BonePose,clock:number,position?:readonly number[]){
+    private applyPose(read:(name:string)=>BonePose,clock:number,position?:readonly number[],head?:HeadAngles){
         for(const [name,node] of this.nodes){
-            const alias=aliases[name];
-            const out=read(name,alias && !this.nodes.has(alias)?alias:undefined);
+            const out=read(name);
             const base=node.userData.base,angles=node.userData.angles;
             const [x,y,z]=out.position,[rx,ry,rz]=out.rotation;
             node.position.set(base.x-x/16,base.y+y/16,base.z+z/16);
@@ -681,12 +705,19 @@ export class Viewport {
             node.scale.fromArray(out.scale);
             node.visible = node.scale.x !== 0 && node.scale.y !== 0 && node.scale.z !== 0;
         }
+        // As in CustomHumanoidEntity, add code-driven rotations to the
+        // fresh animated pose. Jolt must see the turned kinematic anchors.
+        if(head)for(const node of this.heads){
+            node.rotation.x+=head.pitch*rad;
+            node.rotation.y+=head.yaw*rad;
+        }
         this.rig?.sample(clock,position);
         this.refreshBounds();
     }
 
     dispose() {
         this.rig?.dispose();
+        this.streaks?.dispose();
         this.textureVersion++;
         this.releaseGrab();
         window.removeEventListener('blur',this.releaseGrab);

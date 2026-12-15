@@ -9,9 +9,12 @@ import com.elfmcys.ysm.format.parser.pojo.model.GeoModel;
 import com.elfmcys.ysm.geckolib3.core.keyframe.bone.EasingType;
 import com.elfmcys.ysm.proto.mixel.asset.model.data.CubesProto;
 import com.elfmcys.ysm.util.ProtoBytes;
+import com.google.gson.JsonElement;
 
 import java.io.IOException;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 /** Expand snap2's indexed geometry and raw animation objects into the v3.32 layout. */
 final class V3ModelData {
@@ -75,11 +78,24 @@ final class V3ModelData {
         out.count(0);
     }
 
-    void animation(AnimationFile file) throws IOException {
+    private static JsonElement field(JsonElement parent, String key) {
+        return parent != null && parent.isJsonObject() ? parent.getAsJsonObject().get(key) : null;
+    }
+
+    void animation(AnimationFile file, JsonElement source) throws IOException {
+        // The 2.x writer used ordered keys here. A track can assign a variable
+        // consumed by another track of the same clip, so retain that evaluation order.
+        file.animations.sort(Comparator.comparing(a -> a.animationName));
+        var animations = field(source, "animations");
         out.count(file.animations.size());
         for (var a : file.animations) {
+            var clip = field(animations, a.animationName);
+            var bones = field(clip, "bones");
             out.string(a.animationName);
-            out.number(a.animationLength);
+            var seconds = field(clip, "animation_length");
+            if (seconds != null && seconds.isJsonPrimitive() && seconds.getAsJsonPrimitive().isNumber())
+                out.number(seconds.getAsDouble() * 20);
+            else out.number(a.animationLength == Float.MAX_VALUE ? Float.POSITIVE_INFINITY : a.animationLength);
             out.count(switch (a.loop) {
                 case LOOP -> 1;
                 case PLAY_ONCE -> 2;
@@ -90,12 +106,14 @@ final class V3ModelData {
             if (out.flag(a.loopDelay != null)) molang(a.loopDelay);
             if (out.flag(a.blendWeight != null)) molang(a.blendWeight);
             if (out.flag(a.overridePreviousAnimation != null)) out.flag(a.overridePreviousAnimation);
+            a.boneAnimations.sort(Comparator.comparing(b -> b.boneName));
             out.count(a.boneAnimations.size());
             for (var bone : a.boneAnimations) {
+                var track = field(bones, bone.boneName);
                 out.string(bone.boneName);
-                frames(bone.rotationKeyFrames);
-                frames(bone.positionKeyFrames);
-                frames(bone.scaleKeyFrames);
+                frames(bone.rotationKeyFrames, field(track, "rotation"));
+                frames(bone.positionKeyFrames, field(track, "position"));
+                frames(bone.scaleKeyFrames, field(track, "scale"));
             }
             out.count(a.customInstructionKeyframes.size());
             for (var frame : a.customInstructionKeyframes) {
@@ -124,12 +142,23 @@ final class V3ModelData {
         for (int i = 0; i < 3; i++) molang(v.components.get(size == 1 ? 0 : i));
     }
 
-    private void frames(BoneKeyFrameList frames) throws IOException {
+    private void frames(BoneKeyFrameList frames, JsonElement source) throws IOException {
         out.count(frames == null ? 0 : frames.keyFrames.size());
         if (frames == null) return;
+        // snap2 collapses an omitted mode into linear and rounds seconds before
+        // conversion to ticks. V3 keeps NONE distinct and rounds only the final tick.
+        var keys = source != null && source.isJsonObject()
+            ? source.getAsJsonObject().entrySet().stream()
+                .sorted(Comparator.comparingDouble(e -> Float.parseFloat(e.getKey()))).toList()
+            : List.<Map.Entry<String, JsonElement>>of();
+        int index = 0;
         for (var frame : frames.keyFrames) {
-            out.number(frame.startTick);
-            out.count(frame.easingType == EasingType.CATMULLROM ? 2 : 1);
+            var key = index < keys.size() ? keys.get(index++) : null;
+            var value = key == null ? null : key.getValue();
+            var mode = field(value, field(value, "vector") == null ? "lerp_mode" : "easing");
+            out.number(key == null ? frame.startTick : Double.parseDouble(key.getKey()) * 20);
+            out.count(frame.easingType == EasingType.CATMULLROM ? 2 :
+                mode != null && mode.isJsonPrimitive() && "linear".equalsIgnoreCase(mode.getAsString()) ? 1 : 0);
             vector(frame.preValue);
             if (out.flag(frame.postValue != null)) vector(frame.postValue);
         }

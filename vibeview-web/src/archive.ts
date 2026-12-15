@@ -11,7 +11,31 @@ export function validRelativePath(path:string){
     return !path.split('/').some(part=>!part || part==='.' || part==='..' || /[\\\0]/.test(part));
 }
 
-export function archivePath(name:string,kind:'ZIP'|'YSM'){
+// Source packages must also open on case-insensitive Windows filesystems.
+export function validateSource(files:ReadonlyMap<string,File>){
+    if(files.size>maxMembers)throw Error('模型源文件超过 10000 个，请选择单个模型目录');
+    const names=new Set<string>(),directories=new Set<string>();
+    let total=0;
+    for(const [path,file] of files){
+        if(path.length>8192 || !validRelativePath(path) || /[:*?"<>|\x00-\x1f]/.test(path)
+            || path.split('/').some(p=>!p.trim() || /[. ]$/.test(p)
+                || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(\.|$)/i.test(p)))
+            throw Error('模型源文件路径无效：'+path);
+        const name=path.toLowerCase();
+        if(names.has(name) || directories.has(name))throw Error('模型中有重名文件 '+path);
+        for(let i=name.indexOf('/');i>=0;i=name.indexOf('/',i+1)){
+            const parent=name.slice(0,i);
+            if(names.has(parent))throw Error('目录与文件重名 '+parent);
+            directories.add(parent);
+        }
+        names.add(name);
+        total+=file.size;
+        if(total>maxBytes)throw Error('模型源文件合计超过 256 MiB');
+    }
+    return total;
+}
+
+export function archivePath(name:string,kind:'ZIP'|'7Z'|'YSM'){
     const path=name.replaceAll('\\','/').replace(/^(\.\/)+/,'');
     if(!validRelativePath(path) || (kind==='YSM'?/[:\x00-\x1f]/:/^[A-Za-z]:/).test(path))
         throw Error(kind+' 内文件路径无效 '+path);

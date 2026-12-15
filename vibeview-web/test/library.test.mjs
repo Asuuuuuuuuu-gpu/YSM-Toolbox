@@ -131,7 +131,10 @@ test('a ZIP with multiple models opens a sorted collection and exports one isola
     assert.ok(entries.every(e=>e.modified===321));
 });
 
-test('single source, single sealed package, and multiple sealed packages inside ZIP route to the correct reader',async t=>{
+test('older desktop engines route sealed files inside ZIP to their local importer',async t=>{
+    const stream=globalThis.DecompressionStream;
+    t.after(()=>{globalThis.DecompressionStream=stream});
+    globalThis.DecompressionStream=undefined;
     const requests=[];
     t.mock.method(globalThis,'fetch',async(url,{body})=>{
         requests.push([url,await body.text()]);
@@ -145,7 +148,11 @@ test('single source, single sealed package, and multiple sealed packages inside 
     const {entries}=await readEntry(archive({'one/abc.ysm':header+'A','two/abc.ysm':header+'B'}));
     assert.equal(entries.length,2);
     assert.equal(requests.length,1);
-    await readEntry(entries[1]);
+    assert.deepEqual(entries.map(e=>e.label),['one','two']);
+    const group=await readEntry(entries[1]);
+    assert.equal(group.entries[0].path,'库/合集.ZIP/two/abc.ysm');
+    assert.equal(requests.length,1);
+    await readEntry(group.entries[0]);
     // Blob.text() strips the byte-order mark.
     assert.deepEqual(requests,[['/api/normalize','YSGP\nlocal'],['/api/normalize','YSGP\nB']]);
 });

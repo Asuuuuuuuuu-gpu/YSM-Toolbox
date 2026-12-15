@@ -1,7 +1,5 @@
-import {copyInputs} from './molangHost.ts';
 import {loopTime} from './clock.ts';
 import {evaluateNumber} from './expression.ts';
-import type {Dynamics} from './dynamics.ts';
 import type {Clip,ControllerState,Frame,Tracks,Value} from './types';
 
 type State = ReadonlyMap<string,number>;
@@ -128,35 +126,6 @@ function sample(frames:Frame[],axis:number,time:number,state:State,weight:number
 }
 
 export interface BonePose {rotation:number[];position:number[];scale:number[]}
-const filterTracks=new WeakMap<Clip,Frame[][]>();
-
-function responseTracks(clip:Clip) {
-    const cached=filterTracks.get(clip);
-    if(cached)return cached;
-    const tracks:Frame[][]=[];
-    const filter=(value:Value)=>typeof value==='string' && /(?:ysm\.(first|second)_order\s*\(|\bfn\.)/i.test(value);
-    for(const bone of Object.values(clip.bones)){
-        for(const frames of Object.values(bone)){
-            if(frames.some(frame=>frame.pre.some(filter) || frame.post.some(filter)))tracks.push(frames);
-        }
-    }
-    filterTracks.set(clip,tracks);
-    return tracks;
-}
-
-// Evaluate just the active keyframes against the same named filters as the timeline.
-// Subsequent viewport draws consume the snapshot without advancing the simulation.
-export function sampleResponses(layers:Layer[],time:number,parallelTime:number,values:State,dynamics:Dynamics) {
-    if(!layers.some(layer=>responseTracks(layer.clip).length))return;
-    const inputs=Object.assign(copyInputs(values),{sampling:dynamics});
-    for(const layer of sampleLayers(layers,time,parallelTime,inputs)){
-        if(!layer.weight)continue;
-        for(const frames of responseTracks(layer.clip)){
-            for(let axis=0;axis<3;axis++)sample(frames,axis,layer.time,inputs,1,0,0);
-        }
-    }
-}
-
 const channels=['rotation','position','scale'] as const;
 export function mixTracks(pose:BonePose,tracks:Tracks,time:number,state:State,weight:number,role:Role,
     coveredAxes=0,mainChannels?:Set<keyof Tracks>) {
@@ -182,13 +151,13 @@ export function mixTracks(pose:BonePose,tracks:Tracks,time:number,state:State,we
 }
 
 export function mixBoneSamples(pose:BonePose,samples:ReturnType<typeof sampleLayers>,state:State,
-    name:string,alias?:string,mainChannels?:Set<keyof Tracks>) {
+    name:string,mainChannels?:Set<keyof Tracks>) {
     let controller:string|undefined;
     let coveredAxes=0;
     for(const layer of samples){
         if(!layer.controller || layer.controller!==controller)coveredAxes=0;
         controller=layer.controller;
-        const tracks=layer.clip.bones[name]??(alias?layer.clip.bones[alias]:undefined);
+        const tracks=layer.clip.bones[name];
         if(!tracks)continue;
         // YSM's additive rotation flag belongs only to the built-in parallel
         // predicate. A Bedrock controller combines its own animations first,

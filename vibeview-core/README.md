@@ -1,6 +1,6 @@
-# YSM工具箱模型核心
+# YSM 工具箱 · 桌面模型服务
 
-当前入口是 Windows x64 上的 Java 17 模型检查器。在本目录运行下面的 PowerShell 命令，请先按[技术说明](../TECHNICAL.md)从同版发行包恢复四个运行库。请将 JAVA_HOME 指向本机 JDK 17。
+本目录提供 Windows 的 Java 17 本机服务、独立读取器、命令行检查器和原生物理接口。正常发布构建中的预览与打包逻辑见 [共享格式模块](../formats/README.md)。运行本目录中的命令前，先按[技术说明](../TECHNICAL.md)恢复四个运行库。
 
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\Zulu\zulu-17'
@@ -18,7 +18,7 @@ $env:JAVA_HOME = 'C:\Program Files\Zulu\zulu-17'
 
 ## 预览音效
 
-`PreviewBundle` 提供音效数量、动作音效关键帧和控制器入场事件。V3 的历史控制器字段在读取时单独适配，详见 [V3 对照](V3-对照.md)。用户开启音效后，前端才请求 `POST /api/audio` 读取已封装模型，或通过 `POST /api/audio/source` 读取需要编译的旧版源模型。普通源模型可直接从已选择的文件播放。
+`PreviewBundle` 提供音效数量、动作音效关键帧和控制器入场事件。V3 的历史控制器字段在读取时单独适配，详见 [V3 对照](V3-对照.md)。使用本机兼容路径时，前端按需请求 `POST /api/audio` 读取已封装模型，或通过 `POST /api/audio/source` 读取需要编译的旧版源模型。普通源模型可直接从已选择的文件播放。
 
 [PreviewAudio](src/main/java/vibeview/core/PreviewAudio.java) 按媒体标识去重，按顺序流式返回 Ogg Opus 数据和 JSON 别名索引。各分段使用数字编号，模型提供的音效名只用来查表。音频总量限制为 256 MiB。复验步骤见[桌面版测试](../desktop/README.md)。
 
@@ -26,11 +26,13 @@ $env:JAVA_HOME = 'C:\Program Files\Zulu\zulu-17'
 
 `libs/ysm-jolt-physics.jar` 提供实验分支的物理解析、校验和规格编译。`native/toolbox-physics.dll` 通过独立 JNI 接口接收动画骨骼帧，和负责容器的 `native/ysm.dll` 分开加载。解析和求解均在本机完成。详见[物理模块说明](../physics/README.md)。
 
-运行 `.\gradlew.bat checkJolt "-PphysicsSample=$env:USERPROFILE/Downloads/homewool_phys.zip"` 可重复固定轨迹测试。未提供样例时运行内置合成测试。
+运行 `.\gradlew.bat checkJolt "-PphysicsSample=$physicsZip"` 可验证指定 ZIP 的固定轨迹，`$physicsZip` 为本机文件绝对路径。未提供时运行内置合成测试。
 
 ## 独立导出
 
-YSM v3 支持单模型和批量导出。默认行为版本为 2.7.0，优先采用源清单声明的版本。新增[五组 v3 样本对照和复验命令](V3-对照.md)。已校正读取时历史行为等级到发布版本的映射。MXC 的写入和读取已接入 [Jolt 物理定义](../physics/MXC.md)。
+YSM v3 未声明来源版本时按 2.6.5 选择行为级别，详见 [v3 格式对照](V3-对照.md)。MXC 默认使用 3.0.0，支持 [Jolt 物理定义](../physics/MXC.md)。
+
+Windows 版把共享写入器生成的文件交给服务验证。源文件包使用 `X-YSM-Verify-Source: 1`，编译包使用 `X-YSM-Verify-Compiled: 1` 和模型标识。服务回读成功后才保存到用户选择的目录，或返回仅校验成功的响应。下面的请求 ZIP 说明适用于需要单独调用服务编译的场景。
 
 
 `POST /api/export/check` 使用相同的源模型 ZIP，在本地返回 `mxc` 和 `v3` 两个检查结果，各含 `issues` 与 `confirmation`。每项包括类别、路径、名称和字段。未发现不兼容项时确认值为空。服务只在临时目录解包检查，不向用户目录写入文件。

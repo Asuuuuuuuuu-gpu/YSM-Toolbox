@@ -35,6 +35,7 @@ export interface ModelSource {
     name:string;
     files:ReadonlyMap<string,File>;
     thumbnail?:File;
+    declaredVersion?:string;
 }
 export interface WheelEntry {key:string;text:string}
 export interface WheelGroup {id:string;entries:WheelEntry[]}

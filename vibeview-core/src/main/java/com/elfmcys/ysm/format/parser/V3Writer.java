@@ -16,12 +16,12 @@ import com.google.gson.JsonParser;
 import vibeview.core.v3.V3Envelope;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -36,9 +36,8 @@ import java.util.HashSet;
  */
 public final class V3Writer {
     private static final int FORMAT = 32;
-    // v3.32 sample exports without an explicit origin use 2.7.0. Keep this
-    // independent of the running parser's current release (3.0.0 in snap2).
-    private static final int DEFAULT_ORIGIN = ModelOriginVersion.fromModVersion("2.7.0");
+    // v3 stores a behavior level. 2.6.5 maps to 31, independently of format 32.
+    private static final int DEFAULT_ORIGIN = ModelOriginVersion.fromModVersion("2.6.5");
     private static final SecureRandom RANDOM = new SecureRandom();
     private final V3Data out = new V3Data();
     private final V3ModelData models = new V3ModelData(out);
@@ -111,9 +110,10 @@ public final class V3Writer {
     private NativeBuffer asset(String path, String role, V3Summary.Section section, String tag, String label) throws IOException {
         var file = source.readFile(path, role, true).orElseThrow();
         sha256.update(file.nio());
-        byte[] hash = sha256.digest();
-        out.bytes(ByteBuffer.wrap(hash));
-        section.add(tag, label, HexFormat.of().formatHex(hash));
+        // The historical asset digest is the same 64 hex digits in the payload and summary.
+        String hash = HexFormat.of().formatHex(sha256.digest());
+        out.string(hash);
+        section.add(tag, label, hash);
         return file;
     }
 
@@ -168,7 +168,8 @@ public final class V3Writer {
     }
 
     private void animation(String path, V3Summary.Section section, String tag) throws IOException {
-        models.animation(animationGson.fromJson(RawModelSource.readUtf8(asset(path, "animation", section, tag, "")), AnimationFile.class));
+        var raw = JsonParser.parseString(RawModelSource.readUtf8(asset(path, "animation", section, tag, "")));
+        models.animation(animationGson.fromJson(raw, AnimationFile.class), raw);
     }
 
     private void controller(String path, V3Summary.Section section) throws IOException {
@@ -212,10 +213,18 @@ public final class V3Writer {
         };
     }
 
+    // The 2.6.5 writer places SlashBlade immediately after main, before arm.
+    private static int groupOrder(String key) {
+        int id = groupId(groupName(key));
+        return id == 1 ? 0 : id == 9 ? 1 : id;
+    }
+
     private void player() throws IOException {
         var player = manifest.files.player;
         out.count(player.animation.size());
-        for (var a : player.animation.entrySet()) {
+        var groups = player.animation.entrySet().stream()
+            .sorted(Comparator.comparingInt(a -> groupOrder(a.getKey()))).toList();
+        for (var a : groups) {
             var group = groupName(a.getKey());
             int id = groupId(group);
             if (id == 0) throw new IOException("YSM v3 不支持动画组 " + a.getKey());

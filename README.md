@@ -1,70 +1,82 @@
 # YSM 工具箱 · YSM Toolbox
 
-在 Windows 上打开 **Yes Steve Model（YSM）** 模型，换皮肤、看动画、试物理，再把自己的源模型打包。无需启动 Minecraft，也不用另外安装 Java。
+在电脑或手机上打开 **Yes Steve Model（YSM）** 模型，看动作、试物理、调参数，也能把自己做的模型打包。无需启动 Minecraft，模型文件在本机处理。
 
-**[下载安装版 EXE](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.7-r2/YSMToolbox-v0.1.7-r2-Windows-x64-Setup.exe)**　·　[免安装 ZIP](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.7-r2/YSMToolbox-v0.1.7-r2-Windows-x64.zip)　·　[发行说明与校验值](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/tag/v0.1.7-r2)
+**[打开网页版](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/viewer/)**　·　[下载 Windows 安装包](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.7-r2/YSMToolbox-v0.1.7-r2-Windows-x64-Setup.exe)　·　[免安装 ZIP](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.7-r2/YSMToolbox-v0.1.7-r2-Windows-x64.zip)　·　[项目主页](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/)
 
-适用于 Windows 10 / 11 x64，需要 Microsoft Edge WebView2 和支持 WebGL 2 的显卡环境。当前公开版 **v0.1.7-r2**。这是独立的社区工具，模型在本机处理。
+## 先选一个版本
 
-**[项目主页](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/)　·　[直接打开网页轻量版](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/viewer/)**
-
-有 `ysm.json` 源模型目录或 ZIP 时，可直接在浏览器预览，文件留在设备上。打开 `.ysm`、`.mxc`、旧版模型，或使用导出与 Jolt 刚体物理时，请用 Windows 完整版。
-
-**v0.1.8 开发进度**　网页、Android 和 Windows 共用一套源模型、ZIP、YSM v1/v2 读取器，游戏和物理模式也共用 Jolt。打开模型后按 `F5` 刷新当前标签，按 `F` 依次切换创造飞行、鞘翅飞行和地面，`C` 切换匍匐，`V` 切换游泳。这些改动尚未随公开版发布。详见[各平台支持范围](docs/跨平台发布.md)。
-
-![YSM 工具箱首页，包含选择文件夹和选择模型两个入口](docs/images/home.png)
-
-安装程序只为当前 Windows 用户安装，程序目录为 `%LOCALAPPDATA%\Programs\YSMToolbox`。可在 Windows 设置的应用列表中卸载。重新安装前请先退出工具箱并卸载旧版，个人配置会保留。便携版升级时请解压到新目录。
-
-## 第一次使用
-
-1. **安装或解压。** 下载上面的安装版，安装后从开始菜单打开。想放在移动硬盘里就用 ZIP，完整解压后双击 `YSMToolbox.exe`，请保留旁边的目录。GitHub 自动生成的 Source code 是开发用的源码。
-2. **打开模型。** 有一个 `.ysm`、`.mxc` 或 `.zip` 文件时，点「选择模型」。有一整个模型库时，点「选择文件夹」，也可以把文件或文件夹拖进窗口。
-3. **看看它怎么动。** 在总览里点一张卡片，模型会在单独的标签页打开。初次打开是静态姿势。在「动画点播」选一个动作再按「播放」，或者切到「游戏模式」看待机动画。
-
-## 想做什么？
-
-| 我想… | 在哪里操作 |
+| 想怎么用 | 建议 |
 | --- | --- |
-| 在一堆模型里找到某一个 | 总览支持搜索、排序和翻页。桌面默认每页 5 × 2 个模型，鼠标悬停可查看模型提供的选模动画 |
-| 看清模型的背面或某一帧 | 在阅览模式拖动旋转，滚轮缩放，右键平移。暂停后拖动底部时间轴 |
-| 边做模型边看改动（v0.1.8） | 在详情页点「刷新模型」，在总览页点「刷新列表」。其他标签保持原样 |
-| 看走路、跳跃和飞行效果 | 在游戏模式用 WASD 移动，空格跳跃，Shift 潜行。轻按 R 切换疾跑，F 飞行，V 游泳，G 回到地面 |
-| 测试表情、动作或服饰开关 | 展开右上角「动画轮盘」，选择动作或点击齿轮。内容取决于模型自己的配置 |
-| 看头发或衣摆的惯性 | 切换到物理模式，按住模型左右晃动后松手。拖动空白处可以转动镜头 |
-| 调整脚本输入 | 在参数面板中改变装备、状态效果、环境和变量。没有手动设置的变量保留模型本身的取值逻辑 |
-| 同时打包多个源模型 | 在总览中点「批量导出」，勾选需要的模型，检查兼容提示后再保存 |
+| 直接试用，或用手机看模型 | **网页版 v0.1.8**。打开上面的链接，使用支持 WebGL 2 和 WebAssembly 的新版浏览器 |
+| 在 Windows 10 / 11 x64 上离线使用 | **稳定版 v0.1.7-r2**。安装包和便携包都已包含 Java，需要 WebView2。[查看发行说明与校验值](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/tag/v0.1.7-r2) |
+| 需要新版的模型包、标签刷新或视角跟随 | 先用网页版。新版 Windows x64、Windows 11 ARM64 和 Android 应用仍在测试，见[各平台说明](docs/跨平台发布.md) |
 
-触屏或窄窗口下，游戏模式提供摇杆和动作按键。模型音效默认关闭，可在「模型资源」中开启。更多操作见[使用手册](GUIDE.md)。
+下面介绍 v0.1.8 的用法。已发布的 Windows 稳定版与网页版有些差别。
+
+## 第一次打开模型
+
+1. **打开文件。** 一个模型选「选择模型」，一整个模型库选「选择文件夹」。电脑上还可以直接拖进窗口。支持 `.ysm`、`.mxc`、ZIP、普通未加密 7Z 和模型源目录。
+2. **找到模型。** 总览默认每页 10 项，电脑上排成 5 列 2 行。可以搜索、排序、翻页。模型提供了选模动画时，悬停或点击卡片就能看到相应动作。
+3. **试一个动作。** 点卡片打开独立标签。初次打开时保持静态，方便检查模型。在「动画点播」选中动作后按「播放」，也可以直接切换到「游戏模式」看待机效果。
+
+<details>
+<summary>查看首页截图</summary>
+
+![浅色首页的选择文件夹和选择模型入口](docs/images/home.png)
+![深色首页](docs/images/home-dark.png)
+
+</details>
+
+## 三种模式
+
+| 模式 | 适合做什么 | 常用操作 |
+| --- | --- | --- |
+| 阅览 | 检查贴图、骨骼和某一帧的姿势 | 拖动旋转，滚轮缩放，右键平移。暂停后拖时间轴。模型占满画面时可拖左下角旋转球，双击恢复取景 |
+| 游戏 | 看走路、跳跃、飞行、表情和换装 | 打开八方向动画轮盘，按模型配置切换动作、开关和滑条。装备、状态效果、环境和变量都能调 |
+| 物理 | 看头发、饰品和衣摆的惯性 | 按住模型晃动后松开。模型带有 Jolt 配置时可以显示碰撞体，观察物理骨骼 |
+
+- **键盘**　`WASD` 移动，空格跳跃，`Shift` 潜行，`Ctrl` 或 `R` 切换疾跑。每按一次 `F`，在创造飞行、鞘翅飞行和地面间切换。`V` 游泳，`C` 匍匐，`G` 直接回到地面。
+- **触屏**　左手推摇杆，右手跳跃或下蹲。飞行和游泳时使用上升、下降键。小按钮可切换动作状态。
+- **视线和音效**　游戏与物理模式都可以让角色跟随指针转头，游戏模式可单独开关速度线。模型音效默认关闭，在「模型资源」里开启。
+- **反复调试**　在编辑器里保存，回到工具箱按 `F5`。详情页刷新当前模型，总览页刷新列表。没有持续读取权限时会提示重新选择文件。未手动设置的变量由模型自身逻辑决定。
+
+**定位文件和检查明暗**　右键总览卡片选「打开模型所在文件夹」，或点详情侧栏的「所在文件夹」。Windows 会打开资源管理器，压缩包中的模型会定位到最外层的压缩包。网页和安卓使用系统允许的文件入口，详见[文件定位](GUIDE.md#打开模型所在文件夹)。勾选「启用原版光照」可近似查看 Minecraft 实体的面明暗，关闭后方便核对贴图原色。
+
+## 管理模型库
+
+把模型库的上一级目录拖入窗口。子目录会折叠成文件夹，普通多模型 ZIP 显示为像素压缩包。带 `ysm-pack.png` 的模型包会显示自带封面，`ysm-pack.json` 可指定名称、说明和翻译。
+
+要把几个模型一起分享，在总览中点「制作模型包」，选择模型和封面，填写说明后保存分发 ZIP。想把多个源模型分别编译成单独文件，用「批量导出」。详见[模型包使用说明](GUIDE.md#模型包)。
 
 ## 导出前先选格式
 
-只有**模型源文件夹或源 ZIP** 可以重新打包。已经打包的 `.ysm` 和 `.mxc` 可打开阅览。请始终保留一份可编辑的源文件。
+从**模型源文件**打开详情页，点「游戏外导出」。已经封装的 `.ysm` 和 `.mxc` 可以阅览，重新打包需要源文件。请保留一份可编辑的原稿。
 
-| 需求 | 建议 |
-| --- | --- |
-| 保留模型源文件 | 选 YSM v1 或 v2。分享前检查目录，未被引用的文件也可能装入包内 |
-| 需要 YSM v3 | 选 v3。该格式无法保留新版 Jolt 物理，清单未指定行为版本时默认按 2.7.0 处理 |
-| 保留新版物理并导出编译格式 | 选 MXC，再确认目标游戏版本支持该格式 |
+| 目标 | 建议格式 | 注意事项 |
+| --- | --- | --- |
+| 保留源文件 | YSM v1 / v2 | 未被清单引用的文件也可能一起打包。请检查目录内容和目标模组的支持情况 |
+| 使用 v3 的编译格式 | YSM v3 | 无法保留新版 Jolt 物理。没有声明来源版本时按 2.6.5 选择兼容级别 |
+| 保留新版物理并生成编译包 | MXC | 默认按 3.0.0 处理。请确认目标模组支持 MXC |
 
-工具箱会先列出已知的不兼容项。你可以切换格式，也可以确认舍弃后再导出。舍弃只作用于导出副本。v3 和 MXC 暂时都不能保留 `anim_time_update`。请在目标游戏版本里复查成品，尤其是自定义脚本、轮盘和物理效果。
+发现目标格式无法保留的内容时，工具箱会列出受影响的文件和字段。可以切换格式，也可以明确确认后从导出副本舍弃这些内容。原稿保持不变。部分动画计时字段和音频格式有限制，见[格式与限制](GUIDE.md#格式与限制)。
 
 ## 常见问题
 
-**窗口打不开或一片空白？** 确认 ZIP 已完整解压，并检查 [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/) 和显卡驱动。启动日志在 `%LOCALAPPDATA%\YSMToolbox\last-service-error.log`。
+**在手机上选不到文件夹？** 部分浏览器只能选择文件。把模型源目录压成 ZIP 再打开。旧版源模型请保留同一目录中的 `main.json` 和 `arm.json`，新版请保留 `ysm.json` 以及它引用的资源。
 
-**总览没有找到模型？** 检查源目录内是否有 `ysm.json`。部分旧版模型用 `main.json` 和 `arm.json`。压缩包里再套一层 ZIP 时，请先解开外层。
+**Windows 版如何安装和升级？** 安装程序默认安装到 `%LOCALAPPDATA%\Programs\YSMToolbox`。升级前请退出程序并卸载旧版，个人配置会保留。便携版请完整解压到新目录，双击 `YSMToolbox.exe`。请保留程序旁边的运行库和网页资源。
 
-**为什么游戏里和工具箱里有差别？** 模拟器能给动画和脚本提供游戏状态，不能复现所有模组事件和渲染细节。装备会影响查询结果，目前不单独画出装备模型。
+**窗口打不开或一片空白？** 检查浏览器的硬件加速、显卡驱动和 [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。Windows 启动日志在 `%LOCALAPPDATA%\YSMToolbox\last-service-error.log`。
 
-**能在浏览器里用吗？** 在程序目录双击 `start-web.bat`，等服务启动后在这台电脑访问 [本地页面](http://127.0.0.1:17841/)。关闭命令窗口即停止服务。手机连接方法见[触控说明](GUIDE.md#游戏模式触控)。
+**游戏里看起来有差别？** 工具箱会模拟玩家状态、执行动画控制器和 Molang，部分模组事件、光照和渲染细节仍需在游戏中确认。装备设置会改变查询值，目前不会额外绘制装备模型。
 
 ## 文档与项目来源
 
-- [完整使用手册](GUIDE.md) · [深色界面](docs/images/home-dark.png) · [反馈问题](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/issues)
-- [技术说明与源码构建](TECHNICAL.md) · [桌面打包与自检](desktop/README.md) · [模型核心](vibeview-core/README.md) · [物理模块](physics/README.md)
-- [多平台构建、验收与发布](docs/跨平台发布.md)
-- [使用和参考的项目、版本与许可](THIRD_PARTY.md) 包含上游项目、随包依赖、构建工具和测试工具。
+- [完整使用手册](GUIDE.md) · [反馈问题](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/issues)
+- [技术说明与源码构建](TECHNICAL.md) · [多平台构建、验收与发布](docs/跨平台发布.md) · [桌面打包与自检](desktop/README.md)
+- [跨端模型格式](formats/README.md) · [桌面模型服务](vibeview-core/README.md) · [物理模块](physics/README.md)
+- [使用和参考的项目、版本与许可](THIRD_PARTY.md)
 
 工具箱基于 [YesSteveModel](https://github.com/YesSteveModel/YesSteveModel) 和 [YesSteveModel-Native](https://github.com/YesSteveModel/YesSteveModel-Native) 的模型能力，使用 [Three.js](https://github.com/mrdoob/three.js) 渲染、[Jolt Physics](https://github.com/jrouwe/JoltPhysics) 求解物理，并参考 [OpenYSM/YSMParser](https://github.com/OpenYSM/YSMParser) 核对 v3 格式。
 

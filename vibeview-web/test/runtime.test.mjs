@@ -20,6 +20,52 @@ const tick=(session,delta)=>runtime(session,{type:'tick',delta,duration:session.
 const seek=(session,time)=>runtime(session,{type:'seek',time});
 const toggle=session=>runtime(session,{type:'toggle',duration:session.duration});
 
+test('manual idle runs the parallel slots in order, scrubs without duplicate writes and keeps the selected clock',()=>{
+    const channel=(x)=>[{time:0,pre:[x,0,0],post:[],smooth:false}];
+    const before=clip(.4,[[0,'v.order=1;'],[.1,'v.count=(v.count??0)+1;']]);
+    const idle=clip(1,[[0,'v.order=v.order*10+2;']]);
+    idle.bones.Head={position:channel('v.order'),rotation:channel(10)};
+    const after=clip(2,[[0,'v.order=v.order*10+3;']]);
+    after.bones.Head={rotation:channel(5)};
+    after.bones.Other={position:channel('v.order')};
+    const actions={'main/pre_parallel0':before,'main/idle':idle,'main/parallel0':after,'main/unused':clip()};
+    const loaded=runtime(initialRuntime,target(actions,{'player.main':controller({default:state(['unused'])})}));
+    assert.equal(loaded.layers.length,0);
+    const first=runtime(loaded,{type:'manual',action:'main/idle',clip:idle});
+    assert.deepEqual(first.layers.map(l=>l.key),['main/pre_parallel0','main/idle','main/parallel0']);
+    assert.equal(first.pose.bones.get('Head').position[0],12);
+    assert.equal(first.pose.bones.get('Head').rotation[0],15);
+    assert.equal(first.pose.bones.get('Other').position[0],123);
+    assert.equal(first.duration,1);
+    assert.equal(first.session.playing,false);
+    const playing=tick(toggle(first),.2);
+    assert.equal(playing.values.get('v.count'),1);
+    const paused=seek(playing,.15);
+    assert.equal(paused.values.get('v.count'),1);
+    assert.equal(seek(paused,.15).values.get('v.count'),1);
+    assert(!seek(paused,0).values.has('v.count'));
+    const solo=runtime(paused,{type:'manual',action:'main/parallel0',clip:after});
+    assert.deepEqual(solo.layers.map(l=>l.key),['main/parallel0']);
+    assert.equal(solo.duration,2);
+    assert.equal(runtime(solo,{type:'reset'}).layers.length,0);
+});
+
+test('switching off the selected loop after a wrap preserves its time and the parallel clock',()=>{
+    const layer=duration=>({...clip(duration),bones:{Root:{position:[{time:0,pre:['q.anim_time',0,0],post:[]}]}}});
+    const main=layer(1),after=clip(4);
+    after.bones.Tail=layer(4).bones.Root;
+    const loaded=runtime(initialRuntime,target({'main/idle':main,'main/parallel2':after}));
+    const first=runtime(loaded,{type:'manual',action:'main/idle',clip:main});
+    const play=tick(toggle(first),1.25);
+    const once=tick(runtime(play,{type:'loop',loop:false}),.125);
+    assert.equal(once.pose.bones.get('Root').position[0],.375);
+    assert.equal(once.pose.bones.get('Tail').position[0],1.375);
+    const end=tick(once,1);
+    assert.equal(end.session.playing,false);
+    assert.equal(end.pose.bones.get('Root').position[0],1);
+    assert.equal(toggle(end).pose.bones.get('Tail').position[0],0);
+});
+
 test('script writes remain live under explicit zero and disappear with the model session',()=>{
     const model=target({'main/idle':clip(),'main/pre_parallel6':clip(.0417,[[0,'v.xue=q.health/q.max_health;']])});
     const loaded=runtime(initialRuntime,model);

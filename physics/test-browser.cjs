@@ -57,8 +57,8 @@ async function run(url,standalone){
         await load(page,url,'羊毛毛毛~',sample);
         assert(await mode('阅览').isChecked());
         assert.equal(opened.length,0);
-        if(standalone)assert.equal(await page.locator('.export-open').count(),0);
-        else if(packed)assert(await page.locator('.export-open').isDisabled(),'封装模型应当只读');
+        if(packed)assert(await page.locator('.export-open').isDisabled(),'封装模型应当只读');
+        else if(standalone)assert(await page.locator('.export-open').isEnabled(),'源模型应当可导出');
         else{
             await page.locator('.export-open').click();
             await page.getByText(/MXC 导出会编译并回读校验物理定义/).waitFor();

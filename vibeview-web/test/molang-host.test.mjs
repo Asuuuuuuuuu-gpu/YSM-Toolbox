@@ -17,6 +17,15 @@ const tick=(s,delta)=>runtime(s,{type:'tick',delta,duration:s.duration});
 const equip=(s,items,action='hold',hand='mainhand')=>runtime(s,{type:'equipment',equipment:{items,action,hand}});
 const read=(s,formula)=>evaluateNumber(formula,0,s.values);
 
+test('Molang constants match the float literals returned by the compiled model reader',()=>{
+    const values=new Map();
+    for(const [name,literal] of [['math.pi','3.1415927'],['math.e','2.7182817']]){
+        assert.equal(evaluateNumber(name,0,values),Number(literal));
+        assert.equal(evaluateNumber('1/math.pow(2*'+name+'*5,2)',0,values),
+            evaluateNumber('1/math.pow(2*'+literal+'*5,2)',0,values));
+    }
+});
+
 test('equipment predicates use item ids, classes, tags and the requested control gate',()=>{
     const base=load({'main/walk':clip()});
     const items={mainhand:{id:'minecraft:iron_sword',tags:'minecraft:swords, forge:tools',kind:'sword'},
@@ -62,7 +71,7 @@ test('bone components read the previous committed pose with bind angles, never t
     const first=clip({Root:{rotation:frame(20,0,0),position:frame(2,0,0),scale:frame(3)}});
     const sample=clip({head:{rotation:frame("ysm.bone_rot('Root').x","ysm.bone_pos('Root').x","ysm.bone_scale('Root').y")}});
     const initial=load({'main/pre_parallel0':first,'main/parallel0':sample},{},
-        {main:[{name:'Root',rotation:[-Math.PI/6,0,0]}]});
+        {main:[{name:'Root',rotation:[-Math.PI/6,0,0]},{name:'head',rotation:[0,0,0]}]});
     const readPose=s=>s.pose.bones.get('head').rotation.map(Math.round);
     assert.deepEqual(readPose(initial),[30,0,1]);
     assert.deepEqual(readPose(tick(initial,.05)),[50,2,3]);

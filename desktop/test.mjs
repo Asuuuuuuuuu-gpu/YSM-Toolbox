@@ -6,8 +6,7 @@ import {isolatedEnv,mkdir,options,run,temp,text} from '../tools/project.mjs';
 import {hostInfo,verifyPackage} from './package.mjs';
 
 const {package:input,registration,recovery}=options([],['registration','recovery'],['package']);
-const dir=realpathSync(input),{arch}=hostInfo(dir),lite=arch==='x86';
-if(lite && (registration||recovery))throw Error('32位兼容版无桌面目录授权与配置恢复');
+const dir=realpathSync(input),{arch}=hostInfo(dir);
 const count=verifyPackage(dir,arch).size;
 const cwd=temp('desktop','离线 自检-'),profile=join(cwd,'test-profile');
 console.log('已校验',count,'个文件，测试配置目录',cwd);
@@ -19,7 +18,7 @@ if(registration){
     write('a.json',{animations:{idle:{loop:true,animation_length:1,bones:{root:{rotation:[0,0,0]}}}}});
 }
 const env=isolatedEnv();
-const rounds=lite?1:recovery?3:2;
+const rounds=recovery?3:2;
 const broken='{"schema":1,"broken":';
 for(let n=1;n<=rounds;n++){
     if(n===3)writeFileSync(join(profile,'settings.json'),broken);
@@ -35,11 +34,6 @@ for(let n=1;n<=rounds;n++){
     }
     const report=JSON.parse(text(join(cwd,'selftest.json')));
     assert(report.ok,'宿主自检失败');
-    if(lite){
-        assert(!report.pid&&!report.port);
-        console.log('32位兼容版离线启动、模型选择与 WebGL 2 通过');
-        continue;
-    }
     if(registration)assert(report.registered && report.preview,'目录授权或预览失败');
     if(n===2)assert(report.restored,'设置未恢复');
     if(n===3){

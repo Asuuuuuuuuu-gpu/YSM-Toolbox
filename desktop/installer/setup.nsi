@@ -6,15 +6,9 @@ SetCompressor zlib
 SetCompress force
 CRCCheck force
 OutFile "${WORK}\YSMToolbox-Setup.exe"
-!ifdef X86_LITE
-  !define APP_DIR "YSMToolboxLite"
-  !define APP_LABEL "YSM工具箱 32位兼容版"
-  !define REG_VIEW 32
-!else
-  !define APP_DIR "YSMToolbox"
-  !define APP_LABEL "YSM工具箱"
-  !define REG_VIEW 64
-!endif
+!define APP_DIR "YSMToolbox"
+!define APP_LABEL "YSM工具箱"
+!define REG_VIEW 64
 Name "${APP_LABEL}"
 InstallDir "$LOCALAPPDATA\Programs\${APP_DIR}"
 VIProductVersion "${FILE_VERSION}"
@@ -32,10 +26,7 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "YSM Toolbox contributors"
 !define MUI_ICON "${APPICON}"
 !define MUI_UNICON "${APPICON}"
 !define MUI_ABORTWARNING
-!ifdef X86_LITE
-  !define MUI_WELCOMEPAGE_TITLE "安装 YSM工具箱 v${VERSION} · 32位兼容版"
-  !define MUI_WELCOMEPAGE_TEXT "此版本支持含 ysm.json 的源模型文件夹、ZIP 和 YSM v1/v2。读取 YSM v3、MXC、使用 Jolt 或导出请选桌面完整版。$\r$\n$\r$\n安装位置$\r$\n$INSTDIR$\r$\n$\r$\n需要 WebView2 和 WebGL 2。"
-!else ifdef ARM64_HOST
+!ifdef ARM64_HOST
   !define MUI_WELCOMEPAGE_TITLE "安装 YSM工具箱 v${VERSION} · ARM64 兼容版"
   !define MUI_WELCOMEPAGE_TEXT "适用于 Windows 11 ARM64。界面使用 ARM64 原生程序，模型服务依赖系统的 x64 仿真。$\r$\n$\r$\n安装位置$\r$\n$INSTDIR$\r$\n$\r$\n请先关闭工具箱。需要 WebView2 和 WebGL 2。"
 !else
@@ -65,12 +56,7 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "YSM Toolbox contributors"
 !macroend
 
 Function .onInit
-  !ifdef X86_LITE
-  ${IfNot} ${AtLeastWin10}
-    MessageBox MB_OK|MB_ICONSTOP "此版本需要 Windows 10 或更新系统。" /SD IDOK
-    Abort
-  ${EndIf}
-  !else ifdef ARM64_HOST
+  !ifdef ARM64_HOST
   ${IfNot} ${AtLeastWin11}
   ${OrIfNot} ${IsNativeARM64}
     MessageBox MB_OK|MB_ICONSTOP "此版本需要 Windows 11 ARM64 及 x64 仿真支持。" /SD IDOK

@@ -4,7 +4,7 @@ import {Icon,ToolboxMark} from './icons';
 import {startShortcut} from './shortcuts';
 import {Backdrop} from './Backdrop';
 import {Portraits} from './Portraits';
-import {canPickFolder,desktopLink,edition,hasModelService} from './platform';
+import {desktopLink,edition,hasModelService} from './platform';
 
 type HomeProps={
     active:boolean;
@@ -20,10 +20,10 @@ function Entry({type,open}:{type:'folder'|'cube';open:()=>void}){
     const folder=type==='folder';
     const title=folder?'选择文件夹':edition?'打开模型':'选择模型';
     const shortcut=folder?'Control+Shift+O':'Control+O';
-    return <button type="button" className={'entry entry-'+(canPickFolder?type:'folder')} onClick={open}
+    return <button type="button" className={'entry entry-'+type} onClick={open}
         aria-label={title} aria-keyshortcuts={shortcut} title={title+' · '+shortcut.replace('Control','Ctrl')}>
         <Icon name={type}/>
-        <span><b>{title}</b><small>{folder?'浏览目录中的全部模型':edition?'YSM v1 / v2 或源模型 ZIP':'在独立标签页中打开'}</small></span>
+        <span><b>{title}</b><small>{folder?'浏览目录中的全部模型':edition?'YSM、MXC、ZIP 或 7Z':'在独立标签页中打开'}</small></span>
         <Icon name="open"/>
     </button>;
 }
@@ -50,10 +50,10 @@ export function Home({folder,file,recent,reopen,forget,active,revision}:HomeProp
             <div className="intro">
                 <h1 aria-label="YSM工具箱"><ToolboxMark/><span>YSM</span> 工具箱</h1>
                 <div className="entry-row">
-                    {canPickFolder&&<Entry type="folder" open={folder}/>}
+                    <Entry type="folder" open={folder}/>
                     <Entry type="cube" open={file}/>
                 </div>
-                {edition?<p className="lite-note">文件只在本机读取。<br/>v3、MXC、导出和 Jolt 请用完整版。
+                {edition?<p className="lite-note">文件仅在本机处理
                     {desktopLink&&<a href={desktopLink}>查看桌面版</a>}</p>:
                     <p className="drop-hint"><Icon name="upload"/>或将文件夹或模型拖入窗口</p>}
                 {recent.length>0&&<div className="recent-folders">

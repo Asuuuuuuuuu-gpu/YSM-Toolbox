@@ -115,7 +115,11 @@ test('scenario inputs, explicit overrides, and elapsed vs local animation time',
     assert.equal(read('v.x = 8;'),-1);
     assert.equal(read('v.size ?? 1'),1);
     assert.equal(read('false ?? 7'),0);
-    assert.equal(read('roaming.missing ?? 9'),9);
+    for(const field of ['roaming.missing','v.roaming.missing','variable.roaming.missing','r.missing']){
+        assert.equal(read(field),0);
+        assert.equal(read(field+' ?? 9'),0);
+    }
+    assert.equal(read('v.missing ?? 9'),9);
     assert.equal(read('true ? null : 0 ?? 5'),5);
     env.set('v.size',0);
     assert.equal(read('v.size ?? 1'),0);
@@ -128,7 +132,7 @@ test('scenario inputs, explicit overrides, and elapsed vs local animation time',
 test('unset custom variables retain the input pose, including components of weighted layers',()=>{
     const env=new Map();
     const frame=pre=>[{time:0,pre,post:[],smooth:false}];
-    for(const name of ['v.size','variable.size','t.size','temp.size','r.size','v.roaming.size','roaming.size']){
+    for(const name of ['v.size','variable.size','t.size','temp.size']){
         assert.equal(evaluateNumber(name,0,env),undefined);
         assert.equal(evaluate(name,0,env,1),1);
         assert.equal(evaluate(name,0,env,0),0);

@@ -17,9 +17,9 @@
 
 ## 构建
 
-单独构建 Windows x64 可使用下方命令。Windows 32位兼容版、ARM64 兼容版、Android APK 与网页端请参阅[多平台发布说明](../docs/跨平台发布.md)。
+单独构建 Windows x64 可使用下方命令。Windows ARM64 兼容版、Android APK 与网页端请参阅[多平台发布说明](../docs/跨平台发布.md)。
 
-使用 Node.js 22.18 或更高版本。需要 Visual Studio 的 C++ 桌面开发工具、MSVC x64、Windows SDK 与含 C++/WinRT 的头文件，以及 Windows x64 JDK 17。先读取 `JAVA_HOME`，未设置时使用 `C:\Program Files\Zulu\zulu-17`，其他 JDK 目录可以通过 `--java-home` 指定。构建机器还需要工程的 Java 与前端构建环境。
+使用 Node.js 22.18 或更高版本。需要 Visual Studio 的 C++ 桌面开发工具、MSVC x64、Windows SDK 与含 C++/WinRT 的头文件，以及 Windows x64 JDK 17。先读取 `JAVA_HOME`，未设置时使用 `C:\Program Files\Zulu\zulu-17`，其他 JDK 目录可以通过 `--java-home` 指定。构建机器还需要工程的 Java 与前端构建环境。 跨端格式和物理模块还需 [Emscripten 及相关工具](../formats/README.md)。
 
 从仓库根目录执行以下命令。把第一行的目录换成解压后含 `YSMToolbox.exe` 的实际路径。安装版也可将 `--package` 指向应用安装目录。详细说明见[从源码构建](../TECHNICAL.md)。
 
@@ -27,7 +27,8 @@
 node .\desktop\restore-dependencies.mjs --package .\releases\YSMToolbox-v0.1.7-r2-Windows-x64
 npm.cmd --prefix vibeview-web ci
 $env:JAVA_HOME = 'C:\Program Files\Zulu\zulu-17'
-.\vibeview-core\gradlew.bat -p vibeview-core installDist
+node .\tools\build-shared.mjs
+.\vibeview-core\gradlew.bat -p vibeview-core check installDist
 npm.cmd --prefix vibeview-web run build
 node .\desktop\build.mjs --name YSMToolbox-Windows-x64-next
 ```
@@ -39,7 +40,7 @@ node .\desktop\build.mjs --offline --name YSMToolbox-Windows-x64-r2
 node .\desktop\build.mjs --offline --stage-only
 ```
 
-桌面脚本从开发环境的 `vibeview-web/node_modules` 和 `physics/licenses` 复制前端、物理组件的许可文件。默认产物为 `releases\YSMToolbox-Windows-x64\YSMToolbox.exe`、相邻的 ZIP 和 SHA-256 校验文件。已有同名产物时请指定新的 `--name`。`--stage-only` 仅在构建缓存内生成临时测试包，`--skip-zip` 可以跳过压缩。工程源码、测试模型、浏览器用户目录与开发工具均不包含在发行包中。
+桌面脚本从开发环境的 `vibeview-web/node_modules` 、`physics/licenses` 和 `formats/licenses` 复制前端、物理组件的许可文件。默认产物为 `releases\YSMToolbox-Windows-x64\YSMToolbox.exe`、相邻的 ZIP 和 SHA-256 校验文件。已有同名产物时请指定新的 `--name`。`--stage-only` 仅在构建缓存内生成临时测试包，`--skip-zip` 可以跳过压缩。工程源码、测试模型、浏览器用户目录与开发工具均不包含在发行包中。
 
 ### 生成安装程序
 
@@ -70,7 +71,7 @@ node .\desktop\test-model.mjs --package $pkg --model "$env:USERPROFILE\Downloads
 从工程根目录运行。先安装 `vibeview-web` 的依赖，使用 Node.js 22.18 或更高版本。测试信号和历史文件来自相邻 `YesSteveModel/src/verification/test/resources` 下的 `audio-fixtures` 与 `molang-instruction-fixtures`，发行包不含这些样本。`YSM_TEST_PACKAGE` 指向要验证的解压目录，脚本使用其中的 Java、原生库和静态网页。未设置时使用项目的 `installDist`、`dist` 与开发机的 Java 17。
 
 ```powershell
-$env:YSM_TEST_PACKAGE = (Resolve-Path -LiteralPath '.\releases\YSMToolbox-v0.1.7-r2-Windows-x64').Path
+$env:YSM_TEST_PACKAGE = (Resolve-Path -LiteralPath '.\releases\YSMToolbox-Windows-x64-next').Path
 node --experimental-strip-types .\vibeview-web\tools\check-instructions.mjs
 node --experimental-strip-types .\vibeview-web\tools\check-audio.mjs
 ```
@@ -135,8 +136,10 @@ node --experimental-strip-types .\vibeview-web\tools\check-export-compatibility.
 | `settings.get` | 返回界面配置对象 |
 | `settings.set` | 保存完整的 `data` 对象并返回保存结果 |
 | `choose.folder` | 单选模型目录 |
-| `choose.model` | 可多选 ZIP、YSM 与 MXC 文件 |
+| `choose.model` | 可多选 ZIP、7Z、YSM 与 MXC 文件 |
 | `choose.output` | 单选导出目录 |
+| `drop.item` | 只接受 WebView2 附带的本机文件对象，忽略页面提交的路径文本 |
+| `reveal.model` | 由 `data.grant` 与 `data.path` 指定授权和相对位置，核对后打开目录或选中文件 |
 | `reopen.folder` | `data.path` 必须精确匹配宿主保存的最近模型目录 |
 
 选择成功时，宿主在工作线程中向本次 Java 服务发送所选路径。服务收到的 JSON 为 `{type,paths}`，返回 `[{id,type,name,path}]`。注册请求的 `X-YSM-Session` 来自宿主为 Java 子进程单独设置的 `YSM_TOOLBOX_SESSION`，页面仅获得注册结果。

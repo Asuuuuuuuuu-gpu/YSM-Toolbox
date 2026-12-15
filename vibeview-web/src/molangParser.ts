@@ -165,7 +165,9 @@ export function parseProgram(source:string,accept:(name:string,args:Expr[])=>boo
             if((name==='v.roaming'||name==='variable.roaming') && take('.'))name='roaming.'+word();
             name=name.replace(/^q\./,'query.').replace(/^variable\./,'v.').replace(/^temp\./,'t.').replace(/^r\./,'roaming.');
         }
-        if(name==='math.pi' || name==='math.e')return {kind:'literal',value:name==='math.pi'?Math.PI:Math.E};
+        // YSM folds these constants to floats. Use the same decimal literals
+        // as PreviewExpression so source and compiled spring formulas agree.
+        if(name==='math.pi' || name==='math.e')return {kind:'literal',value:name==='math.pi'?3.1415927:2.7182817};
         if(/^(v|roaming|t)\./.test(name)){
             if(!name.startsWith('t.'))names.add(name);
             return {kind:'read',name};

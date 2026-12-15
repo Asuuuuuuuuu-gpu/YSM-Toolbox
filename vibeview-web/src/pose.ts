@@ -8,13 +8,6 @@ const channels=['rotation','position','scale'] as const;
 export const releaseSeconds=3/20;
 const axes=7;
 
-// Names in uncompiled player animations can differ from the packed skeleton.
-export const aliases:Record<string,string>={Root:'root',AllBody:'hips',AllHead:'neck',Head:'head',
-    LeftLeg:'upper_leg.L',LeftLowerLeg:'lower_leg.L',LeftFoot:'foot.L',
-    RightLeg:'upper_leg.R',RightLowerLeg:'lower_leg.R',RightFoot:'foot.R',
-    RightArm:'upper_arm.R',RightForeArm:'lower_arm.R',RightHand:'hand.R',
-    LeftArm:'upper_arm.L',LeftForeArm:'lower_arm.L',LeftHand:'hand.L'};
-const reverseAliases=new Map(Object.entries(aliases).map(([name,alias])=>[alias,name]));
 const rest=[0,0,0];
 const skeletons=new WeakMap<Target,Map<string,Bone>>();
 export function skeleton(target:Target){
@@ -118,10 +111,10 @@ export class PoseMixer {
                 samples=prior;
             }else{
                 samples=new Map();
-                for(const [key,tracks] of Object.entries(layer.clip.bones)){
-                    const alias=reverseAliases.get(key);
-                    const name=alias && !this.skeleton.has(key) && this.skeleton.has(alias)?alias:key;
-                    if(name!==key && Object.hasOwn(layer.clip.bones,name))continue;
+                for(const [name,tracks] of Object.entries(layer.clip.bones)){
+                    // AnimationPlayer binds by exact pooled name. An absent
+                    // accessory such as "neck" must never animate "AllHead".
+                    if(this.skeleton.size && !this.skeleton.has(name))continue;
                     const pose=neutral();
                     pose.mask=mixTracks(pose,tracks,time,state,1,'overlay');
                     // A live track whose variable was cleared should expose

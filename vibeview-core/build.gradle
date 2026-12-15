@@ -37,6 +37,8 @@ application { mainClass = 'vibeview.core.InspectModel' }
 sourceSets {
     physicsWeb {
         java.srcDir '../physics/compiler'
+        java.srcDir '../formats/compiler'
+        resources.srcDir '../formats/resources'
         compileClasspath += sourceSets.main.output + configurations.compileClasspath
         runtimeClasspath += sourceSets.main.output + configurations.compileClasspath
     }
@@ -53,6 +55,16 @@ tasks.register('compilePhysicsWeb', JavaExec) {
     def target = file('../physics/build/browser/compiler.mjs')
     outputs.file target
     args target
+}
+
+tasks.register('compileFormatsWeb', JavaExec) {
+    dependsOn physicsWebClasses
+    classpath = sourceSets.physicsWeb.runtimeClasspath
+    mainClass = 'CompileWeb'
+    maxHeapSize = '3g'
+    def target = file('../formats/build/programs.mjs')
+    outputs.file target
+    args target, 'com.elfmcys.ysm.format.parser.PortableModels'
 }
 
 tasks.register('checkPreviewExpression', JavaExec) {

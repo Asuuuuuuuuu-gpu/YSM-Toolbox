@@ -184,10 +184,25 @@ public final class PreviewServer {
     }
 
     private static void export(HttpExchange exchange, ModelWorkspace workspace, ModelFormat format) throws Exception {
-        var directory = readSource(exchange, workspace);
+        var request = exchange.getRequestHeaders();
+        boolean prepared = "1".equals(request.getFirst("X-YSM-Verify-Source"));
+        boolean encoded = "1".equals(request.getFirst("X-YSM-Verify-Compiled"));
+        var confirmation = request.getFirst("X-YSM-Accept-Loss");
         ModelExport.Result result;
         try {
-            result = ModelExport.write(directory, workspace.root, format, exchange.getRequestHeaders().getFirst("X-YSM-Accept-Loss"));
+            if (encoded) {
+                if (prepared || confirmation != null) throw new IOException("导出回读参数冲突");
+                var file = workspace.receive(exchange.getRequestBody(), format == ModelFormat.MXC ? "model.mxc" : "model.ysm");
+                result = ModelExport.verifyCompiled(file, workspace.root, format);
+                if (!result.modelId().equals(request.getFirst("X-YSM-Model-Id")))
+                    throw new IOException("本机回读时模型标识不一致，已取消保存");
+            } else if (prepared) {
+                if (confirmation != null) throw new IOException("源文件包无需舍弃内容");
+                var file = workspace.receive(exchange.getRequestBody(), "model.ysm");
+                result = ModelExport.verifyPrepared(file, workspace.root, format);
+            } else {
+                result = ModelExport.write(readSource(exchange, workspace), workspace.root, format, confirmation);
+            }
         } catch (ModelExport.ConfirmationRequired changed) {
             sendJson(exchange, 409, changed.report);
             return;
@@ -210,6 +225,11 @@ public final class PreviewServer {
                 "size",length)).getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(200,body.length);
             exchange.getResponseBody().write(body);
+            return;
+        }
+        if (prepared || encoded) {
+            headers.remove("Content-Disposition");
+            exchange.sendResponseHeaders(204, -1);
             return;
         }
         exchange.sendResponseHeaders(200, length);

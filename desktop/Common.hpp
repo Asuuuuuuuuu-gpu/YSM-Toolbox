@@ -34,13 +34,7 @@ namespace fs = std::filesystem;
 using namespace winrt::Windows::Data::Json;
 using std::string, std::wstring, std::wstring_view;
 using Microsoft::WRL::ComPtr;
-#ifdef _M_IX86
-constexpr bool lite = true;
-constexpr wchar_t title[] = L"YSM工具箱 · 32位兼容版";
-#else
-constexpr bool lite = false;
 constexpr wchar_t title[] = L"YSM工具箱";
-#endif
 constexpr wchar_t product[] = L"YSMToolbox";
 
 struct Failure { wstring message; };

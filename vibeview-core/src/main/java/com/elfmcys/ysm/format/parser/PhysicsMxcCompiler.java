@@ -13,6 +13,7 @@ import com.elfmcys.ysm.format.schema.model.ModelFileWriter;
 import com.elfmcys.ysm.format.schema.model.ModelOriginVersion;
 import com.elfmcys.ysm.format.schema.model.physics.PhysicsBindPose;
 import com.elfmcys.ysm.format.vfs.Directory;
+import com.elfmcys.ysm.model.catalog.builtin.BuiltinModelIndex;
 import com.elfmcys.ysm.model.catalog.content.ManagedContainer;
 import com.elfmcys.ysm.proto.mixel.asset.model.ModelDataProto;
 import com.elfmcys.ysm.proto.mixel.asset.model.data.GeoModelProto;
@@ -21,8 +22,10 @@ import com.elfmcys.ysm.util.ProtoBytes;
 import com.google.gson.JsonParser;
 
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -41,12 +44,26 @@ public final class PhysicsMxcCompiler {
 
     public record Result(RawCompileResult compiled, byte[] physics, int warnings) {}
 
+    // Use the same domain, name and payload checks as catalog conversion.
+    // Raw preview and v1/v2 verification still need their complete clip sets.
+    private static BuiltinModelIndex defaults;
+
+    private static synchronized BuiltinModelIndex defaultAnimations() throws IOException {
+        if (defaults == null) {
+            try (var in = PhysicsMxcCompiler.class.getResourceAsStream("/ysm-animations.json")) {
+                if (in == null) throw new IOException("缺少 MXC 内置动画索引");
+                defaults = BuiltinModelIndex.read(new InputStreamReader(in, StandardCharsets.UTF_8));
+            }
+        }
+        return defaults;
+    }
+
     public static Result compile(Path directory, Path staging) throws IOException {
         try (var vfs = new Directory(directory)) {
             var source = new RawModelSource(vfs);
             var path = physicsPath(source);
             if (path == null) {
-                return new Result(ModelParser.compile(vfs, staging, DefaultAnimationFilter.keepAll()), null, 0);
+                return new Result(ModelParser.compile(vfs, staging, defaultAnimations()), null, 0);
             }
             // The canonicalizer sorts its inputs by role and portable path.
             // Pre-reading this field gives snap2 the same source set as Jolt.
@@ -59,7 +76,7 @@ public final class PhysicsMxcCompiler {
                 throw new IOException("读取物理配置失败 · " + path + " · " + e.getMessage(), e);
             }
             RawModelAssembler.Result base;
-            try (var assembler = new RawModelAssembler(source, staging, false, DefaultAnimationFilter.keepAll(), true)) {
+            try (var assembler = new RawModelAssembler(source, staging, false, defaultAnimations(), true)) {
                 assembler.originVer(ModelOriginVersion.CURRENT_RELEASE);
                 base = assembler.parse();
             }

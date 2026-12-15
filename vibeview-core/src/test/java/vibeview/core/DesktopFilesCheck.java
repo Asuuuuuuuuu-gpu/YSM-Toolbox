@@ -124,6 +124,12 @@ public final class DesktopFilesCheck {
             "application/json; charset=utf-8");
     }
 
+    private HttpRequest locate(String id, String path) {
+        return request("/api/desktop/locate").header("Content-Type", "application/json")
+            .header("X-YSM-Session", System.getenv(SESSION))
+            .POST(ofString(JSON.toJson(Map.of("grant",id,"path",path)))).build();
+    }
+
     private String allow(String type, Path path) throws Exception {
         var selections = JsonParser.parseString(text(register(type, path))).getAsJsonArray();
         if (selections.size() != 1) throw new AssertionError("Selection count");
@@ -230,6 +236,20 @@ public final class DesktopFilesCheck {
         String folderId = allow("choose.folder", folder);
         String modelId = allow("choose.model", file);
         String outputId = allow("choose.output", output);
+        var located = JsonParser.parseString(text(locate(folderId,RELATIVE))).getAsJsonObject();
+        if (located.get("folder").getAsBoolean() || !Path.of(located.get("path").getAsString()).equals(file.toRealPath()))
+            throw new AssertionError("Unexpected location");
+        for (var dir : List.of("", "作者/子目录"))
+            if (!JsonParser.parseString(text(locate(folderId,dir))).getAsJsonObject().get("folder").getAsBoolean())
+                throw new AssertionError("Missing directory");
+        expect(locate(modelId,FILE),200);
+        expect(locate(folderId,"zero.zip"),200);
+        expect(locate(modelId,"desktop.mxc"),403);
+        expect(locate(outputId,""),403);
+        expect(locate(folderId,"ysm.json"),403);
+        expect(locate(folderId,"../other"),400);
+        expect(locate(folderId,".git/hidden.ysm"),403);
+        expect(post("locate",folderId),403);
         expect(request("/api/desktop/scan").GET().build(), 405);
         expect(request("/api/desktop/scan").header("X-YSM-Grant", folderId).POST(noBody()).build(), 403);
         expect(request("/api/desktop/read").header("X-YSM-Grant", folderId).header("Origin", origin + ".other")
@@ -289,6 +309,7 @@ public final class DesktopFilesCheck {
         checkOutput(folderId, outputId, output);
         expect(post("release", folderId), 204);
         expect(post("release", modelId), 204);
+        expect(locate(modelId,FILE),403);
         expect(post("scan", folderId), 403);
         expect(read(modelId, FILE), 403);
         System.out.println("Desktop files: grants, origins, paths, streaming, size limits, release and safe save OK");

@@ -8,14 +8,14 @@
     "build": "tsc --noEmit && vite build",
     "build:pages": "tsc --noEmit && vite build --mode pages",
     "build:android": "tsc --noEmit && vite build --mode android",
-    "build:win32": "tsc --noEmit && vite build --mode win32",
     "dev": "vite"
   },
   "dependencies": {
     "@noble/hashes": "2.0.1",
-    "fflate": "^0.8.2",
+    "fflate": "^0.8.4",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
+    "sevenz-rust": "0.1.7",
     "three": "^0.180.0"
   },
   "devDependencies": {

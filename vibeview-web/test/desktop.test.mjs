@@ -1,6 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {defaultSettings,savePreferences,loadPreferences,modelPath,preferences,replacePreset,scanDesktop,materialize} from '../src/desktop.ts';
+import {defaultSettings,savePreferences,loadPreferences,modelPath,preferences,replacePreset} from '../src/desktop.ts';
+import {modelLocation} from '../src/modelLocation.ts';
+
+test('folder actions only reveal physical paths within the selected source',()=>{
+    const root={folder:true,name:'模型库'};
+    const dir={path:'模型库/分组/模型',kind:'目录'};
+    assert.deepEqual(modelLocation(root,dir),{path:dir.path,relative:'分组/模型',folders:['分组','模型']});
+    assert.equal(modelLocation(root,{path:root.name,kind:'旧版目录'}).relative,'');
+    const zip='模型库/分组/合集.zip';
+    const nested=modelLocation(root,{path:zip+'/包/包.7z/模型',kind:'目录',container:zip});
+    assert.deepEqual(nested,{path:zip,relative:'分组/合集.zip',folders:['分组']});
+    assert.deepEqual(modelLocation({folder:false,name:'模型.mxc'},{kind:'MXC',path:'模型.mxc'}).folders,[]);
+    for(const path of ['别的目录/模型','模型库/../模型','模型库/目录\\文件','模型库//模型'])
+        assert.throws(()=>modelLocation(root,{...dir,path}));
+    assert.equal(preferences({}).vanillaLighting,false);
+    assert.equal(preferences({vanillaLighting:true}).vanillaLighting,true);
+    assert.equal(preferences({vanillaLighting:'false'}).vanillaLighting,false);
+});
+import {scanGrant,materialize} from '../src/nativeFile.ts';
 import {unzipSync,zipSync} from 'fflate';
 import {archive,member} from './archive-fixture.mjs';
 import {single,indexFolder,readEntry,evict} from '../src/library.ts';
@@ -24,7 +42,7 @@ for(const v of [1,2]){
             throw Error('Unexpected service request '+path);
         });
         const {signal}=new AbortController();
-        const {files}=await scanDesktop(grant,signal,()=>{});
+        const {files}=await scanGrant(grant,signal,()=>{});
         const direct=new File([data],'a.ysm');
         const nested=new File([zipSync({'sub/a.ysm':data})],'one.zip');
         for(const entry of [single(direct),...indexFolder(files),single(nested)]){
@@ -43,16 +61,10 @@ for(const v of [1,2]){
         assert.deepEqual(requests,['/api/desktop/scan','/api/desktop/read']);
     });
 
-    test('desktop v'+v+' validates the entire archive before using any legacy adapter',async t=>{
-        const requests=[];
-        t.mock.method(globalThis,'fetch',async(path,{body})=>{
-            requests.push(path);
-            assert.equal(path,'/api/normalize/source');
-            const zip=unzipSync(new Uint8Array(await body.arrayBuffer()));
-            assert.deepEqual(Object.keys(zip).sort(),['model/arm.json','model/main.json']);
-            return Response.json({name:'旧模型',targets:[{id:'player'}],soundCount:0});
-        });
-        const old=[member(v,'main.json','{}'),member(v,'arm.json','{}')];
+    test('desktop v'+v+' validates pre-manifest trees and opens them offline and read-only',async t=>{
+        const requests=t.mock.method(globalThis,'fetch',async()=>assert.fail('unexpected service request'));
+        const geometry='{"minecraft:geometry":[{"bones":[{"name":"root"}]}]}';
+        const old=[member(v,'main.json',geometry),member(v,'arm.json',geometry),member(v,'info.json','{"name":"旧模型"}')];
         const modern=member(v,'ysm.json','{}');
         const open=bytes=>openFile(new File([bytes],'file.ysm'));
         const corrupt=archive(v,...old);
@@ -60,11 +72,12 @@ for(const v of [1,2]){
         for(const data of [corrupt,archive(v,...old,modern),archive(v,...old,old[1]),
             archive(v,...old,member(v,'../escape','')),archive(v,modern),Buffer.from('bad')])
             await assert.rejects(open(data));
-        assert.deepEqual(requests,[]);
         const result=await open(archive(v,...old));
         assert(!('source' in result));
+        assert.equal(result.name,'旧模型');
+        assert.equal(result.targets[0].geometry.arm[0].name,'root');
         assert.equal(result.format,'YSM v'+v);
-        assert.deepEqual(requests,['/api/normalize/source']);
+        assert.equal(requests.mock.callCount(),0);
     });
 }
 
@@ -94,7 +107,7 @@ test('both readers validate grant sizes before reading and use the real bytes fo
         assert.deepEqual(Buffer.from(await body.arrayBuffer()),header);
         return Response.json({targets:[{id:'player'}],soundCount:0});
     });
-    const {files}=await scanDesktop(grant,new AbortController().signal,()=>{});
+    const {files}=await scanGrant(grant,new AbortController().signal,()=>{});
     for(const read of [openFile,readLegacyArchive])await assert.rejects(read(files.get('模型/huge.ysm')),/256 MiB/);
     await assert.rejects(readLegacyArchive(await materialize(files.get('模型/sample.ysm'))),/MXC/);
     await openFile(files.get('模型/sample.ysm'));
@@ -115,7 +128,7 @@ test('desktop scanner handles UTF-8 across chunks, warnings, zero-length files a
         assert.equal(headers['X-YSM-Stamp'],rel==='乙.txt'?'0-5':'3-789');
         return new Response(rel==='乙.txt'?null:Uint8Array.of(1,2,3));
     });
-    const {files,warnings}=await scanDesktop(grant,new AbortController().signal,()=>{});
+    const {files,warnings}=await scanGrant(grant,new AbortController().signal,()=>{});
     assert.equal(warnings,1);assert.equal(files.size,2);
     assert.equal(log.length,1);
     const file=files.get('模型/甲/原图.png');
@@ -131,7 +144,7 @@ test('canceling a desktop scan aborts without publishing partial entries',async 
     t.mock.method(globalThis,'fetch',async()=>{
         c.abort();return new Response('["foo",1,1]');
     });
-    await assert.rejects(scanDesktop(grant,c.signal,()=>{}),{name:'AbortError'});
+    await assert.rejects(scanGrant(grant,c.signal,()=>{}),{name:'AbortError'});
 });
 test('the 5 by 2 gallery upgrades legacy defaults and retains a newly selected eight',async t=>{
     assert.equal(defaultSettings.pageSize,10);

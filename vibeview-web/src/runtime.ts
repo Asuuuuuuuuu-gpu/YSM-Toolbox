@@ -7,11 +7,12 @@ import {classify,defaultGame,type GameInput,type Surroundings} from './gameplay.
 import {hasPlaybackScripts} from './expression.ts';
 import type {ScriptContext} from './controller.ts';
 import {loopTime} from './clock.ts';
-import {entryDelay,layerElapsed,sampleResponses,selectLayers,type Layer} from './layers.ts';
+import {entryDelay,layerElapsed} from './layers.ts';
 import {modelToWorld,motionInputs,move,rest,type Motion,type Point} from './physics.ts';
+import {advanceLook,centerLook,writeLook,type HeadAngles,type Look} from './look.ts';
 import {environment,initialPlayback,playback,type Playback,type PlaybackEvent} from './playback.ts';
-import {bindMolangHost,emptySimulation,stepSimulation,type Simulation} from './scheduler.ts';
-import {advanceDynamics,clipSounds,runInstructions,timelineEvents,type Dynamics} from './timeline.ts';
+import {emptySimulation,stepSimulation,type Simulation} from './scheduler.ts';
+import type {Dynamics} from './timeline.ts';
 import type {Target,Value} from './types';
 
 type Values=ReadonlyMap<string,number>;
@@ -26,6 +27,8 @@ interface Checkpoint extends Simulation {
 export interface Runtime extends Checkpoint {
     target?:Target;
     motion?:Motion;
+    follow:boolean;
+    look:Look;
     travel:ReturnType<typeof travelOffset>;
     session:Playback;
     equipment:Equipment;
@@ -37,20 +40,18 @@ export interface Runtime extends Checkpoint {
     checkpoint:Checkpoint;
     duration:number;
 }
-type RuntimeEvent=ControlEvent|PlaybackEvent|{type:'extra';key?:string}|{type:'config';program:Value;value?:number} | {type:'equipment';equipment:Equipment} | {type:'target';target:Target} | {type:'edit';name:string;value:number|null}
+type RuntimeEvent=ControlEvent|(PlaybackEvent & {look?:HeadAngles})|{type:'extra';key?:string}|{type:'config';program:Value;value?:number} | {type:'equipment';equipment:Equipment} | {type:'target';target:Target} | {type:'edit';name:string;value:number|null}
     | {type:'preset';values:Readonly<Record<string,number>>} | {type:'world';world:Surroundings} | {type:'hurt'}
-    | {type:'physics'} | {type:'motion';delta:number;goal?:Point} | {type:'reload';target:Target};
+    | {type:'follow';enabled:boolean} | {type:'physics'} | {type:'motion';delta:number;goal?:Point;look?:HeadAngles} | {type:'reload';target:Target};
 
 const initialCheckpoint:Checkpoint={...emptySimulation(),feedback:feedback(),position:[0,0,0],velocity:[0,0,0],distance:0,variables:new Map(),dynamics:new Map()};
 export const initialRuntime:Runtime={
     ...initialCheckpoint,session:initialPlayback,equipment:emptyEquipment,game:defaultGame,driver:stationary,overrides:new Map(),values:new Map(),
-    mainTime:0,duration:0,checkpoint:initialCheckpoint,travel:{tether:rest,offset:rest.position},
+    mainTime:0,duration:0,checkpoint:initialCheckpoint,travel:{tether:rest,offset:rest.position},follow:false,look:centerLook,
 };
 
 function publish(state:Runtime,{variables,inputs,dynamics,feedback}:ScriptContext):Runtime {
     const values=overlay(copyInputs(inputs),variables,state.overrides);
-    const {session,layers}=state;
-    if(session.mode==='manual')sampleResponses(layers,session.time,session.age,values,dynamics);
     values.delete('query.life_time');
     const unchanged=sameValues(variables,state.variables);
     return {...state,feedback:feedback!,dynamics,variables:unchanged?state.variables:variables,
@@ -109,7 +110,7 @@ function simulate(state:Runtime,session:Playback,context:ScriptContext,seeking:b
     const loop=main.some(layer=>layer.track?.mode==='loop');
     const time=!duration?mainTime:loop?loopTime(mainTime,duration):Math.min(mainTime,duration);
     const transitionLeft=track?Math.max(0,track.blend-(clock-track.entered)):0;
-    const canPlay=!!(state.motion || state.driver.manual || movement.jump || travel.tether!==rest || (player && velocity.some(Boolean))
+    const canPlay=!!(state.motion || state.follow || state.look!==centerLook || state.driver.manual || movement.jump || travel.tether!==rest || (player && velocity.some(Boolean))
         || (target.physics && !target.physics.error) || frame.layers.length || frame.controllers.size
         || hasPlaybackScripts(target.functions));
     session={...session,action:first?.key??(frame.controllers.has(mainSlot)?'':action),loop,time,transitionLeft,
@@ -120,22 +121,14 @@ function simulate(state:Runtime,session:Playback,context:ScriptContext,seeking:b
 }
 
 function manual(state:Runtime,session:Playback,context:ScriptContext,fresh:boolean,seeking:boolean){
-    const {variables,inputs,dynamics,overrides}=context;
-    if(context.feedback)context.feedback.scope=session.action;
-    bindMolangHost({context,target:state.target!,previous:state,clock:session.age,game:state.game,equipment:state.equipment});
-    const layers:Layer[]=fresh?selectLayers(state.target!.animations,session.action,false):state.layers;
-    const mainTime=seeking?session.time:session.age;
-    const clip=layers[0]?.clip;
-    advanceDynamics(dynamics,session.age);
-    if(clip){
-        const from=fresh?null:seeking?0:state.mainTime;
-        if(!seeking)clipSounds(clip,from,mainTime,session.loop,context.feedback);
-        else if(context.feedback && !context.feedback.seek)context.feedback.sounds.push(...state.checkpoint.feedback.sounds);
-        for(const event of timelineEvents(clip,from,mainTime,session.loop))
-            runInstructions(event.programs,event.time,variables,inputs,overrides,dynamics);
-    }
-    const checkpoint=fresh?{...initialCheckpoint,layers,feedback:context.feedback!,variables,dynamics}:state.checkpoint;
-    return publish({...state,...emptySimulation(),session,layers,mainTime,duration:clip?.duration??0,checkpoint},context);
+    const target=state.target!;
+    const previous=fresh?emptySimulation():seeking?state.checkpoint:state;
+    const frame=stepSimulation({target,context,previous,clock:session.age,action:session.action,
+        manual:{loop:session.loop},seek:seeking,game:state.game,equipment:state.equipment});
+    const checkpoint=fresh?{...initialCheckpoint,...frame,feedback:context.feedback!,
+        variables:context.variables,dynamics:context.dynamics}:state.checkpoint;
+    return publish({...state,...frame,session,mainTime:session.age,
+        duration:target.animations[session.action]?.duration??0,checkpoint},context);
 }
 
 // Keep deliberate preview choices, but never carry a script, controller,
@@ -166,7 +159,9 @@ export function runtime(state:Runtime,event:RuntimeEvent):Runtime {
     if(event.type==='target' || event.type==='reset'){
         const target=event.type==='target'?event.target:state.target;
         const overrides=event.type==='target'?new Map<string,number>():state.overrides;
-        return {...initialRuntime,target,overrides,values:overrides,game:event.type==='target'?defaultGame:{...defaultGame,world:state.game.world},equipment:event.type==='target'?emptyEquipment:state.equipment,session:playback(state.session,{type:'reset'})};
+        return {...initialRuntime,target,overrides,values:overrides,follow:event.type==='reset' && state.follow,
+            game:event.type==='target'?defaultGame:{...defaultGame,world:state.game.world},
+            equipment:event.type==='target'?emptyEquipment:state.equipment,session:playback(state.session,{type:'reset'})};
     }
     if(!state.target)return state;
     if(event.type==='physics'){
@@ -177,7 +172,14 @@ export function runtime(state:Runtime,event:RuntimeEvent):Runtime {
         if(!state.motion || !state.session.playing || !(event.delta>0))return state;
         const delta=Math.min(.1,event.delta);
         const moved={...state,motion:move(state.motion,event.goal,delta)};
-        return runtime(moved,{type:'tick',delta,duration:state.duration,realTime:true});
+        return runtime(moved,{type:'tick',delta,duration:state.duration,realTime:true,look:event.look});
+    }
+    if(event.type==='follow'){
+        if(state.target.id!=='player' || state.session.mode!=='simulation' || state.follow===event.enabled)return state;
+        // Static models also need a clock while tracking. Preserve an explicit pause on animated ones.
+        const wake=event.enabled && !state.layers.length && !state.controllers.size && !state.motion;
+        state={...state,follow:event.enabled,look:state.session.playing?state.look:centerLook,
+            session:wake?{...state.session,playing:true}:state.session};
     }
     if(state.motion && (event.type==='manual' || (event.type==='simulate' && state.session.mode==='simulation'))){
         state=runtime(state,{type:'reset'});
@@ -226,7 +228,7 @@ export function runtime(state:Runtime,event:RuntimeEvent):Runtime {
     if(event.type==='simulate')state={...state,driver:preset(event.scene,previous.mode==='simulation'?state.clock:0,
         effects(state.game.world).get('minecraft:jump_boost'))};
     if(event.type==='tick' && !previous.playing)return state;
-    let session=event.type==='extra'||event.type==='config'||event.type==='preset'?previous:event.type==='control' && 'reset' in event?{...previous,scene:'idle' as const}:event.type==='control'||event.type==='edit'||event.type==='equipment'||event.type==='world'||event.type==='hurt'?previous:playback(previous,
+    let session=event.type==='follow'||event.type==='extra'||event.type==='config'||event.type==='preset'?previous:event.type==='control' && 'reset' in event?{...previous,scene:'idle' as const}:event.type==='control'||event.type==='edit'||event.type==='equipment'||event.type==='world'||event.type==='hurt'?previous:playback(previous,
         event.type==='tick' && previous.mode==='simulation'?{...event,duration:0}:event);
     if(event.type==='pause' || event.type==='speed')return {...state,session};
     if(event.type==='loop')return {...state,session,mainTime:session.time};
@@ -235,7 +237,7 @@ export function runtime(state:Runtime,event:RuntimeEvent):Runtime {
     if(event.type==='manual' && session.mode==='static')return runtime(state,{type:'reset'});
     const starting=event.type==='simulate' && previous.mode!=='simulation';
     const seeking=event.type==='seek' || restart;
-    const source=seeking?state.checkpoint:starting || event.type==='manual'?initialRuntime:state;
+    const source=starting || event.type==='manual' || restart?initialRuntime:seeking?state.checkpoint:state;
     if(state.equipment.action==='swing' && session.age-state.game.handAt>=.3)
         state={...state,equipment:{...state.equipment,action:'hold'}};
     if(seeking && session.mode==='simulation'){
@@ -261,16 +263,18 @@ export function runtime(state:Runtime,event:RuntimeEvent):Runtime {
     const equipment=session.scene==='elytra_fly' && state.target?.id==='player' && !state.equipment.items.chest
         ?{...state.equipment,items:{...state.equipment.items,chest:{id:'minecraft:elytra',tags:'',kind:''}}}
         :state.equipment;
-    const inputs=environment(session.mode==='simulation'?session.scene:null,state.motion?motionInputs(state.motion,state.overrides.get('query.body_y_rotation')):new Map(),equipment);
+    const inputs=environment(session.mode==='static'?null:session.scene,state.motion?motionInputs(state.motion,state.overrides.get('query.body_y_rotation')):new Map(),equipment);
     inputs.set('query.life_time',session.age);
     const log=feedback(source.feedback);
     if(seeking && !restart)log.seek=true;
-    for(const [a,b] of [['ysm.head_yaw','query.head_x_rotation'],['ysm.head_pitch','query.head_y_rotation']]){
-        if(state.overrides.has(a))inputs.set(b,state.overrides.get(a)!);
-        if(state.overrides.has(b))inputs.set(a,state.overrides.get(b)!);
+    const player=session.mode==='simulation' && state.target?.id==='player';
+    if(player && event.type==='tick'){
+        const look=advanceLook(state.look,state.follow?event.look:undefined,session.age-previous.age);
+        if(look!==state.look)state={...state,look};
     }
+    writeLook(inputs,state.overrides,state.look,player);
     const context={inputs,feedback:log,variables:new Map(source.variables),dynamics:new Map(source.dynamics),overrides:state.overrides};
     if(session.mode==='simulation')return simulate(state,session,context,seeking,movement,equipment);
-    if(session.mode==='manual')return manual(state,session,context,event.type==='manual',seeking);
+    if(session.mode==='manual')return manual(state,session,context,event.type==='manual'||restart,event.type==='seek');
     return publish({...state,session},context);
 }

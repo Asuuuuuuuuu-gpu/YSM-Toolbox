@@ -1,30 +1,31 @@
-import {scanDesktop,type DesktopGrant} from './desktop.ts';
-import {canPickFolder,hasModelService,modelAccept} from './platform.ts';
-import {archiveEntries,evict,indexAsync,readEntry,type Entry} from './library.ts';
+import {scanGrant,type FileGrant} from './nativeFile.ts';
+import {useDocumentTree,modelAccept} from './platform.ts';
+import {refreshLibrary,evict,indexAsync,readEntry,type Entry} from './library.ts';
 
 type Files=Map<string,File>;
 type Handle=FileSystemFileHandle|FileSystemDirectoryHandle;
 export interface Source {
     name:string;
     folder:boolean;
-    grant?:DesktopGrant;
+    grant?:FileGrant;
     handle?:Handle;
     drop?:FileSystemEntry;
 }
-export const fromGrant=(grant:DesktopGrant):Source=>({name:grant.name,folder:grant.type==='choose.folder',grant});
+export const fromGrant=(grant:FileGrant):Source=>({name:grant.name,folder:grant.type==='choose.folder',grant});
 export const fromDrop=(drop:FileSystemEntry):Source=>({name:drop.name,folder:drop.isDirectory,drop});
 export const fromHandle=(handle:Handle):Source=>({name:handle.name,folder:handle.kind==='directory',handle});
 
 // Handles live only as long as the tabs. No paths or handles are persisted in the browser.
-export function pickHandles(folder:boolean){
+export function pickHandles(folder:boolean,startIn?:Handle){
     const picker=window as Window & {
         showOpenFilePicker?:(options:object)=>Promise<FileSystemFileHandle[]>;
         showDirectoryPicker?:()=>Promise<FileSystemDirectoryHandle>;
     };
-    if(!canPickFolder)return;
+    if(useDocumentTree)return;
     if(folder)return picker.showDirectoryPicker?.().then(handle=>[handle]);
-    return picker.showOpenFilePicker?.({multiple:true,types:[{
-        description:'YSM 模型',accept:{'application/octet-stream':hasModelService?['.ysm','.mxc']:['.ysm'],'application/zip':['.zip']}
+    return picker.showOpenFilePicker?.({multiple:true,...(startIn?{startIn}:{}),types:[{
+        description:'YSM 模型或模型包',accept:{'application/octet-stream':['.ysm','.mxc'],
+            'application/zip':['.zip'],'application/x-7z-compressed':['.7z']}
     }]});
 }
 
@@ -101,7 +102,7 @@ export async function scanSource(source:Source,signal:AbortSignal,progress:(coun
     signal.throwIfAborted();
     if(source.grant){
         const relative=source.folder && scope?.startsWith(source.name+'/')?scope.slice(source.name.length+1):undefined;
-        return scanDesktop(source.grant,signal,progress,relative);
+        return scanGrant(source.grant,signal,progress,relative);
     }
     const files:Files=new Map();
     if(source.handle)await readHandle(source.handle,source.name,files,signal,scope);
@@ -115,9 +116,7 @@ export async function scanSource(source:Source,signal:AbortSignal,progress:(coun
 export async function refreshedEntries(files:Files,archive:string|undefined,signal:AbortSignal){
     signal.throwIfAborted();
     if(!archive)return indexAsync(files,signal);
-    const file=files.get(archive);
-    if(!file)throw Error('找不到原压缩包 · '+archive);
-    return archiveEntries(file,archive,signal);
+    return (await refreshLibrary(files,archive,signal)).entries;
 }
 export async function refreshedModel(entries:Entry[],path:string,signal:AbortSignal){
     signal.throwIfAborted();

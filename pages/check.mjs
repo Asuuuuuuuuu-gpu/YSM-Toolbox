@@ -3,6 +3,8 @@ import {createServer} from 'node:http';
 import {readFileSync, mkdirSync} from 'node:fs';
 import {join,resolve,extname} from 'node:path';
 import assert from 'node:assert/strict';
+import {packageNames} from '../tools/packages.mjs';
+import {repo,version} from '../tools/project.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright-core');
 const root=resolve(process.argv[2]),out=resolve(process.argv[3]);
 mkdirSync(out,{recursive:true});
@@ -26,6 +28,14 @@ try{
     page.on('pageerror',e=>issues.push(e.message));
     page.on('response',r=>{if(!r.ok())issues.push(r.url())});
     await page.goto('http://127.0.0.1:'+server.address().port+prefix);
+    const html=await page.content();
+    assert.doesNotMatch(html,/\{\{|Android-Lite|32bit-Compat|轻量版/);
+    assert(html.includes('网页版 v'+version));
+    const downloads=await page.locator('a[href*="/releases/download/"]').evaluateAll(a=>[...new Set(a.map(t=>t.href))]);
+    const matrix=downloads.some(url=>url.endsWith('.apk'));
+    const tag=matrix?'v'+version:'v0.1.7-r2';
+    const names=matrix?packageNames(false).assets:['Windows-x64-Setup.exe','Windows-x64.zip'].map(s=>'YSMToolbox-'+tag+'-'+s);
+    assert.deepEqual(downloads.sort(),names.map(n=>'https://github.com/'+repo+'/releases/download/'+tag+'/'+n).sort());
     for(const width of [1440,960,768,390,320]){
         await page.setViewportSize({width,height:900});
         await page.emulateMedia({colorScheme:width===960?'dark':'light'});

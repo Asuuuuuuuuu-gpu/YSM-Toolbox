@@ -11,19 +11,11 @@ BEGIN
   BEGIN
     BLOCK "080404B0"
     BEGIN
-#ifdef TOOLBOX_WIN32_COMPAT
-      VALUE "FileDescription", "YSM工具箱 32位兼容版\0"
-#else
       VALUE "FileDescription", "YSM工具箱\0"
-#endif
       VALUE "FileVersion", "@version@.0\0"
       VALUE "InternalName", "YSMToolbox\0"
       VALUE "OriginalFilename", "YSMToolbox.exe\0"
-#ifdef TOOLBOX_WIN32_COMPAT
-      VALUE "ProductName", "YSM工具箱 32位兼容版\0"
-#else
       VALUE "ProductName", "YSM Toolbox\0"
-#endif
       VALUE "ProductVersion", "@version@\0"
     END
   END

@@ -10,14 +10,14 @@ import {compile} from './compile.mjs';
 const args=options(['arch','name','batch','java-home','arm64-toolchain'],['offline','stage-only','skip-zip']);
 const {arch='x64',name='YSMToolbox-Windows-'+architectures[arch]}=args;
 assertName(name,arch);
-const stage=args['stage-only'],lite=arch==='x86',src=import.meta.dirname;
+const stage=args['stage-only'],src=import.meta.dirname;
 const dir=join(stage?temp('desktop','测试包 '):packageDir(args.batch),name);
 const zip=dir+'.zip';
 if([dir,zip,zip+'.sha256'].some(existsSync))throw Error('同名发行包已存在，请用 --name 指定新版本名 '+name);
-const assets=webAssets(lite?'win32':'');
-const java=lite?null:jdk(args['java-home']);
+const assets=webAssets();
+const java=jdk(args['java-home']);
 const lib=join(core,'build/install/vibeview-core/lib');
-if(!lite)for(const path of [join(lib,'vibeview-core.jar'),join(lib,'ysm-jolt-physics.jar'),join(core,'native/ysm.dll'),join(core,'native/toolbox-physics.dll')]){
+for(const path of [join(lib,'vibeview-core.jar'),join(lib,'ysm-jolt-physics.jar'),join(core,'native/ysm.dll'),join(core,'native/toolbox-physics.dll')]){
     if(!existsSync(path))throw Error('请先构建 Java 和原生服务，缺少 '+path);
 }
 const build=compile(arch,args['arm64-toolchain'],args.offline);
@@ -25,19 +25,17 @@ const copy=(file,path)=>copyNew(file,join(dir,path));
 const license=(file,name)=>copy(file,'licenses/'+name);
 copy(join(build,'YSMToolbox.exe'),'YSMToolbox.exe');
 for(const [name,path] of assets)copy(path,'web/'+name);
-if(!lite){
-    cpSync(runtime(java),join(dir,'runtime'),{recursive:true,errorOnExist:true,force:false});
-    copy(join(root,'vibeview-web/dist/portraits/使用说明.txt'),'web/portraits/使用说明.txt');
-    const parser='ysm-3.0-snap2.jar';
-    mkdir(join(dir,'lib'));
-    for(const name of readdirSync(lib))if(name!==parser && name.endsWith('.jar'))copy(join(lib,name),'lib/'+name);
-    copyParser(join(lib,parser),join(dir,'lib',parser));
-    for(const name of ['ysm.dll','toolbox-physics.dll'])copy(join(core,'native',name),'native/'+name);
-    copy(join(src,'start-web.bat'),'start-web.bat');
-    for(const name of ['DISCLAIMER','readme.txt'])if(existsSync(join(java.dir,name)))license(join(java.dir,name),'JDK-'+name);
-    license(join(root,'physics/licenses/mimalloc.txt'),'mimalloc.txt');
-}
-let guide=text(join(src,lite?'32位兼容版.txt':'使用说明.txt'));
+cpSync(runtime(java),join(dir,'runtime'),{recursive:true,errorOnExist:true,force:false});
+copy(join(root,'vibeview-web/dist/portraits/使用说明.txt'),'web/portraits/使用说明.txt');
+const parser='ysm-3.0-snap2.jar';
+mkdir(join(dir,'lib'));
+for(const name of readdirSync(lib))if(name!==parser && name.endsWith('.jar'))copy(join(lib,name),'lib/'+name);
+copyParser(join(lib,parser),join(dir,'lib',parser));
+for(const name of ['ysm.dll','toolbox-physics.dll'])copy(join(core,'native',name),'native/'+name);
+copy(join(src,'start-web.bat'),'start-web.bat');
+for(const name of ['DISCLAIMER','readme.txt'])if(existsSync(join(java.dir,name)))license(join(java.dir,name),'JDK-'+name);
+license(join(root,'physics/licenses/mimalloc.txt'),'mimalloc.txt');
+let guide=text(join(src,'使用说明.txt'));
 if(arch==='arm64'){
     guide=guide.replaceAll('Windows x64','Windows ARM64 兼容版').replaceAll('Windows 10 或 11 x64','Windows 11 ARM64')
         .replaceAll('微软获取 x64','微软获取 ARM64').replace('本包已附 Java 17 运行时',

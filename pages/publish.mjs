@@ -1,6 +1,7 @@
 import {readFileSync,realpathSync} from 'node:fs';
 import {basename,dirname,join} from 'node:path';
 import {filesIn,github,options,repo,tools} from '../tools/project.mjs';
+import {checkWebContent} from '../tools/web.mjs';
 
 const {site,publish}=options([],['publish'],['site']);
 const dir=realpathSync(site);
@@ -11,7 +12,7 @@ const utf8=new TextDecoder('utf-8',{fatal:true});
 const tree=filesIn(dir).map(path=>{
     if(!allowed.test(path))throw Error('意外文件 '+path);
     const content=utf8.decode(readFileSync(join(dir,path)));
-    if(/([A-Z]:[\\/](?:Users|Asu)[\\/]|-----BEGIN .{0,12}PRIVATE KEY-----)/i.test(content))throw Error('文件含本机路径或密钥标记 '+path);
+    checkWebContent(path,content);
     return {path,mode:'100644',type:'blob',content};
 });
 const files=new Map(tree.map(({path,content})=>[path,content]));

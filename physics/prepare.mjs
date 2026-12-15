@@ -9,10 +9,10 @@ const args=options(['java-home'],['offline','check']),java=jdk(args['java-home']
 const work=temp('physics','prepare-'),native=snapshot(work,true,[
     'modules/physics','modules/lib-jni/src/physics','modules/core/src/profile.h',
     'modules/proto/include/proto/baked/compiled_physics.proto.h','third-party/jolt','third-party/yalantinglibs'
-]);
+],Boolean(args.offline||args.check));
 const src=snapshot(work,false,[parser+'/Physics*.java','src/main/java/com/elfmcys/ysm/format/schema/model/physics',
     'src/main/java/com/elfmcys/ysm/model/resource/client/render/PhysicsSpecCompiler.java',
-    'src/main/proto/asset/model/data/physics.proto','src/main/proto/baked/compiled_physics.proto']);
+    'src/main/proto/asset/model/data/physics.proto','src/main/proto/baked/compiled_physics.proto'],Boolean(args.offline||args.check));
 function checkout(name,url,tag){
     const path=join(cache,name);
     if(!existsSync(path)){

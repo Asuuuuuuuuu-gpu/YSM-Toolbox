@@ -1,10 +1,101 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {Group,Vector3} from 'three';
+import {catalogCamera} from '../src/catalogCamera.ts';
+import {initialRuntime,runtime} from '../src/runtime.ts';
 import {catalogActions,catalogLabel,CatalogPreview} from '../src/catalog.ts';
 import {mixBoneSamples,sampleLayers} from '../src/layers.ts';
 import {readFiles} from '../src/raw.ts';
 
 const frame=(...pre)=>[{time:0,pre,post:[],smooth:false}];
+
+test('MXC fallback image uses the full GUI canvas and the normal preview angle',()=>{
+    const model=new Group();
+    const settings={widthScale:.60,heightScale:.75,disableRotation:true};
+    const camera=catalogCamera(model,settings,'thumbnail');
+    const card=catalogCamera(new Group(),{...settings,disableRotation:false});
+    assert.deepEqual(model.scale.toArray(),[.60,.75,.60]);
+    assert.equal(camera.right-camera.left,52/30);
+    assert.equal(camera.top,65/30);
+    assert.equal(camera.bottom,-25/30);
+    assert.deepEqual(camera.position.toArray(),card.position.toArray());
+    assert.notEqual(camera.bottom,card.bottom);
+});
+
+test('a missing neck accessory never hides AllHead, and real bones are matched case-sensitively',()=>{
+    const track={scale:frame('ysm.has_chest_plate ? 1 : 0')};
+    const animations={
+        'main/idle':{duration:1,loop:true,bones:{Head:{rotation:frame(5,0,0)}}},
+        'main/parallel1':{duration:1,loop:true,bones:{neck:track,head:track}},
+    };
+    for(const hasAccessory of [false,true]){
+        const names=['Root','AllHead','Head',...(hasAccessory?['neck']:[])];
+        const model={id:'player',animations,geometry:{main:names.map(name=>({name,rotation:[0,0,0]}))}};
+        const preview=new CatalogPreview(model,catalogActions(model));
+        const loaded=runtime(initialRuntime,{type:'target',target:model});
+        const selected=runtime(loaded,{type:'manual',action:'main/idle',clip:animations['main/idle']});
+        const game=runtime(loaded,{type:'simulate',scene:'idle',available:true});
+        for(const {pose} of [preview.sample(0,false,false),preview.sample(.5,false,false),selected,game]){
+            assert(!pose.bones.has('AllHead'));
+            assert(!pose.bones.has('head'));
+            assert.deepEqual(pose.bones.get('Head').scale,[1,1,1]);
+            assert.deepEqual(pose.bones.get('neck')?.scale,hasAccessory?[0,0,0]:undefined);
+        }
+    }
+});
+
+test('roaming visibility starts at zero in catalog, manual and game and can be restored',()=>{
+    const animations={
+        'main/idle':{duration:1,loop:true,bones:{Root:{scale:frame(1)}}},
+        'main/parallel0':{duration:1,loop:true,bones:{
+            Root:{scale:frame('(v.roaming.hl)<1?1:0')},Fox_Doll:{scale:frame('(v.roaming.hl)')},
+            Size:{scale:frame('v.size')},
+        }},
+    };
+    const model={id:'player',animations};
+    const preview=new CatalogPreview(model,catalogActions(model));
+    const loaded=runtime(initialRuntime,{type:'target',target:model});
+    const selected=runtime(loaded,{type:'manual',action:'main/idle',clip:animations['main/idle']});
+    const game=runtime(loaded,{type:'simulate',scene:'idle',available:true});
+    const check=({pose},on)=>{
+        assert.deepEqual(pose.bones.get('Root').scale,Array(3).fill(1-on));
+        assert.deepEqual(pose.bones.get('Fox_Doll').scale,Array(3).fill(on));
+        assert(!pose.bones.has('Size'));
+    };
+    check(preview.sample(0,false,false),0);
+    for(const state of [selected,game]){
+        check(state,0);
+        const changed=runtime(state,{type:'edit',name:'roaming.hl',value:1});
+        check(changed,1);
+        check(runtime(changed,{type:'edit',name:'roaming.hl',value:null}),0);
+        assert(!state.overrides.has('roaming.hl'));
+    }
+});
+
+test('card projection matches GUI pose order, author compensation and the front view switch',()=>{
+    for(const disableRotation of [false,true]){
+        const model=new Group();
+        const camera=catalogCamera(model,{disableRotation,widthScale:.65,heightScale:.8});
+        model.updateMatrixWorld();
+        const pitch=(disableRotation?0:-10)*Math.PI/180;
+        const yaw=(disableRotation?0:-20)*Math.PI/180;
+        const screen=point=>{
+            const p=point.clone().applyMatrix4(model.matrixWorld).project(camera);
+            return [(p.x+1)*26,(1-p.y)*35];
+        };
+        for(const point of [new Vector3(),new Vector3(.7,2.1,-.8),new Vector3(-.4,.3,1)]){
+            const gui=point.clone().multiply(new Vector3(.65,.8,.65));
+            gui.y+=.01;
+            gui.applyAxisAngle(new Vector3(0,1,0),yaw).applyAxisAngle(new Vector3(1,0,0),pitch);
+            const [x,y]=screen(point);
+            assert(Math.abs(x-(26-30*gui.x))<1e-6);
+            assert(Math.abs(y-(65+(disableRotation?5.5:0)-30*gui.y))<1e-6);
+        }
+        // A frame authored with inverse yaw must have a level upper edge.
+        const edge=new Vector3(1,0,0).applyAxisAngle(new Vector3(0,1,0),-yaw);
+        assert(Math.abs(screen(edge)[1]-screen(edge.negate())[1])<1e-6);
+    }
+});
 const clip=(tracks={},duration=4,script)=>({
     duration,loop:false,hold:true,bones:{Head:tracks},
     timeline:script?[{time:0,programs:[script]}]:[],

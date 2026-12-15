@@ -7,10 +7,11 @@ import {pixel,withPreview} from '../vibeview-web/tools/preview.mjs';
 import {maxBytes,modelFormat} from '../vibeview-web/src/archive.ts';
 import {packageSource} from '../vibeview-web/src/exportModel.ts';
 import {openFile} from '../vibeview-web/src/raw.ts';
+import {writeLegacyArchive} from '../vibeview-web/src/legacyWriter.ts';
 import {compareReaders} from '../vibeview-web/tools/reader-parity.mjs';
 
-const args=options([],['expect-mxc-physics','check-v3','compare-readers'],['model','package']);
-process.env.YSM_TEST_PACKAGE=realpathSync(args.package);
+const args=options(['package'],['expect-mxc-physics','check-v3','compare-readers'],['model']);
+if(args.package)process.env.YSM_TEST_PACKAGE=realpathSync(args.package);
 if(statSync(args.model).size>maxBytes)throw Error('测试文件超过 256 MiB');
 const {source}=await openFile(new File([readFileSync(args.model)],basename(args.model)));
 if(!source?.files.has('ysm.json'))throw Error('请使用只包含一个 ysm.json 的物理测试 ZIP');
@@ -35,7 +36,7 @@ async function physics(call,player){
     }finally{await call('physics/close/'+world.id)}
 }
 
-await withPreview(async call=>{
+await withPreview(async(call,url)=>{
     const formats=['ysm-v1','ysm-v2','mxc'];
     let confirmation;
     if(args['check-v3']){
@@ -47,7 +48,8 @@ await withPreview(async call=>{
         formats.push('ysm-v3');
     }
     for(const format of formats){
-        const packed=Buffer.from(await (await call('export/'+format,upload,format==='ysm-v3'?confirmation:undefined)).arrayBuffer());
+        const reference=await call('export/'+format,upload,format==='ysm-v3'?confirmation:undefined);
+        const packed=Buffer.from(await reference.arrayBuffer());
         assert.equal(modelFormat(packed),format);
         const parsed=await (await call('normalize',packed)).json();
         const player=parsed.targets.find(t=>t.id==='player');
@@ -67,6 +69,19 @@ await withPreview(async call=>{
         if(args['compare-readers'] && ['ysm-v1','ysm-v2'].includes(format)){
             const local=await compareReaders(call,packed,parsed);
             await physics(call,local.targets.find(t=>t.id==='player'));
+            const file=await writeLegacyArchive({version:format==='ysm-v1'?1:2,files:source.files});
+            const verify=(body,target=format)=>fetch(url+'/api/export/'+target,{method:'POST',body,redirect:'error',
+                headers:{'Content-Type':'application/octet-stream','X-YSM-Verify-Source':'1'}});
+            const verified=await verify(file);
+            assert.equal(verified.status,204,await verified.text());
+            const id=verified.headers.get('X-YSM-Model-Id');
+            assert(id && id===reference.headers.get('X-YSM-Model-Id'),'Model ID changed between writers');
+            const shared=Buffer.from(await file.arrayBuffer());
+            await compareReaders(call,shared,parsed);
+            assert.equal((await verify(file,'ysm-v3')).status,422);
+            shared[8]^=1;
+            assert.equal((await verify(shared)).status,422);
+            console.log(format,'Web Crypto 与原生写入的模型标识相同，错误版本及损坏校验和均已拒绝');
         }
     }
 },undefined,temp('desktop','打包自检-'));

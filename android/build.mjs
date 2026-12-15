@@ -38,7 +38,8 @@ const aapt2=join(work,'aapt2.exe');
 build(aapt2,['compile','--dir',join(src,'res'),'-o','res.zip']);
 build(aapt2,['link','-I',api,'--manifest',join(src,'AndroidManifest.xml'),'--rename-manifest-package',app,
     '--version-code',String(code),'--version-name',version,'-o','unsigned.apk','res.zip']);
-build(java.bin('javac'),['--release','8','-encoding','UTF-8','-classpath',api,'-d',classes,join(src,'src/MainActivity.java')]);
+build(java.bin('javac'),['--release','8','-encoding','UTF-8','-classpath',api,'-d',classes,
+    join(src,'src/MainActivity.java'),join(src,'src/DocumentSave.java'),join(src,'src/DocumentTree.java')]);
 build(java.bin('jar'),['cf','app.jar','-C',classes,'.']);
 build(java.bin('java'),['-cp',r8,'com.android.tools.r8.D8','--release','--min-api','28','--lib',api,'--output',work,'app.jar']);
 // jar always writes forward slashes, even on Windows with nested asset paths.

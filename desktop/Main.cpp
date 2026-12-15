@@ -5,7 +5,7 @@ namespace toolbox {
 void Window::protectView() {
     ComPtr<ICoreWebView2Settings> settings;
     winrt::check_hresult(view->get_Settings(&settings));
-    winrt::check_hresult(settings->put_IsWebMessageEnabled(!lite));
+    winrt::check_hresult(settings->put_IsWebMessageEnabled(TRUE));
     winrt::check_hresult(settings->put_AreHostObjectsAllowed(FALSE));
     settings->put_AreDefaultContextMenusEnabled(FALSE);
     settings->put_AreDevToolsEnabled(FALSE);
@@ -47,7 +47,7 @@ void Window::protectView() {
                 TaskString address;
                 if (SUCCEEDED(args->get_Request(&request)) && request && SUCCEEDED(request->get_Uri(&address.value)) && address) {
                     const wstring_view value(address.value);
-                    const wstring origin = lite ? liteOrigin : url;
+                    const auto& origin = url;
                     if (value.starts_with(origin) || value.starts_with(L"blob:" + origin) || value.starts_with(L"data:")) return;
                 }
                 ComPtr<ICoreWebView2WebResourceResponse> blocked;
@@ -95,13 +95,6 @@ void Window::openView() {
                             require(SUCCEEDED(result) && ctrl, L"无法初始化桌面窗口。请检查 WebView2 运行时。");
                             controller = ctrl;
                             winrt::check_hresult(controller->get_CoreWebView2(&view));
-                            if (lite) {
-                                ComPtr<ICoreWebView2_3> mapping;
-                                winrt::check_hresult(view.As(&mapping));
-                                winrt::check_hresult(mapping->SetVirtualHostNameToFolderMapping(
-                                    L"viewer.ysm-toolbox.invalid",(directory / L"web").c_str(),
-                                    COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY));
-                            }
                             colors();
                             fit();
                             protectView();
@@ -119,26 +112,6 @@ void Window::openView() {
 
 void Window::runChecks() {
     checkSent = true;
-    if (lite) {
-        winrt::check_hresult(view->ExecuteScript(
-            LR"JS((() => {
-                const types = document.querySelector('input[accept]')?.accept.split(',');
-                return !!document.querySelector('.start-version')?.textContent.includes('32位兼容版')
-                    && !!types?.includes('.ysm') && types.includes('.zip')
-                    && isSecureContext && !!crypto.subtle && typeof BigInt === 'function'
-                    && typeof DecompressionStream === 'function' && typeof Blob.prototype.stream === 'function'
-                    && !!document.createElement('canvas').getContext('webgl2');
-            })())JS",
-            Callback<ICoreWebView2ExecuteScriptCompletedHandler>([this](HRESULT hr, LPCWSTR value) -> HRESULT {
-                return guarded([&] {
-                    require(SUCCEEDED(hr),L"无法验证32位兼容版窗口。");
-                    if (!value || wstring_view(value) != L"true") { checkSent = false; return; }
-                    checkOK = true;
-                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
-                });
-            }).Get()));
-        return;
-    }
     const wstring folder(JsonValue::CreateStringValue(testFolder).Stringify());
     const wstring probe = L"((selectedPath)=>{" + wstring(LR"JS(
         (() => {
@@ -207,6 +180,11 @@ void Window::runChecks() {
                     if (!reopened.ok) throw Error(reopened.error);
                     if (reopened.data?.length !== 1 || !reopened.data[0].id || reopened.data[0].type !== 'choose.folder')
                         throw Error('授权结果无效');
+                    const grant = reopened.data[0].id;
+                    const located = await invoke('reveal.model',{grant,path:''});
+                    if (!located.ok) throw Error('目录定位失败 · '+located.error);
+                    if ((await invoke('reveal.model',{grant,path:'..'})).ok) throw Error('未拦截上级目录');
+                    if ((await invoke('drop.item',{folder:true,nativeDrop:selectedPath})).ok) throw Error('无文件对象的拖放被接受');
                 }
                 const rejected = await invoke('reopen.folder',{path:'unselected-folder'});
                 if (rejected.ok) throw Error('未经选择的目录被接受');
@@ -241,10 +219,7 @@ int run(HINSTANCE instance, bool test, bool verifyRegister, bool restore) {
     bool registered = false;
     try {
         if (restore) require(preferencesRestored,L"重启未恢复测试配置。");
-        if (lite) {
-            app.url = wstring(liteOrigin) + L"index.html";
-            app.openView();
-        } else app.service.start(app.directory,app.prefs.directory);
+        app.service.start(app.directory,app.prefs.directory);
         require(SetTimer(app.hwnd,1,50,nullptr) != 0,L"无法初始化服务监控。");
         MSG msg{};
         while (GetMessageW(&msg,nullptr,0,0) > 0) {

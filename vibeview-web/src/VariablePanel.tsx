@@ -110,7 +110,8 @@ export const VariablePanel=memo(function VariablePanel({target,clips,scene,value
             <label>查找变量<input type="search" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
             <p className="stats">匹配 {names.length} / {result.names.length} 个可调输入</p>
             {names.map(name=><div className="variable" key={name}>
-                <label>{name}<input type="number" step="any" placeholder={/^query\.(any_animation|all_animations)_finished$/.test(name)?'自动':'未定义'} value={values.get(name)??(name.includes('(')?evaluateNumber(name,0,values):undefined)??''}
+                <label>{name}<input type="number" step="any" placeholder={name.startsWith('roaming.')?'默认 0':
+                    /^query\.(any_animation|all_animations)_finished$/.test(name)?'自动':'未定义'} value={values.get(name)??(name.includes('(')?evaluateNumber(name,0,values):undefined)??''}
                     onChange={e=>{if(e.target.validity.badInput)return;
                         if(e.target.value==='')onEdit(name,null);
                         else if(Number.isFinite(e.target.valueAsNumber))onEdit(name,e.target.valueAsNumber)}}/></label>

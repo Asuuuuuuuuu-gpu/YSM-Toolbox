@@ -170,5 +170,7 @@ test('file providers and outdated WebViews give actionable feedback',async t=>{
     const decoder=globalThis.DecompressionStream;
     t.after(()=>{globalThis.DecompressionStream=decoder});
     globalThis.DecompressionStream=undefined;
-    await assert.rejects(openFile(file),/WebView/);
+    await assert.rejects(openFile(new File(['YSGP\0\0\0\x02xx'],'a.ysm')),/WebView/);
+    // MXC still reaches its own integrity checks without a DEFLATE stream.
+    await assert.rejects(openFile(new File(['\ufeffYSGP2\n\n'],'a.mxc')),/MXC/);
 });

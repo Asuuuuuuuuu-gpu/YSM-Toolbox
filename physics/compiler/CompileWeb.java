@@ -9,7 +9,7 @@ public final class CompileWeb {
         var tool = new TeaVMTool();
         tool.setLog(log);
         tool.setTargetType(TeaVMTargetType.JAVASCRIPT);
-        tool.setMainClass("PortableCompiler");
+        tool.setMainClass(args.length > 1 ? args[1] : "PortableCompiler");
         tool.setTargetDirectory(file.getParentFile());
         tool.setTargetFileName(file.getName());
         tool.setJsModuleType(JSModuleType.ES2015);
@@ -19,6 +19,6 @@ public final class CompileWeb {
         tool.generate();
         TeaVMProblemRenderer.describeProblems(tool.getDependencyInfo().getCallGraph(), tool.getProblemProvider(), log);
         if (!tool.getProblemProvider().getSevereProblems().isEmpty())
-            throw new IllegalStateException("Unable to compile the physics parser for the Web");
+            throw new IllegalStateException("Unable to build " + file.getName());
     }
 }
