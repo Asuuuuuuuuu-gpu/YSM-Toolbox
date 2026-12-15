@@ -13,7 +13,7 @@ mkdirSync(join(out,'viewer','assets'),{recursive:true});
 const matrix=process.argv.includes('--matrix');
 const tag=matrix?'v'+JSON.parse(readFileSync(join(web,'package.json'),'utf8')).version:'v0.1.7-r2';
 if(!/^v\d+\.\d+\.\d+(?:-r\d+)?$/.test(tag))throw Error('无效的发行版本');
-const download='https://github.com/2428591372asu-cpu/YSM-Toolbox/releases/download/'+tag+'/YSMToolbox-'+tag+'-';
+const download='https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/'+tag+'/YSMToolbox-'+tag+'-';
 function option(name,description,suffix){
     const target=download+suffix;
     const links=suffix==='Android-Lite'

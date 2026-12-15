@@ -4,7 +4,7 @@
 
 在 Windows 上运行安装程序或完整解压便携包后启动 `YSMToolbox.exe`。使用浏览器有两种方式。
 
-- [GitHub Pages 网页轻量版](https://2428591372asu-cpu.github.io/YSM-Toolbox/viewer/)直接在浏览器中处理文件。下文的导出和 Jolt 功能需要桌面模型服务。
+- [GitHub Pages 网页轻量版](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/viewer/)直接在浏览器中处理文件。下文的导出和 Jolt 功能需要桌面模型服务。
 - Windows 完整版可双击应用目录的 `start-web.bat`，访问 [本机网页](http://127.0.0.1:17841/)。它与客户端共用本机模型服务。关闭命令窗口即可停止服务。
 
 ## v0.1.8 开发版离线读取

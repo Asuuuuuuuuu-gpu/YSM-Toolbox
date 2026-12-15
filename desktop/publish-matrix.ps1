@@ -59,7 +59,7 @@ if (!$Publish) { return }
 
 # Only the seven named binaries and their checksum list may leave this directory.
 if (!$NotesFile -or !(Test-Path -LiteralPath $NotesFile -PathType Leaf)) { throw '请提供发行说明。' }
-$repo = '2428591372asu-cpu/YSM-Toolbox'
+$repo = 'Asuuuuuuuuu-gpu/YSM-Toolbox'
 $assets = @($expected | ForEach-Object { Join-Path $dir $_ }) + $checksums
 gh release create $tag --repo $repo --verify-tag --draft --title "YSM 工具箱 $tag" --notes-file $NotesFile @assets
 if ($LASTEXITCODE) { throw '发行草稿创建或上传失败，未公开。' }
