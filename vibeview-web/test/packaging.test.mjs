@@ -43,10 +43,12 @@ test('installer manifest rejects duplicate paths, user art, unsafe names and inc
         assert.throws(()=>manifestEntries(full+line(path),'x64'),/清单路径|个人立绘/,path);
 });
 
-test('all lightweight outputs use the same browser reader license list',()=>{
-    const keys=lite=>licenseFiles(lite).map(([name])=>name);
+test('every output includes the shared reader and application licenses',()=>{
+    const keys=licenseFiles().map(([name])=>name);
     const bundled=notices();
-    assert.deepEqual(keys(true),[...keys(false),'@noble/hashes']);
-    for(const name of keys(true))assert(bundled.includes(name+'\n\n'));
+    assert(keys.includes('@noble/hashes'));
+    for(const key of ['JoltPhysics','YesSteveModel','YesSteveModel-Native','JOML','Emscripten','TeaVM'])
+        assert(keys.includes(key),key);
+    for(const name of keys)assert(bundled.includes(name+'\n\n'));
     assert.match(bundled,/Apache License/);
 });

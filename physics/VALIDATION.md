@@ -87,3 +87,15 @@ $trace = Join-Path $PWD "physics\build\jolt-$(Get-Date -Format yyyyMMdd-HHmmss).
 上游依据见 [PlayerPhysicsSession](https://github.com/YesSteveModel/YesSteveModel/blob/967b8cd089b8c5e9b80975d2995fb9b3903f5d57/src/main/java/com/elfmcys/ysm/client/entity/PlayerPhysicsSession.java)、[原生求解入口](https://github.com/YesSteveModel/YesSteveModel-Native/blob/f8947a263be820384f9520fc3bdebb7190b90af6/modules/physics/src/world.cc)和[视觉物理配置教程](https://github.com/YesSteveModel/YesSteveModel/blob/967b8cd089b8c5e9b80975d2995fb9b3903f5d57/docs/snapshot-release-notes/physics-guide.md)。本地回归入口为 [JoltWorldCheck](../vibeview-core/src/test/java/vibeview/core/JoltWorldCheck.java)，轨迹计算见 [JoltTraceCheck](../vibeview-core/src/test/java/vibeview/core/JoltTraceCheck.java)。
 
 后续与模组对照时，需固定相同 ZIP、上游版本、绑定姿势与根运动输入，并保留每帧真实时间、位移及动画采样后的骨骼局部姿态。若直接使用游戏待机动画或手动拖动，只能作交互观察，无法与此表逐帧配对。
+
+## v0.1.8 共用物理模块与 Windows 原生结果
+
+[test-portable.mjs](test-portable.mjs) 在 Edge 中加载实际构建的物理 Worker，读取同一份 `homewool_phys.zip`，根据 `checkJolt` 导出的根位移重放。对照组是同帧率下的 Windows DLL。下表统计完整 15 秒内 46 根动态骨骼的相对转角，取样窗口与上文跨帧率比较不同。回稳沿用 1° 阈值。
+
+| 帧率 | 均方根误差 | 首次超过 1° | 最大误差及骨骼 | 拖动峰值 | 回稳耗时 |
+| ---: | ---: | ---: | --- | ---: | ---: |
+| 30 | 0.742° | 0.500 s | 11.907° · Left_BackHairSide6 | 45.263° | 2.600 s |
+| 60 | 0.829° | 0.617 s | 13.202° · Left_BackHairSide6 | 45.263° | 2.617 s |
+| 120 | 0.714° | 0.525 s | 13.651° · Right_BackHairSide3 | 45.723° | 3.542 s |
+
+三档的骨骼名称及槽位相同，局部平移各分量相差小于 0.00001 米。60 FPS 打开碰撞体重放的 901 帧姿态与关闭时逐字节一致。负步长、16 米瞬移与 0.25 秒间隔分别测试了拒绝、复位与恢复。两种编译环境的浮点计算和碰撞反馈会产生差异，发梢瞬时角度与回稳时刻尤其明显。这些数据只代表该样本和此次测试环境，尚未在游戏或 Android 真机按帧复现。

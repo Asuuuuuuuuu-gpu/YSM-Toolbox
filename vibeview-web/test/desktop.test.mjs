@@ -1,12 +1,89 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {defaultSettings,savePreferences,loadPreferences,modelPath,preferences,replacePreset,scanDesktop,materialize} from '../src/desktop.ts';
-import {unzipSync} from 'fflate';
+import {unzipSync,zipSync} from 'fflate';
+import {archive,member} from './archive-fixture.mjs';
+import {single,indexFolder,readEntry,evict} from '../src/library.ts';
 import {packageSource} from '../src/exportModel.ts';
 import {openFile} from '../src/raw.ts';
 import {readLegacyArchive} from '../src/legacyArchive.ts';
 
 const grant={id:'test',path:'D:\\模型',name:'模型',type:'choose.folder'};
+for(const v of [1,2]){
+    test('desktop v'+v+' shares modern packages, sound banks and physics through every entry point',async t=>{
+        const manifest={metadata:{name:'模型'},files:{player:{model:'model.json',animation:'a.json',physics:'physics.json'}}};
+        const data=archive(v,member(v,'ysm.json',JSON.stringify(manifest)),
+            member(v,'model.json',JSON.stringify({'minecraft:geometry':[{bones:[{name:'root'}]}]})),
+            member(v,'a.json',JSON.stringify({animations:{idle:{bones:{Z:{position:1},A:{rotation:2}}}}})),
+            member(v,'physics.json','{"chains":[{}],"colliders":[]}'),member(v,'sounds/提示.ogg','OggS'));
+        const requests=[];
+        t.mock.method(globalThis,'fetch',async path=>{
+            requests.push(path);
+            if(path.endsWith('scan'))return new Response(JSON.stringify(['a.ysm',data.length,123]));
+            if(path.endsWith('read'))return new Response(data);
+            throw Error('Unexpected service request '+path);
+        });
+        const {signal}=new AbortController();
+        const {files}=await scanDesktop(grant,signal,()=>{});
+        const direct=new File([data],'a.ysm');
+        const nested=new File([zipSync({'sub/a.ysm':data})],'one.zip');
+        for(const entry of [single(direct),...indexFolder(files),single(nested)]){
+            const result=await readEntry(entry);
+            assert.equal(result.format,'YSM v'+v);
+            assert.equal(result.name,'模型');
+            assert(!('source' in result));
+            const [player]=result.targets;
+            assert.equal(player.originVersion,'3.0.0');
+            assert.deepEqual(Object.keys(player.animations['main/idle'].bones),['A','Z']);
+            assert.equal(player.physics.chains,1);
+            assert.equal(result.audio.count,1);
+            assert.equal(await (await result.audio.load(signal))['提示'].text(),'OggS');
+            evict([entry]);
+        }
+        assert.deepEqual(requests,['/api/desktop/scan','/api/desktop/read']);
+    });
+
+    test('desktop v'+v+' validates the entire archive before using any legacy adapter',async t=>{
+        const requests=[];
+        t.mock.method(globalThis,'fetch',async(path,{body})=>{
+            requests.push(path);
+            assert.equal(path,'/api/normalize/source');
+            const zip=unzipSync(new Uint8Array(await body.arrayBuffer()));
+            assert.deepEqual(Object.keys(zip).sort(),['model/arm.json','model/main.json']);
+            return Response.json({name:'旧模型',targets:[{id:'player'}],soundCount:0});
+        });
+        const old=[member(v,'main.json','{}'),member(v,'arm.json','{}')];
+        const modern=member(v,'ysm.json','{}');
+        const open=bytes=>openFile(new File([bytes],'file.ysm'));
+        const corrupt=archive(v,...old);
+        corrupt[8]^=1;
+        for(const data of [corrupt,archive(v,...old,modern),archive(v,...old,old[1]),
+            archive(v,...old,member(v,'../escape','')),archive(v,modern),Buffer.from('bad')])
+            await assert.rejects(open(data));
+        assert.deepEqual(requests,[]);
+        const result=await open(archive(v,...old));
+        assert(!('source' in result));
+        assert.equal(result.format,'YSM v'+v);
+        assert.deepEqual(requests,['/api/normalize/source']);
+    });
+}
+
+test('closing a tab aborts an active decoder without canceling its replacement',async()=>{
+    const signals=[];
+    const item={bytes:1,load:signal=>new Promise((resolve,reject)=>{
+        signals.push(signal);
+        if(signals.length>1)resolve({targets:[{}]});
+        signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+    })};
+    const canceled=assert.rejects(readEntry(item),{name:'AbortError'});
+    evict([item]);
+    const fresh=readEntry(item);
+    await canceled;
+    assert.equal(await fresh,await readEntry(item));
+    assert.deepEqual(signals.map(s=>s.aborted),[true,false]);
+    evict();
+});
+
 test('both readers validate grant sizes before reading and use the real bytes for a header',async t=>{
     const header=Buffer.from('\ufeffYSGP2\n\n');
     const requests=[];
@@ -19,7 +96,7 @@ test('both readers validate grant sizes before reading and use the real bytes fo
     });
     const {files}=await scanDesktop(grant,new AbortController().signal,()=>{});
     for(const read of [openFile,readLegacyArchive])await assert.rejects(read(files.get('模型/huge.ysm')),/256 MiB/);
-    await assert.rejects(readLegacyArchive(files.get('模型/sample.ysm')),/MXC/);
+    await assert.rejects(readLegacyArchive(await materialize(files.get('模型/sample.ysm'))),/MXC/);
     await openFile(files.get('模型/sample.ysm'));
     assert.deepEqual(requests,['/api/desktop/scan','/api/desktop/read','/api/desktop/read','/api/normalize']);
 });

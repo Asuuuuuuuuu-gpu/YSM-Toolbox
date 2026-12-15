@@ -1,10 +1,10 @@
 import {materialize} from './desktop.ts';
-import {archivePath,isLegacyMain,isManifest,maxBytes,maxMembers,memberFile,parent} from './archive.ts';
+import {isLegacyMain,isManifest,maxBytes,MiB,modelFormat,parent} from './archive.ts';
 import {edition,hasJolt,hasModelService,supportedModels} from './platform.ts';
-import {packedSounds} from './audio.ts';
+import {localSounds} from './audio.ts';
+import {normalize} from './modelService.ts';
 import {readWheel} from './wheel.ts';
 import {Vector3,Euler,MathUtils} from 'three';
-import {unzipSync} from 'fflate';
 import {packageSource} from './exportModel.ts';
 import type {AnimationController,Bone,Bundle,Clip,ControllerState,Cube,Frame,SoundFrame,Target,TimelineFrame,Tracks,Value,Vec} from './types';
 type Raw = Record<string,any>;
@@ -13,6 +13,19 @@ const point = ([x,y,z]:Vec) => [-x/16,y/16,z/16];
 const angles = ([x,y,z]:Vec) => [-deg(x),-deg(y),deg(z)];
 const faces = ['west','east','north','south','up','down'];
 const corners = [[3,2,0,1],[6,7,5,4],[2,6,4,0],[7,3,1,5],[3,7,6,2],[0,4,5,1]];
+const faceOrders=[[0,1,2,3,4,5],[1,0,2,3,4,5],[1,0,2,3,5,4]];
+// At most 64 face masks × 3 mirroring conventions. Vertex and UV indices
+// are immutable, so a gallery can share them across all cubes and models.
+const indices=new Map<number,Pick<Cube,'pi'|'ui'>>();
+function faceIndices(mask:number,mirror:number){
+    const key=mask+64*mirror;
+    const cached=indices.get(key);
+    if(cached)return cached;
+    const pi=faceOrders[mirror].flatMap((face,i)=>mask&(1<<i)?corners[face]:[]);
+    const result={pi,ui:pi.map((_,i)=>i)};
+    indices.set(key,result);
+    return result;
+}
 
 function cubeMesh(c:Raw,b:Raw,w:number,h:number):Cube {
     const [x,y,z] = c.size ?? [1,1,1], [ox,oy,oz] = c.origin ?? [0,0,0];
@@ -20,28 +33,29 @@ function cubeMesh(c:Raw,b:Raw,w:number,h:number):Cube {
     const pivot = new Vector3(...point(c.pivot ?? [0,0,0]));
     const r = angles(c.rotation ?? [0,0,0]);
     const euler = new Euler(r[0],r[1],r[2],'ZYX');
-    const pos:number[]=[], uv:number[]=[], pi:number[]=[], ui:number[]=[];
+    const pos=new Array<number>(24),uv:number[]=[];
+    const vertex=new Vector3();
     for(let i=0;i<8;i++){
-        const v = new Vector3((-(ox+x)+(i&4 ? x+pad : -pad))/16,
-            (oy+(i&2 ? y+pad : -pad))/16,(oz+(i&1 ? z+pad : -pad))/16);
-        pos.push(...v.sub(pivot).applyEuler(euler).add(pivot).toArray());
+        vertex.set((-(ox+x)+(i&4 ? x+pad : -pad))/16,
+            (oy+(i&2 ? y+pad : -pad))/16,(oz+(i&1 ? z+pad : -pad))/16)
+            .sub(pivot).applyEuler(euler).add(pivot).toArray(pos,i*3);
     }
-    const [u,v] = Array.isArray(c.uv) ? c.uv : [0,0];
+    const boxed=Array.isArray(c.uv);
+    const [u,v] = boxed ? c.uv : [0,0];
     const [sx,sy,sz] = [x,y,z].map(Math.floor);
-    const box=[[u+sz+sx,v+sz,sz,sy],[u,v+sz,sz,sy],[u+sz,v+sz,sx,sy],
-        [u+sz+sx+sz,v+sz,sx,sy],[u+sz,v,sx,sz],[u+sz+sx,v+sz,sx,-sz]];
+    const box=boxed?[[u+sz+sx,v+sz,sz,sy],[u,v+sz,sz,sy],[u+sz,v+sz,sx,sy],
+        [u+sz+sx+sz,v+sz,sx,sy],[u+sz,v,sx,sz],[u+sz+sx,v+sz,sx,-sz]]:undefined;
+    let mask=0;
     for(let i=0;i<6;i++){
         const raw=c.uv?.[faces[i]];
-        const rect=Array.isArray(c.uv) ? box[i] : raw?.uv && raw?.uv_size ? [...raw.uv,...raw.uv_size] : null;
+        const rect=box ? box[i] : raw?.uv && raw?.uv_size ? [...raw.uv,...raw.uv_size] : null;
         if(!rect) continue;
+        mask|=1<<i;
         const [a,bv,du,dv]=rect;
         const left=c.mirror ? a : a+du, right=c.mirror ? a+du : a;
-        const offset=uv.length/2;
         uv.push(left/w,bv/h,right/w,bv/h,right/w,(bv+dv)/h,left/w,(bv+dv)/h);
-        const order=b.mirror || c.mirror ? [1,0,2,3,...(Array.isArray(c.uv)?[4,5]:[5,4])] : [0,1,2,3,4,5];
-        pi.push(...corners[order[i]]);
-        ui.push(offset,offset+1,offset+2,offset+3);
     }
+    const {pi,ui}=faceIndices(mask,b.mirror||c.mirror?(boxed?1:2):0);
     return {pos,uv,pi,ui};
 }
 function geometry(raw:Raw):Bone[] {
@@ -50,10 +64,10 @@ function geometry(raw:Raw):Bone[] {
     return geo.bones.map((b:Raw)=>({name:b.name,parent:b.parent??'',pivot:point(b.pivot??[0,0,0]),
         rotation:angles(b.rotation??[0,0,0]),cubes:(b.cubes??[]).map((c:Raw)=>cubeMesh(c,b,geo.description?.texture_width||64,geo.description?.texture_height||64))}));
 }
+const emptyVector:Value[]=[];
 function frames(raw:any):Frame[] {
-    if(raw==null)return [];
     const keyed=typeof raw==='object' && !Array.isArray(raw) ? Object.entries(raw) : [['0',raw]];
-    const vector=(v:any)=>v===undefined ? [] : Array.isArray(v) ? v : [v];
+    const vector=(v:any)=>v===undefined ? emptyVector : Array.isArray(v) ? v : [v];
     return keyed.map(([t,v]:any)=>({time:Number(t),pre:vector(v?.vector??v?.pre??v?.post??v),
         post:vector(v?.post),smooth:(v?.lerp_mode??v?.easing)==='catmullrom'})).sort((a,b)=>a.time-b.time);
 }
@@ -81,9 +95,13 @@ function clip(raw:Raw,merge:boolean):Clip {
     // YSM infers length from bone tracks only. Without a timed bone, zero
     // denotes an open-ended clock, even if there are instruction keyframes.
     let last=0;
-    for(const [name,channels] of Object.entries<Raw>(raw.bones??{})){
+    // AnimationBuilder orders bone names by UTF-16 code unit. Two bones can
+    // write the same Molang variable or named filter during a single frame.
+    for(const name of Object.keys(raw.bones??{}).sort()){
+        const channels=raw.bones[name];
         const tracks:Tracks={};
-        for(const key of ['position','rotation','scale'] as const){
+        for(const key of ['rotation','position','scale'] as const){
+            if(channels[key]==null)continue;
             const f=frames(channels[key]);
             if(f.length){tracks[key]=f;last=Math.max(last,f[f.length-1].time)}
         }
@@ -146,17 +164,6 @@ async function dataURL(file:Blob):Promise<string>{
     file=await materialize(file);
     return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(file)});
 }
-async function normalize(body:Blob,source=false):Promise<Bundle>{
-    const response=await fetch(source?'/api/normalize/source':'/api/normalize',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body});
-    if(!response.ok) throw Error((await response.text()).slice(0,300));
-    const bundle=await response.json();
-    for(const target of bundle.targets){
-        target.functions=bundle.functions;
-        target.originVersion=bundle.originVersion;
-    }
-    const packedAudio=packedSounds(body,bundle.soundCount,source);
-    return {...bundle,packedAudio,source:undefined,format:response.headers.get('X-YSM-Format')??undefined};
-}
 
 interface Definition {id:string;kind:NonNullable<Target['kind']>;spec:Raw;matches:string[]}
 function renderTargets(files:Raw){
@@ -194,7 +201,8 @@ export async function previewSkin(files:Map<string,File>,used:Set<string>,missin
     if(header.getUint32(16)===size[0]&&header.getUint32(20)===size[1])return {path,file};
 }
 
-export async function readFiles(files:Map<string,File>,archiveName?:string):Promise<Bundle>{
+export async function readFiles(files:Map<string,File>,archiveName?:string,signal?:AbortSignal):Promise<Bundle>{
+    signal?.throwIfAborted();
     const paths=Array.from(files.keys());
     const manifests=paths.filter(isManifest);
     const legacy=paths.filter(path=>isLegacyMain(path,files));
@@ -211,15 +219,23 @@ export async function readFiles(files:Map<string,File>,archiveName?:string):Prom
         if(!hasModelService)throw Error(supportedModels);
         // The local YSM parser supplies the historical defaults. Keep the original files for export.
         const source={name:rootName||'模型',files:members};
-        const body=await packageSource(source);
-        const bundle=await normalize(body,true);
+        const body=await packageSource(source,undefined,signal);
+        const bundle=await normalize(body,true,signal);
         return {...bundle,name:bundle.name||source.name,source,format:'旧版源文件'};
     }
     const get=(name:string)=>{const file=members.get(name);if(!file) throw Error('缺少文件 '+name);return file};
-    const json=async(f:File)=>JSON.parse((await f.text()).replace(/^\uFEFF/,''));
+    const text=async(f:File)=>{
+        signal?.throwIfAborted();
+        const content=await (await materialize(f,signal)).text();
+        signal?.throwIfAborted();
+        return content.replace(/^\uFEFF/,'');
+    };
+    const json=async(f:File)=>JSON.parse(await text(f));
     const m=await json(get('ysm.json'));
     if(!m.files?.player) throw Error('模型清单 ysm.json 缺少 files.player。');
     const properties=m.properties??{};
+    const origin=properties.origin_ver??properties.originVer;
+    const originVersion=typeof origin==='string'&&origin.trim()?origin:'3.0.0';
     const merge=properties.merge_multiline_expr===true;
     let playerDescription:Raw|undefined;
     const rootPath=String(m.files.function_path??'').trim()||'functions';
@@ -236,7 +252,7 @@ export async function readFiles(files:Map<string,File>,archiveName?:string):Prom
         return 0;
     });
     const functions:Record<string,Value>=Object.create(null);
-    for(const name of scripts)functions[name.slice(folder.length,-7)]=(await get(name).text()).replace(/^\uFEFF/,'');
+    for(const name of scripts)functions[name.slice(folder.length,-7)]=await text(get(name));
     const targets:Target[]=[],warnings:string[]=[];
     const sounds:Record<string,File>=Object.create(null);
     const soundDir=(String(m.files.sound_path || m.files.player.sound_path || 'sounds').replaceAll('\\','/').replace(/^\.\//,'').replace(/\/+$/,'')+'/');
@@ -251,17 +267,21 @@ export async function readFiles(files:Map<string,File>,archiveName?:string):Prom
         for(const path of names)if(typeof path==='string')used.add(path);
     }
     for(const {id,spec,kind,matches} of definitions){
-        const target:Target={id,functions,kind,matches,originVersion:m.properties?.origin_ver??m.properties?.originVer,forceCulling:m.properties?.all_cutout===true,
+        signal?.throwIfAborted();
+        const target:Target={id,functions,kind,matches,originVersion,forceCulling:properties.all_cutout===true,
             textures:Object.create(null),geometry:Object.create(null),animations:Object.create(null)};
-        if(id==='player' && spec.physics && !hasJolt){
-            warnings.push('此模型包含 Jolt 物理。'+edition+'可预览动作和拖动响应，刚体解算请使用 Windows 完整版。');
-        }else if(id==='player' && spec.physics){
+        if(id==='player' && spec.physics){
             try{
                 const file=get(spec.physics.replaceAll('\\','/').replace(/^\.\//,''));
-                const source=(await file.text()).replace(/^\uFEFF/,'');
+                const source=await text(file);
                 const config=JSON.parse(source);
                 target.physics={json:source,chains:config.chains?.length??0,colliders:config.colliders?.length??0};
-            }catch(e){target.physics={error:'物理配置读取失败 · '+(e instanceof Error?e.message:String(e))}}
+                if(!hasJolt)warnings.push('此模型包含 Jolt 物理。'+edition+'可预览动作和拖动响应，刚体解算请使用 Windows 完整版。');
+            }catch(e){
+                signal?.throwIfAborted();
+                target.physics={error:'物理配置读取失败 · '+(e instanceof Error?e.message:String(e))};
+                if(!hasJolt)warnings.push(target.physics.error!);
+            }
         }
         const entries=(value:any):[string,string][]=>typeof value==='string' ? [['main',value]] : Object.entries(value??{});
         let skinSize:[number,number]|undefined;
@@ -329,55 +349,85 @@ export async function readFiles(files:Map<string,File>,archiveName?:string):Prom
         widthScale:scale(properties.width_scale,playerDescription?.ysm_width_scale),
         heightScale:scale(properties.height_scale,playerDescription?.ysm_height_scale),
         background:await artwork(properties.gui_background),foreground:await artwork(properties.gui_foreground)};
-    return {version:1,authors,previewAnimation:properties.preview_animation,defaultTexture:properties.default_texture,
-        catalog,name,targets,source,sounds,warnings,wheel:readWheel(properties)};
+    signal?.throwIfAborted();
+    const defaultTexture=properties.default_texture||Object.keys(targets[0].textures)[0]||'';
+    return {version:1,authors,previewAnimation:properties.preview_animation??'',defaultTexture,
+        catalog,name,targets,source,audio:localSounds(sounds),warnings,wheel:readWheel(properties)};
 }
-/** Read one archive in memory. Never unpack arbitrary paths on the local disk. */
-export async function archiveFiles(file:File):Promise<Map<string,File>>{
-    if(file.size>maxBytes)throw Error('ZIP 超过 256 MiB');
-    const paths=new Map<string,string>();
-    const seen=new Set<string>();
-    let bytes=0;
-    const archive=unzipSync(new Uint8Array(await file.arrayBuffer()),{filter:f=>{
-        if(/[\\/]$/.test(f.name))return false;
-        const name=archivePath(f.name,'ZIP');
-        if(seen.has(name))throw Error('ZIP 中有重名文件 '+name);
-        if(seen.size>=maxMembers)throw Error('ZIP 文件数量超过 10000');
-        bytes+=f.originalSize;
-        if(bytes>maxBytes)throw Error('ZIP 展开超过 256 MiB');
-        seen.add(name);
-        paths.set(f.name,name);
-        return true;
-    }});
-    const files=new Map<string,File>();
-    for(const [key,content] of Object.entries(archive)){
-        const path=paths.get(key)!;
-        files.set(path,memberFile(path,[content as Uint8Array<ArrayBuffer>],file.lastModified));
-    }
-    return files;
+type Unpacked=Awaited<ReturnType<typeof import('./unpack.ts').unpack>>;
+
+// A single worker owns the decompression buffers for one large archive.
+// The library keeps at most two decoders active. If the host doesn't allow
+// workers, choose the same codec on the main thread before sending any data.
+async function decode(file:File,signal?:AbortSignal):Promise<Unpacked>{
+    signal?.throwIfAborted();
+    const inline=async()=>(await import('./unpack.ts')).unpack(file,signal);
+    if(file.size<MiB || typeof Worker==='undefined')return inline();
+    let worker:Worker;
+    try{worker=new Worker(new URL('./unpackWorker.ts',import.meta.url),{type:'module'})}
+    catch{return inline()}
+    let started=false;
+    let cleanup:()=>void;
+    return new Promise<Unpacked>((resolve,reject)=>{
+        const cancel=()=>reject(signal!.reason);
+        signal?.addEventListener('abort',cancel,{once:true});
+        worker.onerror=event=>{
+            event.preventDefault();
+            if(started)reject(Error('模型解包线程异常'));
+            else resolve(inline());
+        };
+        worker.onmessageerror=()=>reject(Error('无法读取解包结果'));
+        worker.onmessage=({data})=>{
+            if(data.ready){
+                started=true;
+                try{worker.postMessage(file)}catch(e){reject(e)}
+            }else if(data.result)resolve(data.result);
+            else reject(data.name?new DOMException(data.error,data.name):Error(data.error));
+        };
+        cleanup=()=>signal?.removeEventListener('abort',cancel);
+    }).finally(()=>{cleanup();worker.terminate()});
 }
 
-export async function openFile(file:File):Promise<Bundle>{
-    if(/\.zip$/i.test(file.name))return readFiles(await archiveFiles(file),file.name.slice(0,-4));
-    if(!hasModelService){
-        if(/\.mxc$/i.test(file.name))throw Error(edition+'暂不支持 MXC，请用 Windows 完整版打开。');
-        if(!/\.ysm$/i.test(file.name))throw Error(supportedModels);
-        if(typeof BigInt==='undefined' || typeof Blob.prototype.stream!=='function' || typeof DecompressionStream==='undefined')
-            throw Error('读取 YSM 需要新版浏览器或系统 WebView，请更新后再试。');
-        const {readLegacyArchive}=await import('./legacyArchive.ts');
-        const {files,version,expandedBytes}=await readLegacyArchive(file).catch(error=>{
-            if(error?.name==='NotReadableError' || error?.name==='SecurityError')
-                throw Error('无法完整读取模型，请把文件保存到本机的「下载」目录后重新选择。');
-            throw error;
-        });
-        if(![...files.keys()].some(isManifest))
-            throw Error('此 YSM v'+version+' 不含 ysm.json，旧版模型请使用 Windows 完整版打开。');
-        // A packed model is view-only, including when it appears inside a ZIP or a folder.
-        const {source,...preview}=await readFiles(files,file.name.slice(0,-4));
-        return {...preview,format:'YSM v'+version,expandedBytes};
-    }
+export async function archiveFiles(file:File,signal?:AbortSignal){
+    if(file.size>maxBytes)throw Error('ZIP 超过 256 MiB');
+    signal?.throwIfAborted();
+    return (await decode(await materialize(file,signal),signal)).files;
+}
+
+export async function openFile(file:File,signal?:AbortSignal):Promise<Bundle>{
+    signal?.throwIfAborted();
+    if(/\.zip$/i.test(file.name))return readFiles(await archiveFiles(file,signal),file.name.slice(0,-4),signal);
+    if(!/\.(ysm|mxc)$/i.test(file.name))throw Error(supportedModels);
     if(file.size>maxBytes)throw Error('模型文件超过 256 MiB。');
-    const bundle=await normalize(await materialize(file));
-    return {...bundle,name:bundle.name||file.name};
+    const modern=typeof BigInt!=='undefined' && typeof Blob.prototype.stream==='function' &&
+        typeof DecompressionStream!=='undefined' && !!globalThis.crypto?.subtle;
+    if(!modern && !hasModelService)throw Error('读取 YSM 需要新版浏览器或系统 WebView，请更新后再试。');
+    return readContainer(await materialize(file,signal),modern,signal).catch(error=>{
+        if(error instanceof DOMException && (error.name==='NotReadableError' || error.name==='SecurityError'))
+            throw Error('无法完整读取模型，请把文件保存到本机的「下载」目录后重新选择。');
+        throw error;
+    });
+}
+
+async function readContainer(file:File,modern:boolean,signal?:AbortSignal):Promise<Bundle>{
+    const kind=modelFormat(new Uint8Array(await file.slice(0,10).arrayBuffer()));
+    signal?.throwIfAborted();
+    if(!kind){
+        if(!hasModelService && /\.mxc$/i.test(file.name))throw Error(edition+'暂不支持 MXC，请用 Windows 完整版打开。');
+        throw Error('无法识别 YSM 或 MXC 文件头，请检查文件是否完整。');
+    }
+    // Select a decoder once. A failed checksum, malformed tree or invalid
+    // member must never cause a retry with the other backend.
+    if(hasModelService && (kind==='mxc'||kind==='ysm-v3'||!modern)){
+        const bundle=await normalize(file,false,signal);
+        return {...bundle,name:bundle.name||file.name};
+    }
+    const {files,version,expandedBytes}=await decode(file,signal);
+    if(!hasModelService && ![...files.keys()].some(isManifest))
+        throw Error('此 YSM v'+version+' 不含 ysm.json，旧版模型请使用 Windows 完整版打开。');
+    // Only a validated pre-manifest tree may use the legacy source adapter.
+    // Every packed model remains view-only, even inside a ZIP or a folder.
+    const {source,...preview}=await readFiles(files,file.name.slice(0,-4),signal);
+    return {...preview,format:'YSM v'+version,expandedBytes};
 }
 

@@ -6,14 +6,16 @@ set(CACHE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../native-cache")
 set(UP "${CACHE_DIR}/upstream-native")
 set(YLT "${CACHE_DIR}/yalantinglibs/include")
 set(PHYS "${UP}/modules/physics")
-if(NOT MIMALLOC)
+if(NOT EMSCRIPTEN AND NOT MIMALLOC)
     file(GLOB packages "${CACHE_DIR}/conan/p/b/mimal*/p/lib/mimalloc.lib")
     if(packages)
         list(GET packages 0 mi_lib)
         get_filename_component(MIMALLOC "${mi_lib}/../.." ABSOLUTE)
     endif()
 endif()
-if(MIMALLOC)
+if(EMSCRIPTEN)
+    add_compile_options(-fexceptions -ffp-contract=off)
+elseif(MIMALLOC)
     include_directories("${MIMALLOC}/include/mimalloc-3.6")
     set(MI_TARGET "${MIMALLOC}/lib/mimalloc.lib")
 else()
@@ -24,7 +26,9 @@ else()
     include_directories("${CACHE_DIR}/mimalloc/include")
     set(MI_TARGET mimalloc-static)
 endif()
-add_compile_options(/utf-8 /EHsc /bigobj)
+if(NOT EMSCRIPTEN)
+    add_compile_options(/utf-8 /EHsc /bigobj)
+endif()
 # Match the options pinned by the same upstream commit as the solver.
 file(STRINGS "${UP}/third-party/jolt/conandata.yml" flags REGEX "^    [A-Z0-9_]+: (true|false)$")
 foreach(line IN LISTS flags)
@@ -32,6 +36,16 @@ foreach(line IN LISTS flags)
     set(${CMAKE_MATCH_1} "${CMAKE_MATCH_2}" CACHE BOOL "" FORCE)
 endforeach()
 add_subdirectory("${CACHE_DIR}/JoltPhysics/Build" jolt EXCLUDE_FROM_ALL)
+if(EMSCRIPTEN)
+    # Use the original allocator from this exact checkout. The mimalloc
+    # patch targets native hosts. Leave the patched checkout untouched.
+    execute_process(COMMAND git -C "${CACHE_DIR}/JoltPhysics" show HEAD:Jolt/Core/Memory.cpp
+        OUTPUT_FILE "${CMAKE_CURRENT_BINARY_DIR}/Memory.cpp" COMMAND_ERROR_IS_FATAL ANY)
+    get_target_property(sources Jolt SOURCES)
+    list(FILTER sources EXCLUDE REGEX "Core/Memory.cpp$")
+    set_property(TARGET Jolt PROPERTY SOURCES "${sources}")
+    target_sources(Jolt PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/Memory.cpp")
+endif()
 # Reuse upstream's wire checks. Replace the main mod's absl error boundary
 # with exceptions handled inside this separate JVM bridge.
 file(READ "${UP}/modules/lib-jni/src/physics/compiled_spec.cc" spec)
@@ -40,11 +54,24 @@ string(REPLACE "absl::StatusOr<physics::AssetDesc>" "physics::AssetDesc" spec "$
 string(REPLACE "BufferViewR" "std::span<const uint8_t>" spec "${spec}")
 string(REPLACE "return absl::InvalidArgumentError(" "throw std::invalid_argument(" spec "${spec}")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/compiled_spec.cc" "${spec}")
-add_library(toolbox-physics SHARED bridge.cc "${CMAKE_CURRENT_BINARY_DIR}/compiled_spec.cc"
+if(EMSCRIPTEN)
+    add_executable(toolbox-physics wasm.cc)
+    target_link_options(toolbox-physics PRIVATE -fexceptions --no-entry
+        -sENVIRONMENT=worker -sSINGLE_FILE=1 -sMODULARIZE=1 -sEXPORT_ES6=1
+        -sDYNAMIC_EXECUTION=0 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=268435456
+        -sSTACK_SIZE=2097152 -sFILESYSTEM=0
+        "-sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAPU16,HEAPF32,UTF8ToString"
+        "-sEXPORTED_FUNCTIONS=_malloc,_free")
+    set_target_properties(toolbox-physics PROPERTIES OUTPUT_NAME solver SUFFIX ".mjs")
+else()
+    add_library(toolbox-physics SHARED bridge.cc)
+    target_include_directories(toolbox-physics PRIVATE "$ENV{JAVA_HOME}/include" "$ENV{JAVA_HOME}/include/win32")
+    target_link_libraries(toolbox-physics PRIVATE "${MI_TARGET}" bcrypt psapi advapi32)
+    install(TARGETS toolbox-physics RUNTIME DESTINATION native)
+endif()
+target_sources(toolbox-physics PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/compiled_spec.cc"
     "${PHYS}/src/asset.cc" "${PHYS}/src/debug.cc" "${PHYS}/src/joints.cc" "${PHYS}/src/world.cc")
 target_include_directories(toolbox-physics PRIVATE
     "${PHYS}/include" "${UP}/modules/core/src" "${UP}/modules/proto/include"
-    "${YLT}" "${YLT}/ylt/thirdparty" "${YLT}/ylt/standalone"
-    "$ENV{JAVA_HOME}/include" "$ENV{JAVA_HOME}/include/win32")
-target_link_libraries(toolbox-physics PRIVATE Jolt "${MI_TARGET}" bcrypt psapi advapi32)
-install(TARGETS toolbox-physics RUNTIME DESTINATION native)
+    "${YLT}" "${YLT}/ylt/thirdparty" "${YLT}/ylt/standalone")
+target_link_libraries(toolbox-physics PRIVATE Jolt)

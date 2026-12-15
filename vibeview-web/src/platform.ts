@@ -5,7 +5,10 @@ export const platform=typeof __TOOLBOX_PLATFORM__==='undefined'?'local':__TOOLBO
 export const standalone=platform!=='local';
 export const hasModelService=!standalone;
 export const canExport=hasModelService;
-export const hasJolt=hasModelService;
+declare const __TOOLBOX_JOLT__:boolean;
+export const portableJolt=typeof __TOOLBOX_JOLT__!=='undefined' && __TOOLBOX_JOLT__ &&
+    typeof WebAssembly!=='undefined' && typeof Worker!=='undefined';
+export const hasJolt=portableJolt || hasModelService;
 export const canPickFolder=platform!=='android';
 export const multiSelect=platform!=='android';
 export const modelAccept=hasModelService?'.ysm,.mxc,.zip':'.ysm,.zip,application/zip';

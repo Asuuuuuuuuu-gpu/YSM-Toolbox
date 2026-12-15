@@ -32,7 +32,7 @@ await withPreview(async(call,url)=>{
         async function preview(format,data){
             await page.goto(url);
             requests=0;
-            const packed=format!=='folder'&&format!=='zip';
+            const packed=format==='ysm-v3'||format==='mxc';
             if(format==='folder'){
                 // Emulate the chosen directory using only the test fixture
                 // in memory. Exercise the actual folder -> gallery -> detail UI.

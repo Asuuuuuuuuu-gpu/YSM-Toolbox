@@ -31,6 +31,30 @@ dependencies {
     implementation 'org.joml:joml:1.10.5'
 }
 application { mainClass = 'vibeview.core.InspectModel' }
+
+// Keep the TeaVM toolchain and JVM compatibility shims out of the desktop
+// classpath. Both builds compile the same PhysicsCompiler and upstream parser.
+sourceSets {
+    physicsWeb {
+        java.srcDir '../physics/compiler'
+        compileClasspath += sourceSets.main.output + configurations.compileClasspath
+        runtimeClasspath += sourceSets.main.output + configurations.compileClasspath
+    }
+}
+dependencies {
+    physicsWebImplementation 'org.teavm:teavm-tooling:0.17.1'
+    physicsWebImplementation 'org.teavm:teavm-classlib:0.17.1'
+}
+tasks.register('compilePhysicsWeb', JavaExec) {
+    dependsOn physicsWebClasses
+    classpath = sourceSets.physicsWeb.runtimeClasspath
+    mainClass = 'CompileWeb'
+    maxHeapSize = '2g'
+    def target = file('../physics/build/browser/compiler.mjs')
+    outputs.file target
+    args target
+}
+
 tasks.register('checkPreviewExpression', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath

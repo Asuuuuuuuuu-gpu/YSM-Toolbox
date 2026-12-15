@@ -35,8 +35,7 @@ if(!lite){
     for(const name of ['ysm.dll','toolbox-physics.dll'])copy(join(core,'native',name),'native/'+name);
     copy(join(src,'start-web.bat'),'start-web.bat');
     for(const name of ['DISCLAIMER','readme.txt'])if(existsSync(join(java.dir,name)))license(join(java.dir,name),'JDK-'+name);
-    const physics=join(root,'physics/licenses');
-    for(const name of readdirSync(physics))if(name.endsWith('.txt'))license(join(physics,name),name);
+    license(join(root,'physics/licenses/mimalloc.txt'),'mimalloc.txt');
 }
 let guide=text(join(src,lite?'32位兼容版.txt':'使用说明.txt'));
 if(arch==='arm64'){
@@ -48,7 +47,7 @@ writeFileSync(join(dir,'使用说明.txt'),guide.trimEnd()+'\n\nYSM 工具箱原
 copy(join(root,'LICENSE'),'LICENSE');
 license(join(root,'THIRD_PARTY.md'),'THIRD_PARTY.md');
 for(const name of ['NOTICE.txt','LICENSE.txt'])license(join(build,name),'WebView2-'+name);
-for(const [key,path] of licenseFiles(lite))license(path,key.replace(/^@/,'').replace('/','-')+'.txt');
+for(const [key,path] of licenseFiles())license(path,key.replace(/^@/,'').replace('/','-')+'.txt');
 for(const name of readdirSync(join(src,'licenses')))license(join(src,'licenses',name),name);
 
 const files=filesIn(dir);

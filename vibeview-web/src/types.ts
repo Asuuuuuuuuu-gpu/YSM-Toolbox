@@ -1,6 +1,6 @@
 export type Vec = number[];
 export type Value = number | string | {format:number;bytecode:string};
-export interface Cube { pos:number[]; uv:number[]; pi:number[]; ui:number[] }
+export interface Cube { pos:number[]; uv:number[]; pi:readonly number[]; ui:readonly number[] }
 export interface Bone {name:string; parent:string; pivot:Vec; rotation:Vec; cubes:Cube[]}
 export interface Frame {time:number; pre:Value[]; post:Value[]; smooth:boolean}
 export type Tracks = Partial<Record<'rotation'|'position'|'scale',Frame[]>>;
@@ -57,8 +57,7 @@ export interface Bundle {
     source?:ModelSource;
     expandedBytes?:number;
     warnings?:string[];
-    sounds?:Record<string,File>;
-    packedAudio?:{count:number;load:(signal:AbortSignal)=>Promise<Record<string,File>>};
+    audio?:import('./audio').SoundBank;
     format?:string;
     legacyInnerVersion?:number;
 }

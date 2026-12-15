@@ -3,7 +3,7 @@
 本文记录 Windows x64 公开发行包及后续多平台构建使用的项目。表中的 `lib/`、`native/`、`web/`、`runtime/` 和 `licenses/` 均相对安装目录或便携包根目录。用户无需另行安装下文所列的构建工具。
 
 - Windows ARM64 兼容版使用 ARM64 WebView2 静态加载器，复用 x64 版的 Java 服务和模型原生库。Windows 32位兼容版使用 x86 WebView2 静态加载器。
-- 网页、Android 和 Windows 32位兼容版共用 React、React DOM、Scheduler、Three.js、fflate 和 [@noble/hashes 2.0.1](https://github.com/paulmillr/noble-hashes)（MIT，用于 YSM v1/v2 的 MD5 校验），不分发桌面模型服务、Jolt 或 JRE。许可在网页 `viewer/licenses.txt`、APK 内 `assets/licenses.txt` 和 Windows 包的 `licenses/`。
+- 所有版本共用 React、React DOM、Scheduler、Three.js、fflate 和 [@noble/hashes 2.0.1](https://github.com/paulmillr/noble-hashes)（MIT，用于 YSM v1/v2 的 MD5 校验）。网页、Android 和 32 位兼容版带有独立的 Jolt 物理 Worker，无需桌面 Java 服务或 JRE。许可在网页 `viewer/licenses.txt`、APK 内 `assets/licenses.txt` 和 Windows 包的 `licenses/`。
 - Android 界面使用系统 WebView 和文件选择器。构建使用 [Android 构建工具](https://android.googlesource.com/platform/tools/base/) 的 AAPT2 8.7.3、[D8 / R8](https://r8.googlesource.com/r8/) 8.7.18、[apksig](https://android.googlesource.com/platform/tools/apksig/) 8.7.3 和 [Robolectric android-all](https://repo.maven.apache.org/maven2/org/robolectric/android-all/9-robolectric-4913185-2/) 的 API 28 编译接口。工具与编译接口只在构建机使用。下载地址和 SHA-256 见 `android/build.mjs`。
 
 项目与上游独立维护。各组件沿用自己的版权和许可。查阅全文时，请同时保留包内的 `licenses/`、`runtime/legal/`、各 JAR 的 `META-INF/` 和 YSM JAR 根目录的 `LICENSE`、`NOTICE.md`、`licenses/`。下列清单不能替代这些原文。
@@ -17,6 +17,8 @@
 | [Yes Steve Model 物理分支](https://github.com/YesSteveModel/YesSteveModel/tree/967b8cd089b8c5e9b80975d2995fb9b3903f5d57) | `967b8cd`。从物理配置解析、简单规格展开、绑定姿势、校验及编译代码生成 `ysm-jolt-physics.jar`。适配独立环境下的骨骼输入和 QuickBuffers 包名，移除游戏资源创建入口 | Apache-2.0，`licenses/YesSteveModel.txt` 及物理 JAR 内 `META-INF/LICENSE-YesSteveModel.txt` |
 | [YesSteveModel-Native 物理分支](https://github.com/YesSteveModel/YesSteveModel-Native/tree/f8947a263be820384f9520fc3bdebb7190b90af6) | `f8947a2`。取物理模块、规格解码器及依赖补丁。改用独立 JNI 接口和异常边界，编入 `toolbox-physics.dll` | Apache-2.0，`licenses/YesSteveModel-Native.txt` |
 | [Jolt Physics 5.7.0](https://github.com/jrouwe/JoltPhysics/tree/cf16769bb0ede9c45d57d06068ff0689e9702f5c) | 刚体、碰撞与关节求解，采用上游物理分支锁定的补丁和编译选项 | MIT，`licenses/JoltPhysics.txt` |
+| [TeaVM 0.17.1](https://github.com/konsoletyper/teavm/blob/0.17.1/LICENSE) | 将同一 Java 物理编译器、Gson、QuickBuffers、JOML 等所需代码构建为独立浏览器模块。只替换 QuickBuffers 字节访问和 JOML 反射探测 | Apache-2.0，依赖许可见下文及 [浏览器许可](physics/licenses/browser/) |
+| [Emscripten 4.0.19](https://github.com/emscripten-core/emscripten/tree/4.0.19) | 编译物理求解器与浏览器接口。模块中包含运行时和 C/C++ 库代码 | [Emscripten](physics/licenses/browser/Emscripten.txt)、[musl](physics/licenses/browser/musl.txt)、[libc++](physics/licenses/browser/libcxx.txt)、[libc++abi](physics/licenses/browser/libcxxabi.txt) |
 | [yaLanTingLibs 0.6.1](https://github.com/alibaba/yalantinglibs/tree/8c1f2ea927a5a879046067a686599f825a370858) | 物理规格协议解码，套用上游补丁 | Apache-2.0 及上游 NOTICE，`licenses/yalantinglibs.txt`、`licenses/yalantinglibs-NOTICE.txt` |
 | [mimalloc 3.6.0](https://github.com/microsoft/mimalloc/tree/v3.6.0) | 静态链接到物理库的内存分配器 | MIT，`licenses/mimalloc.txt` |
 

@@ -139,13 +139,15 @@ test('single source, single sealed package, and multiple sealed packages inside 
     });
     const source=await readEntry(archive({'./ysm.json':manifest,'readme':'ok'}));
     assert.equal(source.source.name,'合集');
-    const sealed=await readEntry(archive({'sub/sealed.ysm':'local'}));
+    const header='\ufeffYSGP\n';
+    const sealed=await readEntry(archive({'sub/sealed.ysm':header+'local'}));
     assert.equal(sealed.name,'sealed.ysm');assert.equal(sealed.source,undefined);
-    const {entries}=await readEntry(archive({'one/abc.ysm':'A','two/abc.ysm':'B'}));
+    const {entries}=await readEntry(archive({'one/abc.ysm':header+'A','two/abc.ysm':header+'B'}));
     assert.equal(entries.length,2);
     assert.equal(requests.length,1);
     await readEntry(entries[1]);
-    assert.deepEqual(requests,[['/api/normalize','local'],['/api/normalize','B']]);
+    // Blob.text() strips the byte-order mark.
+    assert.deepEqual(requests,[['/api/normalize','YSGP\nlocal'],['/api/normalize','YSGP\nB']]);
 });
 
 test('ZIP rejects ambiguous, escaping or empty layouts before model compilation',async()=>{

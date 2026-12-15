@@ -2,21 +2,8 @@ const path=require('node:path');
 const {chromium}=require(require.resolve('playwright-core',{paths:[__dirname,path.resolve(__dirname,'../.build-tools/browser')]}));
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const {spawn}=require('node:child_process');
-const {createInterface}=require('node:readline');
 const {setTimeout:delay}=require('node:timers/promises');
 const base=path.resolve(__dirname,'..');
-function serverUrl(server){
-    return new Promise((resolve,reject)=>{
-        const timeout=setTimeout(()=>reject(Error('Local server did not start')),15000);
-        server.once('error',reject);
-        server.once('exit',code=>{clearTimeout(timeout);reject(Error('Local server exited '+code))});
-        createInterface({input:server.stdout}).on('line',line=>{
-            const match=line.match(/YSM Toolbox (http:\/\/127\.0\.0\.1:\d+)/);
-            if(match){clearTimeout(timeout);resolve(match[1])}
-        });
-    });
-}
 async function load(page,url,name,source){
     await page.goto(url);
     await page.locator(typeof source==='string'&&fs.statSync(source).isDirectory()?'input[webkitdirectory]':'input[accept]').setInputFiles(source);
@@ -24,15 +11,9 @@ async function load(page,url,name,source){
     await page.getByRole('heading',{name,exact:true}).waitFor({timeout:60000});
 }
 
-async function run(){
-
-    const server=spawn(process.env.JAVA_HOME?path.join(process.env.JAVA_HOME,'bin/java.exe'):'java',[
-        '-Dfile.encoding=UTF-8','-cp','vibeview-core/build/install/vibeview-core/lib/*',
-        'vibeview.core.PreviewServer','vibeview-core/native/ysm.dll','vibeview-web/dist','0'
-    ],{cwd:base,windowsHide:true,stdio:['ignore','pipe','inherit']});
+async function run(url,standalone){
     let browser;
     try{
-        const url=await serverUrl(server);
         browser=await chromium.launch({executablePath:process.env.EDGE_PATH||'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true,
             args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
         const page=await browser.newPage({viewport:{width:1280,height:850},acceptDownloads:true});
@@ -42,31 +23,47 @@ async function run(){
         page.on('response',async response=>{
             if(response.status()>=400&&response.url().includes('/api/'))console.error(response.status(),await response.text());
         });
-        const frames=[],closed=[],opened=[];
-        page.on('request',req=>{
-            if(req.url().includes('/api/physics/step/')){
-                const body=req.postDataBuffer();
-                frames.push(Array.from({length:5},(_,i)=>body.readFloatLE(4*i)));
-            }
-            if(req.url().includes('/api/physics/close/'))closed.push(req.url());
-            if(req.url().endsWith('/api/physics/open'))opened.push(req.url());
+        const requests=[],opened=[],closed=[];
+        page.on('worker',worker=>{
+            if(!worker.url().includes('physicsWorker-'))return;
+            opened.push(worker.url());
+            worker.on('close',()=>closed.push(worker.url()));
         });
+        page.on('request',req=>{
+            if(req.url().includes('/api/physics/') || standalone && req.url().includes('/api/'))requests.push(req.url());
+        });
+        // Keep only the frame header, without the model's bone transforms.
+        await page.addInitScript(()=>{
+            window.sentFrames=[];
+            const post=Worker.prototype.postMessage;
+            Worker.prototype.postMessage=function(data,...rest){
+                if(data instanceof Float32Array)window.sentFrames.push([...data.subarray(0,5)]);
+                return post.call(this,data,...rest);
+            };
+        });
+        const frameCount=()=>page.evaluate(()=>window.sentFrames.length);
         const mode=name=>page.getByRole('radio',{name:name+'模式'});
         const angle=()=>page.locator('.jolt-angle output').evaluate(el=>parseFloat(el.textContent));
         const ready=async()=>{
             await page.locator('.jolt-angle,.jolt-panel [role=alert]').first().waitFor();
             const info=await page.locator('.jolt-panel').innerText();
             console.log(info);
-            assert.match(info,/25 条链.*12 个碰撞体/);
+            // Baked MXC retains solver bodies and joints, not the source chains.
+            if(!/\.mxc$/i.test(sample))assert.match(info,/25 条链.*12 个碰撞体/);
             assert.match(info,/46 根动态骨骼.*83 个刚体.*46 个关节/);
         };
         const sample=process.argv[2]||path.join(process.env.USERPROFILE,'Downloads/homewool_phys.zip');
+        const packed=/\.(ysm|mxc)$/i.test(sample);
         await load(page,url,'羊毛毛毛~',sample);
         assert(await mode('阅览').isChecked());
         assert.equal(opened.length,0);
-        await page.locator('.export-open').click();
-        await page.getByText(/MXC 导出会编译并回读校验物理定义/).waitFor();
-        await page.keyboard.press('Escape');
+        if(standalone)assert.equal(await page.locator('.export-open').count(),0);
+        else if(packed)assert(await page.locator('.export-open').isDisabled(),'封装模型应当只读');
+        else{
+            await page.locator('.export-open').click();
+            await page.getByText(/MXC 导出会编译并回读校验物理定义/).waitFor();
+            await page.keyboard.press('Escape');
+        }
         await mode('物理').check();
         await ready();
         await delay(1200);
@@ -76,7 +73,7 @@ async function run(){
         const dir=path.join(base,'exports/界面预览');
         fs.mkdirSync(dir,{recursive:true});
         await page.screenshot({path:path.join(dir,'羊毛物理.png')});
-        assert(frames.some(f=>f[4]===1));
+        assert(await page.evaluate(()=>window.sentFrames.some(f=>f[4]===1)));
         const stage=await page.locator('canvas').boundingBox();
         const x=stage.x+stage.width/2, y=stage.y+stage.height/2;
         const angles=[],speeds=[];
@@ -95,6 +92,7 @@ async function run(){
         await page.waitForFunction(()=>[...document.querySelectorAll('footer output')].every(v=>Number(v.textContent)===0));
         await delay(300);
         const peak=Math.max(...angles);
+        const frames=await page.evaluate(()=>window.sentFrames);
         console.log({frames:frames.length,rest,peak,settled:await angle(),speed:speeds[2]});
         assert(frames.some(f=>Math.abs(f[1])>.05 && Math.abs(f[2])>.03));
         assert(speeds.some(s=>s[0]>.1) && speeds.some(s=>s[0]<-.1));
@@ -107,22 +105,25 @@ async function run(){
         await ready();
         await page.getByRole('button',{name:'暂停',exact:true}).click();
         await delay(350);
-        const n=frames.length;
+        const n=await frameCount();
         await page.getByLabel('显示碰撞体').uncheck();
         await page.getByLabel('显示碰撞体').check();
         await delay(260);
-        assert.equal(frames.length,n);
+        assert.equal(await frameCount(),n);
         await mode('阅览').check();
         await delay(300);
         assert.equal(await page.locator('.jolt-panel').count(),0);
         assert.equal(opened.length,3);
         assert.equal(closed.length,opened.length);
+        assert.deepEqual(requests,[]);
         console.log('Released',closed.length,'worlds');
+        assert.deepEqual(errors,[]);
+        if(packed)return;
         // Export to memory, then exercise both raw container import paths.
         const {zipSync,unzipSync}=require('../vibeview-web/node_modules/fflate');
         const files=unzipSync(fs.readFileSync(sample));
         const upload=Buffer.from(zipSync({model:files},{level:1}));
-        for(const format of ['ysm-v1','ysm-v2']){
+        for(const format of standalone?[]:['ysm-v1','ysm-v2']){
             const item=await page.request.post(url+'/api/export/'+format,{data:upload});
             if(!item.ok())throw Error(await item.text());
             await page.locator('input[accept]').first().setInputFiles({
@@ -140,12 +141,15 @@ async function run(){
         await page.locator('.viewer-title b',{hasText:'bad-physics.zip'}).waitFor();
         await mode('物理').check();
         await page.locator('.jolt-panel [role=alert]').waitFor();
+        assert.match(await page.locator('.jolt-panel [role=alert]').innerText(),/no-such-bone/);
         await mode('阅览').check();
         assert(await page.locator('canvas').isVisible());
         assert.deepEqual(errors,[]);
     }finally{
         if(browser)await browser.close();
-        server.kill();
     }
 }
-run().catch(error=>{console.error(error);process.exitCode=1});
+const root=process.argv[3];
+const standalone=!!root && !root.endsWith('/dist');
+const {withPreview}=require('../vibeview-web/tools/preview.mjs');
+withPreview((_,url)=>run(url,standalone),root).catch(error=>{console.error(error);process.exitCode=1});

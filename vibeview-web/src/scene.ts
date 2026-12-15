@@ -2,6 +2,7 @@ import type {Tint} from './feedback';
 import {aliases,type PoseFrame} from './pose';
 import {JoltSession,type JoltStatus} from './jolt';
 import {hasJolt} from './platform';
+import {openPhysics} from '@toolbox/physics';
 import {previewAssets} from './modelDefaults';
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
@@ -132,7 +133,7 @@ export class Viewport {
     private rig?:JoltSession;
     startJolt(config:NonNullable<Target['physics']>,report:(status:JoltStatus)=>void,game:boolean){
         if(!hasJolt)return;
-        const session=this.rig=new JoltSession(this.model,this.nodes,this.bones,config,report,game);
+        const session=this.rig=new JoltSession(this.model,this.nodes,this.bones,config,report,game,openPhysics);
         return ()=>{
             session.dispose();
             if(this.rig===session)this.rig=undefined;

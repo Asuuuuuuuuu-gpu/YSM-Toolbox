@@ -3,7 +3,6 @@
 import {md5} from '@noble/hashes/legacy.js';
 import {edition} from './platform.ts';
 import {archivePath,maxBytes,maxMembers,memberFile,modelFormat} from './archive.ts';
-import {materialize} from './desktop.ts';
 
 const stride=4*1024*1024;
 const badData=()=>new Error('YSM 文件不完整或内容已损坏，请检查原文件。');
@@ -11,10 +10,11 @@ const utf8=new TextDecoder('utf-8',{fatal:true});
 type Bytes=Uint8Array<ArrayBuffer>;
 
 // Equivalent to new Random(ByteBuffer.wrap(md5(payload)).getLong(8)).nextBytes(key).
-async function memberKey(payload:Bytes):Promise<Bytes>{
+async function memberKey(payload:Bytes,signal?:AbortSignal):Promise<Bytes>{
     const hash=md5.create();
     for(let at=0;at<payload.length;at+=stride){
         if(at)await new Promise<void>(resolve=>setTimeout(resolve,0));
+        signal?.throwIfAborted();
         hash.update(payload.subarray(at,at+stride));
     }
     const digest=hash.digest();
@@ -47,7 +47,7 @@ function memberPath(bytes:Bytes,version:number){
     return archivePath(name,'YSM');
 }
 
-async function expand(payload:Bytes,path:string,remaining:number,lastModified:number){
+async function expand(payload:Bytes,path:string,remaining:number,lastModified:number,signal?:AbortSignal){
     if(typeof DecompressionStream==='undefined')throw Error('此浏览器无法解压 YSM，请更新浏览器或系统 WebView。');
     // The format does not store an uncompressed size. Bound actual output.
     const reader=new Blob([payload]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
@@ -56,6 +56,10 @@ async function expand(payload:Bytes,path:string,remaining:number,lastModified:nu
     try{
         for(;;){
             const chunk=await reader.read().catch(()=>{throw badData()});
+            if(signal?.aborted){
+                await reader.cancel();
+                signal.throwIfAborted();
+            }
             if(chunk.done)break;
             size+=chunk.value.byteLength;
             if(size>remaining){
@@ -68,10 +72,10 @@ async function expand(payload:Bytes,path:string,remaining:number,lastModified:nu
     return memberFile(path,chunks,lastModified);
 }
 
-export async function readLegacyArchive(file:File){
+export async function readLegacyArchive(file:File,signal?:AbortSignal){
+    signal?.throwIfAborted();
     if(file.size>maxBytes)throw Error('YSM 超过 256 MiB。');
-    // Desktop grants expose a metadata-only File until the first full read.
-    file=await materialize(file);
+    // The host has already converted any desktop grant into a real File.
     const head=new Uint8Array(await file.slice(0,24).arrayBuffer());
     const format=modelFormat(head);
     if(format==='mxc')throw Error(edition+'暂不支持 MXC，请用 Windows 完整版打开。');
@@ -88,6 +92,7 @@ export async function readLegacyArchive(file:File){
             start=cursor;
             const end=Math.min(file.size,start+Math.max(stride,n));
             window=new Uint8Array(await file.slice(start,end).arrayBuffer());
+            signal?.throwIfAborted();
             if(window.length!==end-start)throw badData();
         }
         const at=cursor-start;
@@ -105,6 +110,7 @@ export async function readLegacyArchive(file:File){
     const files=new Map<string,File>();
     let remaining=maxBytes;
     while(cursor<file.size){
+        signal?.throwIfAborted();
         if(files.size>=maxMembers)throw Error('YSM 内文件数量超过 10000。');
         const length=await u32();
         if(!length || length>8192)throw Error('YSM 内文件名长度异常。');
@@ -115,8 +121,8 @@ export async function readLegacyArchive(file:File){
         const field=await take(version===2?32:16);
         const iv=await take(16);
         const payload=await take(size);
-        const key=version===1?field:await decrypt(field,await memberKey(payload),iv);
-        const member=await expand(await decrypt(payload,key,iv),path,remaining,file.lastModified);
+        const key=version===1?field:await decrypt(field,await memberKey(payload,signal),iv);
+        const member=await expand(await decrypt(payload,key,iv),path,remaining,file.lastModified,signal);
         files.set(path,member);
         remaining-=member.size;
     }

@@ -56,7 +56,9 @@ final class PreviewExpression {
                 && control.operator() == ProgramNode.ControlOperator.RETURN && control.value().isPresent()) {
                 root = control.value().get();
             }
-            if (!(root instanceof ProgramNode.Assignment) && append(root, out, 0)) return out.toString();
+            // A bone channel may assign and return a value in one expression.
+            // Use the same validated assignment targets as nested expressions.
+            if (append(root, out, 0)) return out.toString();
         }
         var encoded = decoded.encoded();
         return Map.of("format", encoded.formatId(), "bytecode",

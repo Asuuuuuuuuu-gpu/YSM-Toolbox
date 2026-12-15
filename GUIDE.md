@@ -4,14 +4,14 @@
 
 在 Windows 上运行安装程序或完整解压便携包后启动 `YSMToolbox.exe`。使用浏览器有两种方式。
 
-- [GitHub Pages 网页轻量版](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/viewer/)直接在浏览器中处理文件。下文的导出和 Jolt 功能需要桌面模型服务。
+- [GitHub Pages 网页轻量版](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/viewer/)直接在浏览器中处理文件。公开站点的功能以站上版本为准。下文将 v0.1.8 开发版新增功能单独列出。
 - Windows 完整版可双击应用目录的 `start-web.bat`，访问 [本机网页](http://127.0.0.1:17841/)。它与客户端共用本机模型服务。关闭命令窗口即可停止服务。
 
 ## v0.1.8 开发版离线读取
 
 Android 轻量版点「打开模型」，选择本机源模型 ZIP 或 `.ysm`。网页与 Windows 32位兼容版也支持文件夹。模型包应含 `ysm.json`，YSM v1 和 v2 只读打开，格式显示在「模型资源」中。文件在设备内处理，不会上传或写出源文件。包体和展开内容各限 256 MiB，最多 10,000 个成员。
 
-YSM v3、MXC、没有 `ysm.json` 的旧模型、导出和 Jolt 刚体仍需 Windows 完整版。安卓选择器一次打开一个文件，需要支持 WebGL 2、Web Crypto 和流式解压的新版系统 WebView。
+在启用 WebAssembly 和 Web Worker 的新版 WebView 或浏览器中，v0.1.8 的各端构建都能在游戏与物理模式启动 Jolt。进入相应模式才加载求解器。YSM v3、MXC、没有 `ysm.json` 的旧模型和导出仍需 Windows 完整版。安卓选择器一次打开一个文件，需要支持 WebGL 2、Web Crypto 和流式解压的新版系统 WebView。
 
 ## 首页与立绘
 

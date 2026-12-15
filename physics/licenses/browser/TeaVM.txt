@@ -1,0 +1,12 @@
+The portable physics compiler includes the JavaScript runtime and selected
+class library code from TeaVM 0.17.1 (https://github.com/konsoletyper/teavm),
+Gson 2.10.1 (https://github.com/google/gson), fastutil 8.5.9
+(https://github.com/vigna/fastutil), and the QuickBuffers runtime distributed
+by Yes Steve Model (https://github.com/HebiRobotics/QuickBuffers).
+
+These components are distributed under the Apache License, Version 2.0.
+The full text accompanies this distribution. The browser adapter substitutes
+byte-array access for the JVM-only QuickBuffers Unsafe operations, and uses
+the same YSM standalone parser and schema as the Windows desktop service.
+The JOML reflection probe is replaced by a fixed capability flag. JOML's
+MIT license is included separately.

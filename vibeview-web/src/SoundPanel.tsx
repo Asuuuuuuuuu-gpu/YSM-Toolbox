@@ -3,8 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import type {Runtime} from './runtime';
 import type {SoundCommand} from './feedback';
 import {layerSoundScope} from './layers';
-import type {SoundFiles} from './audio';
-import type {Bundle} from './types';
+import type {SoundBank,SoundFiles} from './audio';
 
 // Only a Blob from the selected model can supply audio. Never resolve a
 // model's script arguments as a browser URL, local path or remote resource.
@@ -27,7 +26,7 @@ class SoundPlayer {
         this.loading.clear();
         for(const key of this.voices.keys())this.release(key);
     }
-    async apply(command:SoundCommand,files:SoundFiles|Promise<SoundFiles>,error:(message:string)=>void){
+    async apply(command:SoundCommand,files:Promise<SoundFiles>,error:(message:string)=>void){
         const {op,scope,id,name,mode,volume,pitch}=command;
         if(op==='clear'){
             for(const [key,v] of this.voices)if(v.scope===scope)this.release(key);
@@ -76,17 +75,16 @@ class SoundPlayer {
     }
 }
 
-export function SoundPanel({state,bundle,active}:{state:Runtime;bundle:Bundle;active:boolean}){
+export function SoundPanel({state,audio,active}:{state:Runtime;audio:SoundBank;active:boolean}){
     const [on,setOn]=useState(false);
     const [error,setError]=useState('');
     const [loading,setLoading]=useState(false);
     const [visible,setVisible]=useState(!document.hidden);
     const [player]=useState(()=>new SoundPlayer());
-    const bank=useRef<SoundFiles|Promise<SoundFiles>|undefined>(undefined);
+    const bank=useRef<Promise<SoundFiles>|undefined>(undefined);
     const pendingStart=useRef<SoundCommand[]>([]);
     const last=useRef(state.feedback);
     const {session,feedback,layers,controllers}=state;
-    const {sounds,packedAudio}=bundle;
     useEffect(()=>{
         function visibility(){setVisible(!document.hidden)}
         document.addEventListener('visibilitychange',visibility);
@@ -95,21 +93,19 @@ export function SoundPanel({state,bundle,active}:{state:Runtime;bundle:Bundle;ac
     useEffect(()=>{
         if(!on || !active || !visible)return;
         const request=new AbortController();
-        if(packedAudio){
-            setLoading(true);
-            const pending=packedAudio.load(request.signal);
-            bank.current=pending;
-            pending.then(()=>{
-                if(!request.signal.aborted)setLoading(false);
-            },e=>{
-                if(request.signal.aborted)return;
-                setLoading(false);
-                setOn(false);
-                setError(e instanceof Error?e.message:'无法载入封装音效');
-            });
-        }else bank.current=sounds;
+        setLoading(true);
+        const pending=audio.load(request.signal);
+        bank.current=pending;
+        pending.then(()=>{
+            if(!request.signal.aborted)setLoading(false);
+        },e=>{
+            if(request.signal.aborted)return;
+            setLoading(false);
+            setOn(false);
+            setError(e instanceof Error?e.message:'无法载入模型音效');
+        });
         return ()=>{request.abort();bank.current=undefined;player.clear()};
-    },[player,on,active,visible,sounds,packedAudio]);
+    },[player,on,active,visible,audio]);
     useEffect(()=>{
         const fresh=last.current!==feedback;
         last.current=feedback;
@@ -144,7 +140,7 @@ export function SoundPanel({state,bundle,active}:{state:Runtime;bundle:Bundle;ac
     },[player,on,active,visible,feedback,layers,controllers,session.mode,session.playing,session.age]);
     return <>
         <label className="check"><input type="checkbox" checked={on} onChange={e=>{setOn(e.target.checked);setError('')}}/>
-            预览模型音效 · {packedAudio?.count??Object.keys(sounds??{}).length} 个音效</label>
+            预览模型音效 · {audio.count} 个音效</label>
         {on&&loading&&<small role="status">正在载入音效…</small>}
         {error&&<small role="status">{error}</small>}
     </>;

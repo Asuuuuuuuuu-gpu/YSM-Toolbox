@@ -52,9 +52,12 @@ public final class PreviewExpressionCheck {
             if (!name.equals(PreviewExpression.read(EncodedProgramMapper.toProto(read))))
                 throw new AssertionError("Lost variable read: " + name);
         }
+        var channel = frontend.compile("v.bv=math.cos(q.anim_time)*2", MolangFrontend.SourceMode.EXPRESSION, location).program();
+        if (!"(v.bv=(math.cos(query.anim_time)*2.0))".equals(PreviewExpression.read(EncodedProgramMapper.toProto(channel))))
+            throw new AssertionError("Lost assignment in a bone channel");
         var write = frontend.compile("v.x=8;", MolangFrontend.SourceMode.INSTRUCTION, location).program();
-        if (!(PreviewExpression.read(EncodedProgramMapper.toProto(write)) instanceof Map<?,?> fallback)
-            || !fallback.containsKey("bytecode")) throw new AssertionError("Unsupported program lost");
+        if (!"(v.x=8.0)".equals(PreviewExpression.read(EncodedProgramMapper.toProto(write))))
+            throw new AssertionError("Lost a single assignment");
         var timeline = frontend.compile("t.h=q.health/q.max_health;v.x=t.h;roaming.last=v.x;",
             MolangFrontend.SourceMode.INSTRUCTION, location).program();
         var clip = AnimationProto.newBuilder().setName("demo").setLength(20)

@@ -6,9 +6,8 @@ import {options,temp} from '../tools/project.mjs';
 import {pixel,withPreview} from '../vibeview-web/tools/preview.mjs';
 import {maxBytes,modelFormat} from '../vibeview-web/src/archive.ts';
 import {packageSource} from '../vibeview-web/src/exportModel.ts';
-import {openFile,readFiles} from '../vibeview-web/src/raw.ts';
-import {readLegacyArchive} from '../vibeview-web/src/legacyArchive.ts';
-import {soundFiles} from '../vibeview-web/src/audio.ts';
+import {openFile} from '../vibeview-web/src/raw.ts';
+import {compareReaders} from '../vibeview-web/tools/reader-parity.mjs';
 
 const args=options([],['expect-mxc-physics','check-v3','compare-readers'],['model','package']);
 process.env.YSM_TEST_PACKAGE=realpathSync(args.package);
@@ -34,33 +33,6 @@ async function physics(call,player){
         }
         console.log('Jolt',world.dynamic.length,'根动态骨骼',world.bodies,'个刚体',world.joints,'个关节，8 帧通过');
     }finally{await call('physics/close/'+world.id)}
-}
-
-async function compareReaders(call,packed,desktop){
-    const {files}=await readLegacyArchive(new File([packed],'test.ysm'));
-    const local=await readFiles(files);
-    const keys=value=>Object.keys(value??{}).sort();
-    assert.deepEqual(local.targets.map(t=>t.id).sort(),desktop.targets.map(t=>t.id).sort());
-    for(const target of local.targets){
-        const other=desktop.targets.find(item=>item.id===target.id);
-        for(const key of ['animations','geometry','textures','controllers'])assert.deepEqual(keys(target[key]),keys(other[key]),target.id+'/'+key);
-        for(const [name,bones] of Object.entries(target.geometry)){
-            const names=list=>list.map(b=>b.name).sort();
-            assert.deepEqual(names(bones),names(other.geometry[name]),target.id+'/'+name);
-        }
-        for(const [name,clip] of Object.entries(target.animations)){
-            const rhs=other.animations[name],id=target.id+'/'+name;
-            assert(Math.abs(clip.duration-rhs.duration)<.0001,id+' duration');
-            assert.equal(!!clip.loop,!!rhs.loop,id+' loop');
-            assert.equal(!!clip.hold,!!rhs.hold,id+' hold');
-            assert.deepEqual(keys(clip.bones),keys(rhs.bones),id+' tracks');
-            assert.deepEqual(clip.soundEffects??[],rhs.soundEffects??[],id+' sound');
-        }
-    }
-    // The desktop service transcodes Vorbis into Opus. Compare names, not encoded bytes.
-    const audio=desktop.soundCount?soundFiles(await (await call('audio',packed)).formData(),desktop.soundCount):{};
-    assert.deepEqual(keys(local.sounds),keys(audio));
-    console.log('本机服务与轻量版对照通过',local.targets.length,'个目标',keys(audio).length,'个音效');
 }
 
 await withPreview(async call=>{
@@ -92,6 +64,9 @@ await withPreview(async call=>{
         }else if(player.physics?.json || player.physics?.compiled)await physics(call,player);
         else if(format!=='mxc' || args['expect-mxc-physics'])throw Error(format+' 未检测到物理定义');
         else console.warn('此构建的 MXC 未检测到物理定义');
-        if(args['compare-readers'] && ['ysm-v1','ysm-v2'].includes(format))await compareReaders(call,packed,parsed);
+        if(args['compare-readers'] && ['ysm-v1','ysm-v2'].includes(format)){
+            const local=await compareReaders(call,packed,parsed);
+            await physics(call,local.targets.find(t=>t.id==='player'));
+        }
     }
 },undefined,temp('desktop','打包自检-'));

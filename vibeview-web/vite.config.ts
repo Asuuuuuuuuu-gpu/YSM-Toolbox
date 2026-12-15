@@ -1,14 +1,20 @@
 import {defineConfig} from 'vite';
 import {readdir} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 
 export default defineConfig(({mode})=>{
     const platform=mode==='pages'||mode==='android'||mode==='win32'?mode:'local';
     const standalone=platform!=='local';
+    const modules=['compiler.mjs','solver.mjs'].map(name=>existsSync(join(import.meta.dirname,'../physics/build/browser',name)));
+    const portable=modules.every(Boolean);
+    if(!portable && modules.some(Boolean))throw Error('缺少部分物理模块，请完成 physics/build-browser.mjs 构建');
+    if(!portable)console.warn('未构建浏览器物理模块，仅 Windows 完整版可用 Jolt。');
     return {
         base:standalone?'./':'/',
         publicDir:standalone?false:'public',
-        define:{__TOOLBOX_PLATFORM__:JSON.stringify(platform)},
+        define:{__TOOLBOX_PLATFORM__:JSON.stringify(platform),__TOOLBOX_JOLT__:portable},
+        resolve:{alias:{'@toolbox/physics':join(import.meta.dirname,'src',portable?'browserPhysics.ts':'physicsBackend.ts')}},
         plugins:[{name:'standalone-privacy',transformIndexHtml(){
             if(!standalone)return;
             return [{tag:'meta',injectTo:'head-prepend',attrs:{

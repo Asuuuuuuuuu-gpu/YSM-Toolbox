@@ -1,5 +1,5 @@
 import {BatchDialog} from './BatchDialog';
-import {canExport,hasModelService,supportedModels} from './platform';
+import {canExport,supportedModels} from './platform';
 import {Backdrop} from './Backdrop';
 import type {Preferences} from './desktop';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
@@ -28,7 +28,9 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
     const group=contents && 'entries' in contents?contents.entries:undefined;
     const [error,setError]=useState('');
     const interaction=useRef({hover:false,focus:false,selected});
-    const [draw,setDraw]=useState<{step:(delta:number)=>void}>();
+    // A draw callback captures the entire decoded model. A ref lets cleanup
+    // release it immediately without queueing a React update on an unmounted card.
+    const draw=useRef<((delta:number)=>void)|undefined>(undefined);
     const target=bundle && initialTarget(bundle);
     const actions=useMemo(()=>target&&catalogActions(target,bundle?.previewAnimation),[target,bundle]);
     // Playback belongs to the card, not to the WebGL context. The latter is
@@ -48,10 +50,10 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
         interaction.current.selected=selected;
         if(!active){
             interaction.current.hover=interaction.current.focus=false;
-            // Hidden lightweight galleries should not pin a full page of decoded
+            // Hidden galleries should not pin a full page of decoded
             // archives in addition to the shared, size-bounded cache.
             // Paused cards keep their exact frame across a round trip to the viewer.
-            if(!hasModelService && playing)setContents(undefined);
+            if(playing)setContents(undefined);
         }
     },[selected,active,playing]);
     useEffect(()=>{
@@ -100,24 +102,24 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
                     render();
                 };
                 step(0);
-                setDraw({step});
+                draw.current=step;
             }catch(reason){if(!canceled)setError(message(reason))}
         });
         return ()=>{
             canceled=true;
-            setDraw(undefined);
+            draw.current=undefined;
             view?.dispose();
         };
     },[active,visible,bundle,error,queue,actions,target,player]);
     useEffect(()=>{
-        if(!active || !visible || !playing || !draw || error)return;
+        if(!active || !visible || !playing || !bundle || error)return;
         return animate(delta=>{
-            try{draw.step(delta)}catch(reason){setError(message(reason))}
+            try{draw.current?.(delta)}catch(reason){setError(message(reason))}
         },()=>{
             const {hover,focus,selected}=interaction.current;
             return 1000/(hover||focus||selected?30:15);
         });
-    },[active,visible,playing,draw,error]);
+    },[active,visible,playing,bundle,error]);
     const format=bundle?.format??entry.kind;
     const art=bundle?.catalog;
     const name=art?.displayName?.trim()||bundle?.name?.trim()||entry.label;

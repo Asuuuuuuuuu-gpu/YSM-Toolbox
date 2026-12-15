@@ -2,6 +2,22 @@
 
 开发时先按[技术说明](../TECHNICAL.md)从同版发行包恢复依赖。日常运行使用工程内的 `vibeview-core/libs/ysm-jolt-physics.jar` 和 `vibeview-core/native/toolbox-physics.dll`。只需启动 [YSM工具箱](../README.md)。以下命令用于开发、复测和升级，均从 `VibeView` 目录运行。
 
+## 构建共用物理模块
+
+网页、Windows 与 Android 共用 `PhysicsCompiler` 和 [session.h](session.h)。TeaVM 将 Java 配置解析、校验与绑定姿势编译成 JavaScript。Emscripten 把上游求解器与规格解码器编译为 WebAssembly。两个模块都嵌入独立的 `physicsWorker-*.js`，按需加载，无须单独下载 WASM 或连接模型服务器。
+
+按下文准备上游代码，再激活 [Emscripten SDK](https://github.com/emscripten-core/emsdk) 4.0.19，使用 JDK 17、Python、CMake 和 Ninja。首次运行 Gradle 需要获取 TeaVM 0.17.1，之后可以给 `build-browser.mjs` 加 `--offline`。未设置 `EMSDK` 时可用 `--emscripten` 指定包含 `emcmake.py` 的目录。
+
+```powershell
+node physics/prepare.mjs
+node physics/build-browser.mjs
+npm.cmd --prefix vibeview-web run build:pages
+```
+
+生成的 `physics/build/browser/compiler.mjs` 和 `solver.mjs` 不进入源码库。二者都缺失时，可调试无 WebAssembly 的前端，Windows 完整版会调用本机服务。只缺一个时 Vite 报错。多平台打包要求四种构建的物理 Worker 摘要一致。
+
+[compiler](compiler/) 中的两个小型兼容类仅用于 TeaVM 编译。它们让 QuickBuffers 直接读取字节数组，并固定 JOML 的 FMA 探测结果。求解器保留上游物理补丁，WebAssembly 使用对应提交原版 Jolt 内存分配器，Windows 原生模块继续使用 mimalloc。两种适配层均由 [session.h](session.h) 执行步进、越界检查、瞬移复位和调试快照。
+
 ## 回归验证
 
 使用 JDK 17、Node.js 22.18 或更高版本和 Windows x64。浏览器用例需要 Edge，以及项目或 `.build-tools/browser` 中的 `playwright-core`。如果 Edge 位于其他目录，设置 `EDGE_PATH`。样例自行放在本机，测试不会修改 ZIP。
@@ -13,13 +29,15 @@ $sample = Join-Path $env:USERPROFILE 'Downloads\homewool_phys.zip'
 npm.cmd --prefix vibeview-web test
 npm.cmd --prefix vibeview-web run build
 node physics/test-browser.cjs "$sample"
+node physics/test-browser.cjs "$sample" vibeview-web/dist-pages
 # 可选。每次在 physics/build 中生成独立的逐帧 CSV
 $trace = Join-Path $PWD "physics\build\jolt-$(Get-Date -Format yyyyMMdd-HHmmss).csv"
 .\vibeview-core\gradlew.bat -p vibeview-core checkJolt "-PphysicsSample=$sample" "-PphysicsTrace=$trace"
+node physics/test-portable.mjs "$sample" "$trace"
 ```
 
 - `checkJolt` 检查三轴平移、长距离复位、缩放、显隐、碰撞、距离约束、不同会话的独立性和异常恢复。传入 `-PphysicsSample` 后，使用真实 ZIP 对比 JSON 与编译态的物理规格，再按同一条轨迹运行 30、60、120 FPS 及调试快照重放。详细口径和数据见[物理轨迹验证](VALIDATION.md)。
-- 浏览器测试使用独立的随机端口，校验实际拖动、调试线框、会话释放、暂停、导出警告和 v1/v2 重新导入。最后故意传入一个缺失的根骨骼，预期该次请求返回 422，仍能回到阅览模式。截图保存到 `exports/界面预览/羊毛物理.png`。
+- 浏览器用例需要先构建共用物理模块。它校验拖动、调试线框、暂停和线程释放，且不能发起本机物理请求。源 ZIP 会额外测试错误骨骼提示，Windows 完整版还会导出并重新导入 v1/v2。可直接传入只读的 v1/v2 或桌面 MXC，跳过导出。截图保存到 `exports/界面预览/羊毛物理.png`。
 - `checkJolt` 的字段级测试与实际 MXC 容器往返分开执行。容器验证见 [MXC 物理导出](MXC.md)。
 
 ## 从固定上游版本重建

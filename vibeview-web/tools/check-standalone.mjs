@@ -1,7 +1,7 @@
 // Exercise a project subpath without a Java server. No request may carry model data.
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
-import {readFileSync,mkdirSync,mkdtempSync,writeFileSync} from 'node:fs';
+import {readFileSync,mkdirSync,mkdtempSync,writeFileSync,readdirSync} from 'node:fs';
 import {resolve,join,extname} from 'node:path';
 import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)('playwright-core');
@@ -11,6 +11,8 @@ assert(folder&&sample&&output);
 mkdirSync(output,{recursive:true});
 const prefix='/YSM-Toolbox/viewer/';
 const root=resolve(folder);
+const portable=readdirSync(join(root,'assets')).some(file=>file.startsWith('physicsWorker-'));
+const homewool=/homewool_phys\.zip$/i.test(sample);
 const errors=[];
 const server=createServer((req,res)=>{
     const path=req.url.slice(prefix.length)||'index.html';
@@ -81,12 +83,19 @@ try{
         await page.locator('.tabs .tab-close').click();
         console.log(kind,'local folder, gallery and detail OK');
     } else assert.equal(await page.locator('.entry-row button').count(),1);
+    async function confirmJolt(){
+        const panel=page.locator('.jolt-panel');
+        await panel.locator('.jolt-angle,[role=alert]').first().waitFor({state:'attached',timeout:15000});
+        assert.match(await panel.textContent(),/46 根动态骨骼.*83 个刚体.*46 个关节/);
+        assert.equal(page.workers().filter(w=>w.url().includes('physicsWorker-')).length,1);
+    }
     async function openGame(file,label){
         await load(file);
         await page.locator('.canvas canvas').waitFor({timeout:30000});
         assert.equal(await page.locator('.export-open,.choose-batch').count(),0);
         await page.getByRole('radio',{name:'游戏模式'}).check();
         await page.locator('.stage[data-mode=game] canvas').waitFor();
+        if(portable && (homewool || label!=='zip'))await confirmJolt();
         assert(await page.locator('.modes input[value=game]').isChecked());
         if(label!=='zip'){
             await page.locator('.resources .stats').filter({hasText:/265 根骨骼.*710 个立方体/}).waitFor({state:'attached'});
@@ -124,8 +133,12 @@ try{
     }
     await openGame(resolve(sample),'zip');
     await page.getByRole('radio',{name:'物理模式'}).check();
-    await page.waitForTimeout(300);
-    assert.equal(await page.locator('.jolt-panel').count(),0);
+    if(portable && homewool)await confirmJolt();
+    else if(!portable)assert.equal(await page.locator('.jolt-panel').count(),0);
+    await page.getByRole('radio',{name:'阅览模式'}).check();
+    await page.waitForFunction(()=>!document.querySelector('.jolt-panel'));
+    await page.waitForTimeout(250);
+    assert.equal(page.workers().filter(w=>w.url().includes('physicsWorker-')).length,0);
     assert.deepEqual(errors,[]);
     console.log(kind,'source ZIP, local-only, unsupported container, viewer, game and drag modes OK');
 }finally{

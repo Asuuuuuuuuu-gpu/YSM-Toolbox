@@ -1,17 +1,10 @@
 import * as T from 'three';
 import type {Bone,Target} from './types';
+import type {PhysicsBackend,PhysicsWorld,WorldInfo} from './physicsBackend';
 
 type Config=NonNullable<Target['physics']>;
-interface World {
-    id:string; names:string[]; dynamic:number[]; bodies:number; joints:number;
-    distances:number; unanchored:number[];
-}
 export interface JoltStatus {
-    world?:World; error?:string; angle?:number; bone?:string;
-}
-
-function post(path:string,body?:BodyInit) {
-    return fetch('/api/physics/'+path,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body});
+    world?:WorldInfo; error?:string; angle?:number; bone?:string;
 }
 
 export const shapeColors=['#3086ef','#ff9a32'] as const;
@@ -22,7 +15,8 @@ class Shapes {
     private readonly materials=shapeColors.map(color=>new T.LineBasicMaterial({
         color,transparent:true,opacity:.85,depthTest:false,depthWrite:false,
     }));
-    constructor(private parent:T.Group){}
+    private readonly parent:T.Group;
+    constructor(parent:T.Group){this.parent=parent}
     update(data:Float32Array,start:number) {
         for(let i=start;i<data.length;i+=11){
             const shape=data[i];
@@ -56,7 +50,8 @@ class Shapes {
 }
 
 export class JoltSession {
-    private world?:World;
+    private readonly lifetime=new AbortController();
+    private world?:PhysicsWorld;
     private nodes:T.Group[]=[];
     private frame=new Float32Array(0);
     private result?:Float32Array;
@@ -72,16 +67,19 @@ export class JoltSession {
     private readonly rotation=new T.Quaternion();
     private readonly offset=new T.Vector3();
 
-    constructor(private model:T.Group,private lookup:Map<string,T.Group>,bones:Bone[],config:Config,
-                private report:(state:JoltStatus)=>void,private game:boolean){
-        const source=JSON.stringify({bones:bones.map(({name,parent,pivot,rotation})=>({name,parent,pivot,rotation})),
-            json:config.json,compiled:config.compiled});
-        void this.open(source).catch(e=>this.fail(e));
+    private readonly model:T.Group;
+    private readonly lookup:Map<string,T.Group>;
+    private readonly report:(state:JoltStatus)=>void;
+    private readonly game:boolean;
+    constructor(model:T.Group,lookup:Map<string,T.Group>,bones:Bone[],config:Config,
+                report:(state:JoltStatus)=>void,game:boolean,backend:PhysicsBackend){
+        this.model=model; this.lookup=lookup;
+        this.report=report; this.game=game;
+        const source={bones:bones.map(({name,parent,pivot,rotation})=>({name,parent,pivot,rotation})),
+            json:config.json,compiled:config.compiled};
+        void backend(source,this.lifetime.signal).then(world=>this.open(world)).catch(e=>this.fail(e));
     }
-    private async open(source:string){
-        const response=await post('open',source);
-        if(!response.ok)throw Error(await response.text());
-        const world:World=await response.json();
+    private open(world:PhysicsWorld){
         if(this.closed){this.release(world);return}
         this.world=world;
         this.nodes=world.names.map(name=>{
@@ -141,30 +139,26 @@ export class JoltSession {
         this.busy=true;
         void this.step(this.world,this.frame[4]!==0).catch(e=>this.fail(e));
     }
-    private async step(world:World,debug:boolean){
-        const response=await post('step/'+world.id,this.frame.buffer);
-        if(response.status===422 && response.headers.get('X-YSM-Physics-Recoverable')==='1'){
-            const message=await response.text();
-            if(this.closed)return;
+    private async step(world:PhysicsWorld,debug:boolean){
+        const result=await world.step(this.frame);
+        if(this.closed)return;
+        if(this.sent===undefined){this.busy=false;this.pump();return}
+        if('recoverable' in result){
             this.busy=false;
             this.result=undefined;
             this.apply();
             this.shapes?.hide();
             if(!this.invalid || performance.now()-this.lastReport>=120){
                 this.invalid=true;
-                this.report({world,error:'已回退到动画姿势 · '+message});
+                this.report({world,error:'已回退到动画姿势 · '+result.recoverable});
                 this.lastReport=performance.now();
             }
             this.pump();
             return;
         }
-        if(response.status===410)throw Error('物理会话已过期，请重新启动物理');
-        if(!response.ok)throw Error(await response.text());
-        const result=new Float32Array(await response.arrayBuffer());
-        if(this.closed)return;
-        if(this.sent===undefined){this.busy=false;this.pump();return}
         const offset=7*world.dynamic.length;
         if(result.length!==offset+(debug?11*world.bodies:0))throw Error('物理帧长度异常');
+        if(!result.every(Number.isFinite))throw Error('物理求解产生非有限数值');
         this.result=result;
         this.apply(result);
         if(debug)this.shapes?.update(result,offset);
@@ -199,10 +193,11 @@ export class JoltSession {
         if(!this.closed)this.report({error:error instanceof Error?error.message:String(error)});
         this.dispose();
     }
-    private release(world:World){void post('close/'+world.id).catch(()=>{})}
+    private release(world:PhysicsWorld){void world.close().catch(()=>{})}
     dispose(){
         if(this.closed)return;
         this.closed=true;
+        this.lifetime.abort();
         this.shapes?.dispose();
         if(this.world)this.release(this.world);
     }

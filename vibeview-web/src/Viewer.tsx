@@ -215,8 +215,7 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
         <h2>{bundle?.name||'尚未加载'}</h2>
         {bundle.warnings?.map((warning,i)=><p key={i} className="stats" role="status">{warning}</p>)}
         <div className="resource-body" hidden={!resourcesOpen}>
-        {(bundle.packedAudio||Object.keys(bundle.sounds??{}).length>0)&&
-            <SoundPanel key={'sound-'+current?.id+'-'+refresh.revision} bundle={bundle} state={state} active={active}/>}
+        {bundle.audio&&<SoundPanel key={'sound-'+current?.id+'-'+refresh.revision} audio={bundle.audio} state={state} active={active}/>}
         <div className="resource-fields">
         <label>渲染目标<select disabled={!current} value={current?.id??''} onChange={e=>selectTarget(bundle!.targets.find(t=>t.id===e.target.value)!)}>{bundle.targets.map(t=>
             <option value={t.id} key={t.id} title={t.matches?.join(', ')||t.id}>{t.matches?.length?

@@ -1,6 +1,6 @@
 import {scanDesktop,type DesktopGrant} from './desktop.ts';
 import {canPickFolder,hasModelService,modelAccept} from './platform.ts';
-import {archiveEntries,indexAsync,readEntry,type Entry} from './library.ts';
+import {archiveEntries,evict,indexAsync,readEntry,type Entry} from './library.ts';
 
 type Files=Map<string,File>;
 type Handle=FileSystemFileHandle|FileSystemDirectoryHandle;
@@ -117,14 +117,20 @@ export async function refreshedEntries(files:Files,archive:string|undefined,sign
     if(!archive)return indexAsync(files,signal);
     const file=files.get(archive);
     if(!file)throw Error('找不到原压缩包 · '+archive);
-    return archiveEntries(file,archive);
+    return archiveEntries(file,archive,signal);
 }
 export async function refreshedModel(entries:Entry[],path:string,signal:AbortSignal){
     signal.throwIfAborted();
     const entry=entries.find(item=>item.path===path);
     if(!entry)throw Error('未找到原模型，请检查文件名、目录和清单');
-    const result=await readEntry(entry);
-    signal.throwIfAborted();
-    if('entries' in result)throw Error('压缩包已包含多个模型，请重新打开查看列表');
-    return {entry,bundle:result,title:result.name||entry.label};
+    // Refresh owns its freshly scanned entry. Do not abort a gallery card
+    // or another viewer looking at the previous version of the same path.
+    const cancel=()=>evict([entry]);
+    signal.addEventListener('abort',cancel,{once:true});
+    try{
+        const result=await readEntry(entry);
+        signal.throwIfAborted();
+        if('entries' in result)throw Error('压缩包已包含多个模型，请重新打开查看列表');
+        return {entry,bundle:result,title:result.name||entry.label};
+    }finally{signal.removeEventListener('abort',cancel)}
 }

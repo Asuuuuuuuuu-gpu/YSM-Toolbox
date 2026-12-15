@@ -7,6 +7,7 @@ import {join,resolve} from 'node:path';
 import {strToU8,zipSync} from 'fflate';
 import {soundFiles} from '../src/audio.ts';
 import {pixel,withPreview} from './preview.mjs';
+import {compareReaders} from './reader-parity.mjs';
 
 export function fixture(path=fileURLToPath(new URL('../../../YesSteveModel/src/verification/test/resources/audio-fixtures/',import.meta.url))){
     const json=value=>strToU8(JSON.stringify(value));
@@ -26,7 +27,10 @@ export function fixture(path=fileURLToPath(new URL('../../../YesSteveModel/src/v
             timeline:{'0':['v.ready ? {','v.hit=1;','};']},
             sound_effects:{'0':{effect:'bell'},'0.25':[{effect:'alias'},{effect:'nested/提示'}]}}}}),
         'model/ctrl.json':json({animation_controllers:{'player.main':{initial_state:'start',states:{
-            start:{animations:['idle'],sound_effects:[{effect:'nested/提示'},{effect:'bell'}]}
+            start:{animations:['idle'],sound_effects:[{effect:'nested/提示'},{effect:'bell'}],
+                on_entry:['v.ready=1;'],transitions:[{moving:'q.ground_speed>0.1'}]},
+            moving:{animations:['idle'],blend_transition:.15,on_entry:['v.moved=1;'],on_exit:['v.moved=0;'],
+                transitions:[{start:'q.ground_speed<=0.1'}]}
         }}}}),
         'model/sounds/bell.ogg':media,
         'model/sounds/alias.ogg':media,
@@ -40,6 +44,7 @@ export async function check(call,body,visit){
         const response=await call('export/'+format,body);
         const data=Buffer.from(await response.arrayBuffer());
         const bundle=await (await call('normalize',data)).json();
+        if(format==='ysm-v1'||format==='ysm-v2')await compareReaders(call,data,bundle);
         const {animations,controllers}=bundle.targets[0];
         assert.equal(bundle.soundCount,3,format);
         assert.equal(bundle.catalog.heightScale,1.25);

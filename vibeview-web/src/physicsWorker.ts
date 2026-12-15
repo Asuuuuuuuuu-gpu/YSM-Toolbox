@@ -1,0 +1,57 @@
+import {compilePhysics} from '../../physics/build/browser/compiler.mjs';
+import init,{type Solver} from '../../physics/build/browser/solver.mjs';
+import type {PhysicsInput,WorldInfo} from './physicsBackend.ts';
+
+type Spec=Omit<WorldInfo,'dynamic'>&{spec:string;dynamic:number};
+let wasm:Solver,world:WorldInfo;
+
+async function open(input:PhysicsInput){
+    const json=JSON.stringify(input);
+    if(new TextEncoder().encode(json).length>16*1024*1024)throw Error('物理输入过大');
+    const parsed:Spec|{error:string}=JSON.parse(compilePhysics(json));
+    if('error' in parsed)throw Error(parsed.error);
+    const {spec,dynamic,...info}=parsed;
+    wasm=await init();
+    const bytes=atob(spec),ptr=wasm._malloc(bytes.length);
+    if(!ptr)throw Error('物理模块内存不足');
+    try{
+        const heap=wasm.HEAPU8;
+        for(let i=0;i<bytes.length;i++)heap[ptr+i]=bytes.charCodeAt(i);
+        if(wasm._open_world(ptr,bytes.length,info.names.length,dynamic,info.bodies))
+            throw Error(wasm.UTF8ToString(wasm._last_error()));
+    }finally{wasm._free(ptr)}
+    const start=wasm._bone_indices()/2;
+    world={...info,dynamic:Array.from(wasm.HEAPU16.subarray(start,start+dynamic))};
+    self.postMessage(world);
+}
+
+const reasons:Record<number,string>={
+    5:'不支持负缩放',6:'缩放超出物理范围',7:'此骨骼需要等比缩放',
+    8:'物理输入包含非有限数值',9:'物理步长不能为负'
+};
+function step(frame:Float32Array){
+    if(frame.length!==5+world.names.length*14)throw Error('物理输入帧大小错误');
+    wasm.HEAPF32.set(frame,wasm._frame_input()/4);
+    const status=wasm._step_world();
+    if(status<0)throw Error(wasm.UTF8ToString(wasm._last_error()));
+    if(status){
+        const bone=world.names[(status&0xfffff)-1];
+        const reason=reasons[status>>>20]??'物理输入无效';
+        self.postMessage({recoverable:reason+(bone?' · '+bone:'')});
+        return;
+    }
+    // The solver may grow its memory, so reacquire the view after each step.
+    const start=wasm._frame_output()/4;
+    const count=7*world.dynamic.length+(frame[4]?11*world.bodies:0);
+    const output=wasm.HEAPF32.slice(start,start+count);
+    self.postMessage(output,{transfer:[output.buffer]});
+}
+
+self.onmessage=async({data}:MessageEvent<PhysicsInput|Float32Array>)=>{
+    try{
+        if(data instanceof Float32Array)step(data);
+        else await open(data);
+    }catch(error){
+        self.postMessage({error:error instanceof Error && error.message || '物理求解失败'});
+    }
+};

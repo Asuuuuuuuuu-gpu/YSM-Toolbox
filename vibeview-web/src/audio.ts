@@ -1,10 +1,18 @@
-import type {Bundle} from './types';
-
 export type SoundFiles=Record<string,File>;
+export interface SoundBank {
+    count:number;
+    load:(signal:AbortSignal)=>Promise<SoundFiles>;
+}
+
+// Directory grants stay lazy. The player materializes only the selected clip.
+export function localSounds(files:SoundFiles):SoundBank|undefined{
+    const count=Object.keys(files).length;
+    if(count)return {count,async load(signal){signal.throwIfAborted();return files}};
+}
 
 // This request is made only after opting into sound playback for a model.
 // It uses the already selected input, never a filesystem path or a URL from a script.
-export function packedSounds(body:Blob,count:number,source:boolean):Bundle['packedAudio']{
+export function packedSounds(body:Blob,count:number,source:boolean):SoundBank|undefined{
     if(!(count>0))return;
     return {count,async load(signal){
         const response=await fetch(source?'/api/audio/source':'/api/audio',{

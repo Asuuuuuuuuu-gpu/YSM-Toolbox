@@ -1,4 +1,3 @@
-import {hasModelService} from './platform.ts';
 import {isLegacyMain,isManifest,MiB,parent} from './archive.ts';
 import type {Bundle,Target} from './types';
 
@@ -13,7 +12,7 @@ export interface Entry {
     path:string;
     label:string;
     kind:'目录'|'旧版目录'|'ZIP'|'YSM'|'MXC';
-    load:()=>Promise<Contents>;
+    load:(signal?:AbortSignal)=>Promise<Contents>;
     stamp:string;
     modified:number;
     bytes:number;
@@ -21,20 +20,21 @@ export interface Entry {
 
 export function single(file:File,path=file.name):Entry {
     const kind=/\.zip$/i.test(path)?'ZIP':/\.mxc$/i.test(path)?'MXC':'YSM';
-    return {path,label:file.name,kind,load:async()=>kind==='ZIP'?readArchive(file,path):(await readers()).openFile(file),stamp:file.size+'-'+file.lastModified,modified:file.lastModified,bytes:file.size};
+    return {path,label:file.name,kind,stamp:file.size+'-'+file.lastModified,modified:file.lastModified,bytes:file.size,
+        load:async signal=>kind==='ZIP'?readArchive(file,path,signal):(await readers()).openFile(file,signal)};
 }
 
 // Keep directory scans cheap. Only read the ZIP when its card is visible or opened.
 // Multiple models share a nested gallery. A nested ZIP is never recursively expanded.
-async function readArchive(file:File,path:string):Promise<Contents>{
-    const entries=await archiveEntries(file,path);
+async function readArchive(file:File,path:string,signal?:AbortSignal):Promise<Contents>{
+    const entries=await archiveEntries(file,path,signal);
     if(!entries.length)throw Error('ZIP 内未找到源模型、.ysm 或 .mxc');
-    if(entries.length===1)return entries[0].load();
+    if(entries.length===1)return entries[0].load(signal);
     return {entries};
 }
 
-export async function archiveEntries(file:File,path:string){
-    const files=await (await readers()).archiveFiles(file);
+export async function archiveEntries(file:File,path:string,signal?:AbortSignal){
+    const files=await (await readers()).archiveFiles(file,signal);
     const items=indexFolder(files,file.name.slice(0,-4));
     return items.map(item=>({...item,path:item.path?path+'/'+item.path:path}));
 }
@@ -90,7 +90,7 @@ function* indexSteps(files:Map<string,File>,archiveName?:string){
             for(let i=0;i<stamp.length;i++)hash=Math.imul(hash^stamp.charCodeAt(i),16777619)>>>0;
         }
         entries.push({path,bytes,modified,stamp:group.size+'-'+bytes+'-'+modified+'-'+hash,label:path.split('/').pop()||archiveName||'模型',kind:legacy.has(prefix)?'旧版目录':'目录',
-            load:async()=>(await readers()).readFiles(group,archiveName)});
+            load:async signal=>(await readers()).readFiles(group,archiveName,signal)});
     }
     const order=new Intl.Collator('zh-CN',{numeric:true});
     return entries.sort((a,b)=>order.compare(a.path,b.path));
@@ -144,7 +144,7 @@ export function previewKey(target:Target,action:string,base=false) {
     return (name && resolve(name)) || (base && resolve('idle')) || '';
 }
 
-let running=new WeakMap<Entry,Promise<Contents>>();
+const running=new Map<Entry,{task:Promise<Contents>;controller:AbortController}>();
 const recent=new Map<Entry,Contents>();
 // FIFO: the next card uses whichever slot frees up first. A gallery job can
 // await a model read, so gallery rendering and shared decoding use separate queues.
@@ -165,25 +165,31 @@ export function workQueue(){
         }
     };
 }
-const loadLocal=workQueue();
+const decode=workQueue();
 export function evict(entries?:Iterable<Entry>){
-    if(!entries){recent.clear();running=new WeakMap();return}
-    for(const entry of entries){recent.delete(entry);running.delete(entry)}
+    if(!entries)recent.clear();
+    for(const entry of entries??running.keys()){
+        recent.delete(entry);
+        const request=running.get(entry);
+        running.delete(entry);
+        request?.controller.abort();
+    }
 }
 export function readEntry(entry:Entry):Promise<Contents>{
     const pending=running.get(entry);
-    if(pending)return pending;
+    if(pending)return pending.task;
     const cached=recent.get(entry);
     if(cached){recent.delete(entry);recent.set(entry,cached);return Promise.resolve(cached)}
-    const current=():boolean=>running.get(entry)===task;
-    const task:Promise<Contents>=(hasModelService?entry.load():loadLocal(entry.load,current)).then(bundle=>{
+    const controller=new AbortController();
+    const current=()=>!controller.signal.aborted;
+    const task=decode(()=>entry.load(controller.signal),current).then(bundle=>{
         if(!('entries' in bundle) && !bundle.targets?.length)throw Error('模型没有可显示的目标');
         // Closing or rescanning while a decode is in flight invalidates it.
         // Never cache late results or erase a newer request for the same entry.
         if(current())cacheBundle(entry,bundle);
         return bundle;
     }).finally(()=>{if(current())running.delete(entry)});
-    running.set(entry,task);
+    running.set(entry,{task,controller});
     return task;
 }
 function cacheBundle(entry:Entry,bundle:Contents){

@@ -10,7 +10,8 @@ const checks={
         '1502570a0d2332b424e94485c07320b57bed41639841b08e5a91fcc851201503'],
     'lib/ysm-jolt-physics.jar':['4886b623fad5bbce97c1ad48a85a8e0e5393df91a8af8fcbd53a937596b985b2'],
     'native/ysm.dll':['47c4c89e2fe6bf484ef5c40bc8f246b4b46dece3bf8991b2afd8dab48594d711'],
-    'native/toolbox-physics.dll':['7062f0859c92ea00a7d3918f063bf4eccdd97f212e07099910320fdb56e0b28b']
+    'native/toolbox-physics.dll':['7062f0859c92ea00a7d3918f063bf4eccdd97f212e07099910320fdb56e0b28b',
+        '71da293eccc5eb2d96b47366299b2fad67ccfd24c0e7dfda84502c895f753b78']
 };
 const pending=[];
 for(const [name,allowed] of Object.entries(checks)){

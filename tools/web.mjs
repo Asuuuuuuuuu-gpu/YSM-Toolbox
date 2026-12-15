@@ -17,10 +17,17 @@ export function webAssets(mode=''){
     return files;
 }
 
-const {project,common,standalone}=JSON.parse(text(join(web,'licenses.json')));
-export function licenseFiles(lite){
-    return (lite?[...common,...standalone]:common).map(name=>[name,join(web,'node_modules',name,'LICENSE')]);
+const {project,common}=JSON.parse(text(join(web,'licenses.json')));
+export function licenseFiles(){
+    const files=common.map(name=>[name,join(web,'node_modules',name,'LICENSE')]);
+    const physics=join(root,'physics/licenses');
+    for(const name of ['YesSteveModel','YesSteveModel-Native','JoltPhysics','yalantinglibs','yalantinglibs-NOTICE'])
+        files.push([name,join(physics,name+'.txt')]);
+    const browser=join(physics,'browser');
+    for(const file of readdirSync(browser).sort())if(file.endsWith('.txt'))
+        files.push([file.slice(0,-4),join(browser,file)]);
+    return files;
 }
 export function notices(){
-    return [[project,join(root,'LICENSE')],...licenseFiles(true)].map(([name,path])=>name+'\n\n'+text(path)).join('\n\n');
+    return [[project,join(root,'LICENSE')],...licenseFiles()].map(([name,path])=>name+'\n\n'+text(path)).join('\n\n');
 }
