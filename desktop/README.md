@@ -2,9 +2,9 @@
 
 ## 使用
 
-也可以直接下载[单文件安装程序](https://github.com/2428591372asu-cpu/YSM-Toolbox/releases/download/v0.1.7-r2/YSMToolbox-v0.1.7-r2-Windows-x64-Setup.exe)，按中文向导安装。安装目录为 `%LOCALAPPDATA%\Programs\YSMToolbox`，配置目录为 `%LOCALAPPDATA%\YSMToolbox`。重新安装前，先在 Windows 设置的应用列表中卸载旧版。备份自行添加的文件后再升级。
+也可以直接下载[单文件安装程序](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.7-r2/YSMToolbox-v0.1.7-r2-Windows-x64-Setup.exe)，按中文向导安装。安装目录为 `%LOCALAPPDATA%\Programs\YSMToolbox`，配置目录为 `%LOCALAPPDATA%\YSMToolbox`。重新安装前，先在 Windows 设置的应用列表中卸载旧版。备份自行添加的文件后再升级。
 
-在 Windows 10 或 11 x64 上，将[v0.1.7-r2 便携包](https://github.com/2428591372asu-cpu/YSM-Toolbox/releases/download/v0.1.7-r2/YSMToolbox-v0.1.7-r2-Windows-x64.zip)完整解压到新目录，打开 `YSMToolbox.exe`。请保留 `runtime`、`native`、`lib`、`web` 目录和随附许可。电脑需要可用的 Microsoft Edge WebView2 运行时和 WebGL 2 图形环境。应用自带 Java 17，正常使用无需安装 JDK、Node.js 或 Minecraft。
+在 Windows 10 或 11 x64 上，将[v0.1.7-r2 便携包](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.7-r2/YSMToolbox-v0.1.7-r2-Windows-x64.zip)完整解压到新目录，打开 `YSMToolbox.exe`。请保留 `runtime`、`native`、`lib`、`web` 目录和随附许可。电脑需要可用的 Microsoft Edge WebView2 运行时和 WebGL 2 图形环境。应用自带 Java 17，正常使用无需安装 JDK、Node.js 或 Minecraft。
 
 如需在浏览器测试，双击同目录的 `start-web.bat`，启动后访问 [本机网页](http://127.0.0.1:17841/)。[触控操作及 Android 连接方式](../GUIDE.md#游戏模式触控)见项目说明。
 

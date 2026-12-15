@@ -1,5 +1,5 @@
 YSM工具箱 v0.1.7 修订版 2 · Windows x64
-https://github.com/2428591372asu-cpu/YSM-Toolbox
+https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox
 
 开始使用
 1. 安装版从开始菜单启动。便携版完整解压到新文件夹，双击 YSMToolbox.exe。请保留同目录的 lib、native、web、runtime 和 licenses。
