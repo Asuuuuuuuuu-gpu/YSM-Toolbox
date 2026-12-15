@@ -40,5 +40,6 @@ for(const name of readdirSync(join(client,'assets'))){
 }
 const licenses=['three','fflate','react','react-dom','scheduler'].map(name=>
     name+'\n\n'+readFileSync(join(web,'node_modules',name,'LICENSE'),'utf8'));
+licenses.unshift('YSM Toolbox · Copyright 2026 YSM Toolbox contributors · Apache-2.0\n\n'+readFileSync(join(root,'LICENSE'),'utf8'));
 writeFileSync(join(out,'viewer','licenses.txt'),licenses.join('\n\n'));
 console.log(out);

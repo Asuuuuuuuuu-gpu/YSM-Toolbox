@@ -65,4 +65,10 @@
 
 工具箱基于 [YesSteveModel](https://github.com/YesSteveModel/YesSteveModel) 和 [YesSteveModel-Native](https://github.com/YesSteveModel/YesSteveModel-Native) 的模型能力，使用 [Three.js](https://github.com/mrdoob/three.js) 渲染、[Jolt Physics](https://github.com/jrouwe/JoltPhysics) 求解物理，并参考 [OpenYSM/YSMParser](https://github.com/OpenYSM/YSMParser) 核对 v3 格式。
 
-发行包不附带用户模型或上游内置角色。第三方组件和模型各自保留原有许可。分享模型前请确认作者授权，反馈问题时请先移除日志中的个人路径。
+## 许可证
+
+Copyright © 2026 YSM Toolbox contributors
+
+YSM 工具箱的原创代码采用 [Apache License 2.0](LICENSE)。第三方代码、运行库和其他依赖各自保留原有许可与声明，详见[第三方项目清单](THIRD_PARTY.md)。
+
+项目许可不授予模型、贴图、音频或立绘的使用权。发行包不附带用户模型或上游内置角色。分享模型前请确认作者授权，反馈问题时请先移除日志中的个人路径。

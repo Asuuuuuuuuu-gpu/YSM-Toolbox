@@ -75,7 +75,9 @@ try {
         $module
         Get-Content -LiteralPath "$root\vibeview-web\node_modules\$module\LICENSE" -Raw -Encoding utf8
     }
-    $notices | Set-Content -LiteralPath "$work\licenses.txt" -Encoding utf8NoBOM
+    $project = @('YSM Toolbox · Copyright 2026 YSM Toolbox contributors · Apache-2.0',
+        (Get-Content -LiteralPath "$root\LICENSE" -Raw -Encoding utf8))
+    ($project + $notices) | Set-Content -LiteralPath "$work\licenses.txt" -Encoding utf8NoBOM
     [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,"$work\licenses.txt",'assets/licenses.txt') | Out-Null
     # AAPT2 on Windows can preserve backslashes under nested -A paths.
     foreach ($asset in (Get-ChildItem -LiteralPath $web -Recurse -File)) {

@@ -101,6 +101,8 @@ if ($lite) {
     Copy-Item -LiteralPath "$PSScriptRoot\start-web.bat" -Destination $package
 }
 # Ship the notices alongside the compiled browser and physics artifacts.
+Copy-Item -LiteralPath "$root\LICENSE" -Destination "$package\LICENSE"
+Add-Content -LiteralPath "$package\使用说明.txt" -Value ([Environment]::NewLine + 'YSM 工具箱原创代码采用 Apache-2.0，全文见 LICENSE。第三方许可见 licenses/THIRD_PARTY.md。模型与素材由各自作者授权。') -Encoding utf8NoBOM
 foreach ($module in @('three','fflate','react','react-dom','scheduler')) {
     Copy-Item -LiteralPath "$root\vibeview-web\node_modules\$module\LICENSE" -Destination "$package\licenses\$module.txt"
 }
