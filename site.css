@@ -1,0 +1,81 @@
+:root {
+  color-scheme:light dark;
+  --bg:#f1f2f4; --surface:#f7f8fa; --ink:#19273a; --body:#515f70; --line:#ccd3dc;
+  --accent:#145fad; --rule:#89a5c5; --shadow:#b2cde8;
+  font:15px/1.7 "Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;
+}
+@media(prefers-color-scheme:dark){
+  :root { --bg:#232323; --surface:#2b2d30; --ink:#eff4fa; --body:#b4c1ce; --line:#414951;
+    --accent:#80bfff; --rule:#69839e; --shadow:#48637f }
+}
+* { box-sizing:border-box }
+body,h1,h2,h3,p { margin:0 }
+body { background:var(--bg); color:var(--ink) }
+nav,main,footer { width:min(1120px,88vw); margin:auto }
+nav,footer,.section-head,.actions,.option>div,.label,.brand { display:flex; align-items:center }
+header { border-bottom:1px solid var(--line) }
+nav { height:72px; gap:32px; font-size:14px }
+a { color:var(--accent); text-decoration:none; font-weight:550 }
+a:hover { text-decoration:underline; text-underline-offset:5px }
+a:focus-visible { outline:2px solid var(--accent); outline-offset:5px }
+nav a { color:inherit }
+.brand { gap:12px; margin-right:auto; font-weight:700; font-size:18px }
+.hero { display:grid; grid-template-columns:1.1fr 1fr; align-items:center; gap:4%; padding:clamp(48px,7vh,88px) 0 }
+.label { gap:12px; color:var(--accent); font:600 13px/1.2 Consolas,monospace; letter-spacing:.09em }
+.label span { color:var(--rule) }
+.label i { width:22px; height:11px; background:repeating-linear-gradient(-60deg,currentColor 0 2px,transparent 2px 5px) }
+h1 { font-size:clamp(48px,5.7vw,78px); line-height:1.16; margin:20px 0; letter-spacing:-.04em }
+.hero p { font-size:clamp(16px,1.35vw,19px); color:var(--body); line-height:1.9 }
+.actions { gap:16px; margin:32px 0 17px }
+.actions a {
+  background:var(--surface); color:var(--ink); position:relative; isolation:isolate; padding:13px 22px;
+  display:inline-flex; align-items:center; gap:24px; border:1px solid var(--line); font-weight:650;
+  box-shadow:3px 3px var(--shadow); clip-path:polygon(0 0,calc(100% - 10px) 0,calc(100% + 4px) 14px,calc(100% + 4px) calc(100% + 4px),0 calc(100% + 4px));
+}
+.actions .primary { color:#fff; background:#1c324a; border-color:#2b4664 }
+.actions a:hover { text-decoration:none; border-color:var(--accent); transform:translateY(-1px) }
+.actions a:focus-visible { text-decoration:underline; text-underline-offset:5px }
+.actions span { font:20px/1 system-ui }
+small,.upcoming,footer { color:var(--body); font-size:13px }
+.blueprint { color:var(--rule); width:100%; max-height:396px }
+.section-head,footer { justify-content:space-between }
+.section-head { padding-bottom:14px; font-size:14px }
+h2 { font-size:23px }
+.option { display:grid; grid-template-columns:180px 1fr auto; gap:26px; align-items:center; padding:20px 0; border-top:1px solid var(--line) }
+.option h3 { font-size:17px }
+.option p { color:var(--body); font-size:14px }
+.option>div { gap:22px }
+.upcoming { padding:18px 0; border-top:1px solid var(--line) }
+footer { padding:28px 0; margin-top:32px; border-top:1px solid var(--line) }
+@media(max-width:980px){
+  .hero { grid-template-columns:1.5fr 1fr }
+  .option { grid-template-columns:140px 1fr auto; gap:14px }
+  .actions a { padding:12px 15px; gap:12px; font-size:14px }
+}
+@media(max-width:760px){
+  nav { height:60px; gap:15px; font-size:13px }
+  .brand { font-size:15px; gap:7px }
+  .brand img { width:20px; height:auto }
+  nav a[href="#downloads"] { display:none }
+  .hero { display:block; position:relative; padding:56px 0 }
+  .blueprint { position:absolute; top:22px; right:0; width:clamp(106px,26vw,168px); z-index:-1 }
+  h1 { margin:28px 0 18px; font-size:clamp(32px,9vw,48px) }
+  .hero p { font-size:15px }
+  .actions { gap:10px; margin-top:24px; flex-wrap:wrap }
+  .actions a { padding:12px; gap:9px }
+  .option { grid-template-columns:1fr auto; row-gap:9px }
+  .option p { grid-row:2; grid-column:1/-1 }
+  .option>div { font-size:14px; gap:13px }
+  .section-head a { font-size:13px }
+  h2 { font-size:21px }
+  footer { margin-top:12px; gap:8px; flex-wrap:wrap }
+}
+@media(max-width:430px){
+  .blueprint { width:23vw; top:48px }
+  .option>div { font-size:13px; gap:10px }
+}
+@media(max-width:355px){
+  .actions a { width:100%; justify-content:space-between }
+  nav { gap:10px }
+  .option { display:flex; flex-direction:column; align-items:flex-start }
+}
