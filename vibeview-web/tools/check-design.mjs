@@ -333,6 +333,16 @@ await withPreview(async(_call,url)=>{
                     await checkCatalogFrames();
                 };
                 await checkGrid();
+                // Reference desktop at 150% scale. Both rows fit the marked
+                // 1660 × 915 physical pixels without stretching the card art.
+                await change(2552,1275);
+                await checkGrid();
+                const grid=await libraryPage.locator('.model-grid').boundingBox();
+                const area=await libraryPage.boundingBox();
+                assert(Math.abs(grid.width-1106)<12 && Math.abs(grid.height-610)<12);
+                assert(Math.abs(grid.x+grid.width/2-area.x-area.width/2)<2);
+                assert(Math.abs(grid.y-314)<12);
+                await capture('gallery-wide');
                 for(const [w,h] of [[1920,1080],[1280,720],[820,520],[877,1041],[1440,900]]){
                     await change(w,h);
                     await checkGrid();

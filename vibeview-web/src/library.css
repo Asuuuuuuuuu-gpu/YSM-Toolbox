@@ -1,5 +1,5 @@
 /* Library */
-.library { --edge:max(clamp(20px,3vw,54px),(100vw - 1440px)/2) }
+.library { --edge:max(20px,(100% - clamp(800px,86.5vh,1200px))/2) }
 .library-head,.library-tools,.pager { display:flex; align-items:center; gap:10px; margin-inline:var(--edge); flex:none }
 .library-head { padding:clamp(14px,2.5vh,24px) 2px 10px 0 }
 .library-head>div { min-width:0; margin-right:auto }
@@ -27,6 +27,21 @@
   display:grid; grid-template-columns:repeat(var(--columns),minmax(0,1fr)); gap:var(--gap); margin-inline:auto;
 }
 @media(min-width:761px){
+  /* Keep the library centred as a unit. Reserve both rows on a short last page.
+     Card art stays 52 × 90, with spare width between columns, never inside the art. */
+  .library { padding-block-end:clamp(0px,calc(18vh - 126px),8vh) }
+  .library-head { margin-block-start:auto }
+  .library-head>div { flex:1 }
+  .library-head .filter { width:clamp(190px,22%,280px) }
+  .pager { margin-block-end:auto }
+  .library-scroll { flex:0 1 calc(clamp(444px,48vh,668px) + 19px) }
+  .model-grid {
+    --gap:clamp(9px,1.25vh,16px);
+    --column-gap:clamp(12px,4.7vh,64px);
+    width:min(100%,calc(var(--columns) * var(--card-width) + (var(--columns) - 1) * var(--column-gap)));
+    grid-template-columns:repeat(var(--columns),minmax(0,var(--card-width)));
+    justify-content:space-between;
+  }
   .model-grid[data-page-size="4"] { --columns:4; --rows:1 }
   .model-grid[data-page-size="8"] { --columns:4 }
   .model-grid[data-page-size="12"] { --columns:6 }
@@ -87,7 +102,6 @@
 @media(max-width:1050px){
   .library-head { flex-wrap:wrap }
   .library-head h1 span { max-width:120px }
-  .library { --edge:20px }
 }
 @media(max-width:890px){
   .library-head>div { flex:auto }
