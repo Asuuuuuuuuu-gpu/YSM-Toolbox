@@ -19,50 +19,50 @@
 
 单独构建 Windows x64 可使用下方命令。Windows 32位兼容版、ARM64 兼容版、Android APK 与网页端请参阅[多平台发布说明](../docs/跨平台发布.md)。
 
-使用 PowerShell 7.2 或更高版本。需要 Visual Studio 的 C++ 桌面开发工具、MSVC x64、Windows SDK 与含 C++/WinRT 的头文件，以及 Windows x64 JDK 17。默认优先使用 `C:\Program Files\Zulu\zulu-17`，其他 JDK 目录可以通过 `-JavaHome` 指定。构建机器还需要工程的 Java 与前端构建环境。
+使用 Node.js 22.18 或更高版本。需要 Visual Studio 的 C++ 桌面开发工具、MSVC x64、Windows SDK 与含 C++/WinRT 的头文件，以及 Windows x64 JDK 17。先读取 `JAVA_HOME`，未设置时使用 `C:\Program Files\Zulu\zulu-17`，其他 JDK 目录可以通过 `--java-home` 指定。构建机器还需要工程的 Java 与前端构建环境。
 
-从仓库根目录执行以下命令。把第一行的目录换成解压后含 `YSMToolbox.exe` 的实际路径。安装版也可将 `-Package` 指向应用安装目录。详细说明见[从源码构建](../TECHNICAL.md)。
+从仓库根目录执行以下命令。把第一行的目录换成解压后含 `YSMToolbox.exe` 的实际路径。安装版也可将 `--package` 指向应用安装目录。详细说明见[从源码构建](../TECHNICAL.md)。
 
 ```powershell
-pwsh.exe -File .\desktop\restore-dependencies.ps1 -Package .\releases\YSMToolbox-v0.1.7-r2-Windows-x64
+node .\desktop\restore-dependencies.mjs --package .\releases\YSMToolbox-v0.1.7-r2-Windows-x64
 npm.cmd --prefix vibeview-web ci
 $env:JAVA_HOME = 'C:\Program Files\Zulu\zulu-17'
 .\vibeview-core\gradlew.bat -p vibeview-core installDist
 npm.cmd --prefix vibeview-web run build
-pwsh.exe -NoProfile -File .\desktop\build.ps1 -Name YSMToolbox-Windows-x64-next
+node .\desktop\build.mjs --name YSMToolbox-Windows-x64-next
 ```
 
-首次编译宿主会下载指定版本的 Microsoft.Web.WebView2 SDK 并校验 SHA-256。WebView2 加载器和 C++ 运行库静态链接。JDK 通过 `jlink` 生成应用运行时。构建缓存位于 `.build-tools\desktop`。缓存就绪后，`-Offline` 会禁止宿主脚本联网下载。
+首次编译宿主会下载指定版本的 Microsoft.Web.WebView2 SDK 并校验 SHA-256。WebView2 加载器和 C++ 运行库静态链接。JDK 通过 `jlink` 生成应用运行时。构建缓存位于 `.build-tools\desktop`。缓存就绪后，`--offline` 会禁止宿主脚本联网下载。
 
 ```powershell
-pwsh.exe -NoProfile -File .\desktop\build.ps1 -Offline -Name YSMToolbox-Windows-x64-r2
-pwsh.exe -NoProfile -File .\desktop\build.ps1 -Offline -StageOnly
+node .\desktop\build.mjs --offline --name YSMToolbox-Windows-x64-r2
+node .\desktop\build.mjs --offline --stage-only
 ```
 
-桌面脚本从开发环境的 `vibeview-web/node_modules` 和 `physics/licenses` 复制前端、物理组件的许可文件。默认产物为 `releases\YSMToolbox-Windows-x64\YSMToolbox.exe`、相邻的 ZIP 和 SHA-256 校验文件。已有同名产物时请指定新的 `-Name`。`-StageOnly` 仅在构建缓存内生成临时测试包，`-SkipZip` 可以跳过压缩。工程源码、测试模型、浏览器用户目录与开发工具均不包含在发行包中。
+桌面脚本从开发环境的 `vibeview-web/node_modules` 和 `physics/licenses` 复制前端、物理组件的许可文件。默认产物为 `releases\YSMToolbox-Windows-x64\YSMToolbox.exe`、相邻的 ZIP 和 SHA-256 校验文件。已有同名产物时请指定新的 `--name`。`--stage-only` 仅在构建缓存内生成临时测试包，`--skip-zip` 可以跳过压缩。工程源码、测试模型、浏览器用户目录与开发工具均不包含在发行包中。
 
 ### 生成安装程序
 
 运行便携包构建后，用下面的命令把同一套文件打包为每用户安装程序。脚本校验便携包中的文件清单，再调用 NSIS。可执行文件的名称可自行更换。
 
 ```powershell
-pwsh.exe -File .\desktop\installer\build.ps1 -Package .\releases\YSMToolbox-Windows-x64-next -Output "$PWD\releases\YSMToolbox-next-Setup.exe"
+node .\desktop\installer\build.mjs --package .\releases\YSMToolbox-Windows-x64-next --output "$PWD\releases\YSMToolbox-next-Setup.exe"
 ```
 
 ## 验收
 
-未传入 `-Package` 时，两个验收脚本优先使用已解压的v0.1.7-r2 便携包，再查找默认构建目录。检查其他版本请传入实际目录。第三版起的格式选择测试需要支持 `/api/export/check` 的本机服务。
+请将 `--package` 指向要检查的桌面目录。下面的命令使用刚才生成的 x64 包。
 
 ```powershell
-$pkg = '.\releases\YSMToolbox-v0.1.7-r2-Windows-x64'
-pwsh.exe -NoProfile -File .\desktop\test.ps1 -Package $pkg -Registration -Recovery
-pwsh.exe -NoProfile -File .\desktop\test-model.ps1 -Package $pkg -Model "$env:USERPROFILE\Downloads\homewool_phys.zip" -ExpectMxcPhysics -CheckV3
+$pkg = '.\releases\YSMToolbox-Windows-x64-next'
+node .\desktop\test.mjs --package $pkg --registration --recovery
+node .\desktop\test-model.mjs --package $pkg --model "$env:USERPROFILE\Downloads\homewool_phys.zip" --expect-mxc-physics --check-v3 --compare-readers
 ```
 
-- `test.ps1` 校验文件清单，在单独的中文测试目录中隐藏运行真实应用。测试进程只保留系统搜索路径，移除 `JAVA_HOME` 与 `NODE_PATH`，验证首页入口与立绘清单、WebGL 2、设置写入与重启恢复、拒绝未选择目录，以及 Java 进程与监听端口的回收。
-- `-Registration` 通过本机接口注册隔离测试目录，再由 WebView2 请求重新打开，打开最近的测试目录，在总览进入合成模型、切换视口底色、收放面板、切换游戏模式、返回总览，并检查消息响应和重启后的授权记录。测试使用脚本新建的独立目录。
-- `-Recovery` 仅破坏本次测试创建的配置副本，核对自动备份和恢复。
-- `test-model.ps1` 使用随包 Java 和原生库。它在内存中把带物理的 ZIP 导出为 YSM v1、v2 和 MXC，再读回几何、动作和 Jolt 配置，逐帧检查求解结果。加入 `-ExpectMxcPhysics` 可以将 MXC 缺失新物理视为测试失败。`-CheckV3` 先检查格式差异，只在 MXC 没有损失、v3 唯一需要舍弃的内容是 Jolt 时确认内存中的测试副本，随后核对 v3 内部版本、行为版本、清单摘要、几何、动画及物理缺省。
+- `test.mjs` 校验文件清单，在单独的中文测试目录中隐藏运行真实应用。测试进程只保留系统搜索路径，移除 `JAVA_HOME` 与 `NODE_PATH`，验证首页入口与立绘清单、WebGL 2、设置写入与重启恢复、拒绝未选择目录，以及 Java 进程与监听端口的回收。
+- `--registration` 通过本机接口注册隔离测试目录，再由 WebView2 请求重新打开，打开最近的测试目录，在总览进入合成模型、切换视口底色、收放面板、切换游戏模式、返回总览，并检查消息响应和重启后的授权记录。测试使用脚本新建的独立目录。
+- `--recovery` 仅破坏本次测试创建的配置副本，核对自动备份和恢复。
+- `test-model.mjs` 使用随包 Java 和原生库。它在内存中把带物理的 ZIP 导出为 YSM v1、v2 和 MXC，再读回几何、动作和 Jolt 配置，逐帧检查求解结果。加入 `--expect-mxc-physics` 可以将 MXC 缺失新物理视为测试失败。`--check-v3` 先检查格式差异，只在 MXC 没有损失、v3 唯一需要舍弃的内容是 Jolt 时确认内存中的测试副本，随后核对 v3 内部版本、行为版本、清单摘要、几何、动画及物理缺省。 `--compare-readers` 还会比较轻量版与本机服务读出的目标、骨骼、动画时长、循环方式、控制器与音效事件。
 - 以上测试覆盖本机和隔离环境。全新系统、不同显卡与系统选择器的手动交互仍有单独验证价值。
 
 ### 动画指令与音效回归
@@ -98,12 +98,15 @@ node --experimental-strip-types .\vibeview-web\tools\check-design.mjs $shots wor
 node --experimental-strip-types .\vibeview-web\tools\check-design.mjs $shots wheel '.\exports\wheel-example-v3.ysm'
 node --experimental-strip-types .\vibeview-web\tools\check-design.mjs $shots gallery 'D:\模型库'
 node --experimental-strip-types .\vibeview-web\tools\check-touch.mjs $shots "$env:USERPROFILE\Downloads\homewool_phys.zip"
+node .\vibeview-web\tools\check-refresh.mjs $shots
 node --experimental-strip-types .\vibeview-web\tools\check-movement.mjs $shots '.\exports\wheel-example-v3.ysm' "$env:USERPROFILE\Downloads\homewool_phys.zip"
 ```
 
 触控检查在 Edge 中模拟支持多指触摸的移动浏览器。用浏览器触摸事件验证摇杆速度、双指跳跃、模式切换、取消触摸、轮盘打断、横竖屏按钮位置和命中范围。
 
-运动检查使用两个带 0.75 秒跳跃动作的样本，以固定时间步长验证播放进度和画面中的位移。测试页单独保留 WebGL 绘制缓冲区以测量角色轮廓。
+运动检查使用带 0.75 秒跳跃动作的样本，以固定时间步长验证播放进度和画面中的位移。测试页单独保留 WebGL 绘制缓冲区以测量跳跃、飞行、匍匐和起身时的角色轮廓。
+
+刷新检查使用临时目录、本机服务和浏览器临时存储，覆盖模型保存、损坏重试、取景、列表增删、合集成员变化、一次性文件重选和标签隔离。
 
 使用 `all` 时依次传入物理测试 ZIP、含可导出源模型的模型库目录和可选的轮盘测试模型。额外检查总览、批量选择、物理模式配色，以及从总览到详情和从视口到首页往返时漂浮三角形的连续性。首页交互单独使用 [check-start.mjs](../vibeview-web/tools/check-start.mjs) 验证。脚本在指定目录创建不含用户立绘的临时站点副本，使用 1 像素 PNG 测试文件和损坏文件检查发现、排序、跳过、刷新与轮播。检查四种窗口下的居中布局、右下角版本号、明暗主题、双行按钮、前后两层斜切角与背板偏移。逐页检查导航栏高度及控件位置，验证方向键能在首页和工作标签之间切换。按 Ctrl+O 和 Ctrl+Shift+O 验证两种文件选择器。切到总览或弹出立绘说明后，确认首页不再接管快捷键。
 

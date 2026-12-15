@@ -85,6 +85,19 @@ test('array and map replacement targets have separate roles, match IDs, controll
     assert.deepEqual(targets[4].matches,['minecraft:oak_boat','minecraft:boat']);
 });
 
+test('single replacement textures use the same default key as packaged render targets',async t=>{
+    const reader=globalThis.FileReader;
+    globalThis.FileReader=class {readAsDataURL(blob){this.result='data:'+blob.name;this.onload()}};
+    t.after(()=>{if(reader)globalThis.FileReader=reader;else delete globalThis.FileReader});
+    const spec={files:{player:{texture:['skin.png']},arrow:{texture:{uv:'arrow.png'}},vehicles:{boat:{texture:'boat.png'}}}};
+    const src=new Map([['ysm.json',new File([JSON.stringify(spec)],'ysm.json')]]);
+    for(const path of ['skin.png','arrow.png','boat.png'])src.set(path,new File(['png'],path));
+    const {targets}=await readFiles(src);
+    assert.deepEqual(targets.map(t=>Object.entries(t.textures)),[
+        [['skin','data:skin.png']],[['default','data:arrow.png']],[['default','data:boat.png']]
+    ]);
+});
+
 test('a missing single skin can only borrow one unused sibling of the declared size without changing sources',async()=>{
     const buf=new ArrayBuffer(24),v=new DataView(buf);
     for(const [offset,x] of [[0,0x89504e47],[4,0x0d0a1a0a],[12,0x49484452],[16,512],[20,256]])v.setUint32(offset,x);

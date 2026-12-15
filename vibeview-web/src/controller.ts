@@ -44,43 +44,37 @@ export function discover(target:Target) {
     if(target.functions)for(const event of library(target.functions).handlers.keys()){
         if(event.startsWith(category+'_ctrl_'))declared.push(event.replace(category+'_ctrl_',category+'.'));
     }
-    const names=declared.filter(name=>name.startsWith(category+'.') && name.split('.').length===2).sort();
+    const defaults=new Map(slots.map(slot=>[slot.name.replace('player.',category+'.'),slot.action]));
+    const names=[...declared,...defaults.keys()].filter(name=>name.startsWith(category+'.') && name.split('.').length===2).sort();
     const ordered:Slot[]=[];
     function register(role:Role,...groups:string[]) {
         for(const group of groups){
             const base=category+'.'+group;
             const parallel=group.endsWith('parallel');
             const multiple=group.startsWith('pre_') || group.startsWith('post_') || parallel || group==='armor';
-            const matches=names.filter(name=>(!parallel && name===base) || (multiple && name.startsWith(base+'_')));
-            const known=slots.map(slot=>({...slot,name:slot.name.replace('player.',category+'.')})).filter(slot=>slot.name===base || (parallel && slot.name.startsWith(base+'_')));
             const builtins=group==='armor'?['feet','legs','chest','head'].map(s=>'player.armor_'+s):
                 ['hold_mainhand','hold_offhand','vehicle','passenger','swing','use','move','ride'].includes(group)?[base]:[];
-            const keys=new Set([...matches,...known.map(slot=>slot.name),...builtins]);
-            for(const name of group==='armor'?[...new Set([...builtins,...keys])]:[...keys].sort()){
-                const action=known.find(slot=>slot.name===name)?.action??'';
-                ordered.push({name,role,action});
+            const keys=new Set(builtins);
+            for(const name of names)if((!parallel && name===base) || (multiple && name.startsWith(base+'_')))keys.add(name);
+            for(const name of group==='armor'?keys:[...keys].sort()){
+                ordered.push({name,role,action:defaults.get(name)??''});
             }
         }
     }
-    if(category==='vehicle'||category==='projectile'){
-        if(category==='vehicle')register('before','pre_parallel');
-        register('before','pre_main');
-        register('main','main');
-        if(category==='vehicle')register('overlay','move','ride');
-        register('overlay','post_main');
-        register('after','parallel');
-        const result={ordered,aliases};
-        discoveries.set(target,result);
-        return result;
-    }
-    register('before','pre_parallel','vehicle','pre_main');
+    if(category!=='projectile')register('before','pre_parallel');
+    if(category==='player')register('before','vehicle');
+    register('before','pre_main');
     register('main','main');
-    register('overlay','post_main','pre_hold','hold_offhand','hold_mainhand','post_hold',
-        'pre_swing','swing','post_swing','pre_use','use','post_use','passenger');
-    for(const name of ['player.cap','player.gui_hover','player.gui_focus'])
-        ordered.push({name,role:'overlay',action:''});
+    if(category==='vehicle')register('overlay','move','ride');
+    register('overlay','post_main');
+    if(category==='player'){
+        register('overlay','pre_hold','hold_offhand','hold_mainhand','post_hold',
+            'pre_swing','swing','post_swing','pre_use','use','post_use','passenger');
+        for(const name of ['player.cap','player.gui_hover','player.gui_focus'])
+            ordered.push({name,role:'overlay',action:''});
+    }
     register('after','parallel');
-    register('overlay','armor');
+    if(category==='player')register('overlay','armor');
     const result={ordered,aliases};
     discoveries.set(target,result);
     return result;
@@ -88,8 +82,9 @@ export function discover(target:Target) {
 
 export function references(target:Target,cursor:Cursor,role:Layer['role']) {
     const result:Layer[]=[];
+    const {aliases}=discover(target);
     for(const {name,condition} of cursor.data.animations){
-        const key=discover(target).aliases.get(name)??name;
+        const key=aliases.get(name)??name;
         if(Object.hasOwn(target.animations,key)){
             result.push({key,clip:target.animations[key],role,controller:cursor.name,condition,startedAt:cursor.startedAt});
         }

@@ -7,7 +7,7 @@ import {readFileSync,readdirSync,mkdirSync,mkdtempSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {strToU8,zipSync,unzipSync} from 'fflate';
-import {withPreview} from './v3-probe.mjs';
+import {pixel,withPreview} from './preview.mjs';
 
 const {chromium}=createRequire(import.meta.url)('playwright-core');
 const json=value=>strToU8(JSON.stringify(value));
@@ -15,7 +15,6 @@ const root=fileURLToPath(new URL('../../.build-tools/desktop',import.meta.url));
 mkdirSync(root,{recursive:true});
 const output=mkdtempSync(join(root,'格式选择-'));
 const sample=process.argv[2];
-const pixels=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
 function fixture(name,{physics=false,timing=false,delay=false}={}){
     const entries={
         'ysm.json':json({spec:2,metadata:{name},properties:{thumbnail:'皮肤.png'},
@@ -24,7 +23,7 @@ function fixture(name,{physics=false,timing=false,delay=false}={}){
         'g.json':json({format_version:'1.12.0','minecraft:geometry':[{description:{identifier:'geometry.fixture',
             texture_width:16,texture_height:16},bones:[{name:'root',pivot:[0,0,0],cubes:[
                 {origin:[-1,0,-1],size:[2,5,2],uv:[0,0]}]},{name:'hair',parent:'root',pivot:[0,12,0]}]}]}),
-        '皮肤.png':pixels,
+        '皮肤.png':pixel,
         '动作.json':json({animations:{idle:{loop:true,animation_length:1,anim_time_update:timing?'q.anim_time+0.2':undefined,
             timeline:{'0.25':'v.step=4;'}},run:{animation_length:1,start_delay:delay?0.5:undefined}}}),
         '未引用/备用.json':json({animations:{unused:{anim_time_update:42}}})

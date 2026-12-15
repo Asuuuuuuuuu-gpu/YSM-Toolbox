@@ -1,10 +1,9 @@
-import {choose,desktop,release,type DesktopGrant} from './desktop';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useState} from 'react';
+import {desktop} from './desktop';
+import {download,inspectSource,size,thumbnail,useExportDialog} from './exportShared';
 import {downloadName,exportModel,saveToFolder,extension,packageSource,type ExportFormat} from './exportModel';
-import {compiled,inspectExport,planFor,ReviewRequired,type Compatibility} from './exportCompatibility';
+import {compiled,planFor,ReviewRequired,type Compatibility} from './exportCompatibility';
 import {ExportReview,FormatOptions,FormatSwitch} from './ExportReview';
-import {initialRuntime,runtime} from './runtime';
-import {Viewport} from './scene';
 import type {Bundle,ModelSource} from './types';
 
 interface Props {
@@ -13,41 +12,8 @@ interface Props {
     onClose:()=>void;
 }
 
-export async function thumbnail(bundle:Bundle,signal:AbortSignal) {
-    const target=bundle.targets.find(target=>target.id==='player');
-    if(!target)throw Error('找不到玩家模型');
-    const loaded=runtime(initialRuntime,{type:'target',target});
-    const idle=runtime(loaded,{type:'simulate',scene:'idle',available:true});
-    return Viewport.thumbnail(target,bundle.defaultTexture,idle.layers,idle.values,signal);
-}
-
-export function download(blob:Blob,name:string) {
-    const link=document.createElement('a');
-    link.href=URL.createObjectURL(blob);
-    link.download=name;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(()=>URL.revokeObjectURL(link.href),30000);
-}
-
-export function size(bytes:number) {
-    return bytes<1024*1024?Math.ceil(bytes/1024)+' KiB':(bytes/1024/1024).toFixed(2)+' MiB';
-}
-
 export function ExportDialog({bundle,source,onClose}:Props) {
-    const dialog=useRef<HTMLDialogElement>(null);
-    const request=useRef<AbortController|null>(null);
-    const [location,setLocation]=useState<DesktopGrant>();
     const [saved,setSaved]=useState<Awaited<ReturnType<typeof saveToFolder>>>();
-    useEffect(()=>()=>release(location),[location]);
-    async function pick(){
-        try{
-            const [grant]=await choose('choose.output')??[];
-            if(grant){setLocation(grant);setSaved(undefined);setStatus('');setError('')}
-            return grant;
-        }catch(e){setError(String(e));return}
-    }
     const [format,setFormat]=useState<ExportFormat>('mxc');
     const [name,setName]=useState(source.name);
     const [preview,setPreview]=useState<Blob>();
@@ -55,23 +21,23 @@ export function ExportDialog({bundle,source,onClose}:Props) {
     const [image,setImage]=useState('');
     const [useAuthorImage,setUseAuthorImage]=useState(!!source.thumbnail);
     const [expanded,setExpanded]=useState(false);
-    const [status,setStatus]=useState('');
     const [error,setError]=useState('');
     const [report,setReport]=useState<Compatibility>();
     const [checkError,setCheckError]=useState('');
     const [attempt,retry]=useState(0);
-    const [pending,setPending]=useState(false);
+    const {dialog,dismiss,location,pick,pending,run,status,setStatus}=useExportDialog(onClose,'已取消导出',{
+        error:setError,selected:()=>{setSaved(undefined);setStatus('');setError('')}
+    });
     const [result,setResult]=useState<Awaited<ReturnType<typeof exportModel>>>();
     const filename=downloadName(name,format);
     const needsCheck=compiled(format)&&!report;
     const plan=planFor(report,format);
     const review=!!plan?.issues.length;
-    const waiting=format==='mxc' && !preview && !previewError && !useAuthorImage;
-    const blocked=format==='mxc' && !!previewError && !useAuthorImage;
-    const disabled=pending || waiting || blocked || needsCheck || !filename;
+    const missingPreview=format==='mxc' && !preview && !useAuthorImage;
+    const disabled=pending || missingPreview || needsCheck || !filename;
 
     function changeFormat(next:ExportFormat){
-        if(request.current)return;
+        if(pending)return;
         setFormat(next);setSaved(undefined);setError('');setStatus('');setResult(undefined);
     }
 
@@ -80,20 +46,11 @@ export function ExportDialog({bundle,source,onClose}:Props) {
         const controller=new AbortController();
         const {signal}=controller;
         setCheckError('');
-        packageSource(source,undefined,signal).then(body=>inspectExport(body,signal))
+        inspectSource(source,signal)
             .then(value=>{if(!signal.aborted)setReport(value)})
             .catch(reason=>{if(!signal.aborted)setCheckError(reason instanceof Error?reason.message:String(reason))});
         return ()=>controller.abort();
     },[source,needsCheck,attempt]);
-
-    useEffect(()=>{
-        const overlay=dialog.current!;
-        overlay.showModal();
-        return ()=>{
-            request.current?.abort();
-            overlay.close();
-        };
-    },[]);
 
     useEffect(()=>{
         if(useAuthorImage || format!=='mxc' || preview || previewError)return;
@@ -114,27 +71,18 @@ export function ExportDialog({bundle,source,onClose}:Props) {
         return ()=>URL.revokeObjectURL(url);
     },[source.thumbnail,useAuthorImage,preview]);
 
-    function cancel() {
-        request.current?.abort();
-        setStatus('已取消导出');
+    function send(file:Blob){
+        download(file,filename);
+        setStatus('已请求下载 '+filename);
     }
-
-    async function submit(acceptLoss=false) {
-        if(request.current || disabled || (review && !acceptLoss && !result))return;
-        if(result){
-            download(result.file,filename);
-            setStatus('已请求下载 '+filename);
-            return;
-        }
-        const controller=new AbortController();
-        request.current=controller;
-        setPending(true);
-        const confirmation=review&&acceptLoss?plan!.confirmation:undefined;
-        const {signal}=controller;
-        setError('');
-        setSaved(undefined);
-        setStatus('正在打包源文件…');
-        try{
+    function submit(acceptLoss=false) {
+        if(disabled || (review && !acceptLoss && !result))return;
+        if(result)return send(result.file);
+        return run(async signal=>{
+            const confirmation=review&&acceptLoss?plan!.confirmation:undefined;
+            setError('');
+            setSaved(undefined);
+            setStatus('正在打包源文件…');
             const dest=desktop?location??await pick():undefined;
             if(signal.aborted || (desktop && !dest)){if(!signal.aborted)setStatus('');return}
             const body=await packageSource(source,format==='mxc'&&!useAuthorImage?preview:undefined,signal,(count,total)=>{
@@ -151,28 +99,22 @@ export function ExportDialog({bundle,source,onClose}:Props) {
             }
             const output=await exportModel(body,format,signal,confirmation);
             signal.throwIfAborted();
-            download(output.file,filename);
+            send(output.file);
             setResult(output);
-            setStatus('已请求下载 '+filename);
-        }catch(reason){
-            if(!signal.aborted){
-                setStatus('');
-                if(reason instanceof ReviewRequired)setReport(reason.report);
-                setError(reason instanceof Error?reason.message:String(reason));
-            }
-        }finally{
-            if(request.current===controller){request.current=null;setPending(false)}
-        }
+        },reason=>{
+            setStatus('');
+            if(reason instanceof ReviewRequired)setReport(reason.report);
+            setError(reason instanceof Error?reason.message:String(reason));
+        });
     }
 
-    return <dialog ref={dialog} className="export-dialog" aria-labelledby="export-title"
-        onCancel={event=>{event.preventDefault();if(pending)cancel();else onClose()}}>
+    return <dialog {...dialog} className="export-dialog" aria-labelledby="export-title">
         <h3 id="export-title">游戏外导出</h3>
         <form onSubmit={event=>{event.preventDefault();void submit()}}>
             <div className="export-options">
                 {format==='mxc'&&<figure>
                     {image?<img src={image} alt="模型预览图" onError={()=>setUseAuthorImage(false)}/>:
-                        <div>{waiting?'正在渲染…':'预览不可用'}</div>}
+                        <div>{missingPreview&&!previewError?'正在渲染…':'预览不可用'}</div>}
                     <figcaption>{useAuthorImage?'作者预览图':'待机首帧'}</figcaption>
                 </figure>}
                 <div>
@@ -201,7 +143,7 @@ export function ExportDialog({bundle,source,onClose}:Props) {
                 {expanded?'收起':'查看'}源文件（{source.files.size}）</button>
             {expanded&&<ul>{Array.from(source.files,([path,file])=>
                 <li key={path}>{path}<span>{size(file.size)}</span></li>)}</ul>}
-            {blocked&&<p role="alert">{previewError}</p>}
+            {missingPreview&&previewError&&<p role="alert">{previewError}</p>}
             {error&&<p role="alert">{error}</p>}
             {status&&<p role="status">{status}</p>}
             {pending&&<progress aria-label="正在导出模型"/>}
@@ -213,7 +155,7 @@ export function ExportDialog({bundle,source,onClose}:Props) {
             </div>}
             {review&&(saved||result)&&<p className="stats">本次导出已舍弃 {plan!.issues.length} 项不兼容内容，源模型未改动。</p>}
             <div className="export-buttons">
-                <button type="button" onClick={pending?cancel:onClose}>{pending?'取消导出':'关闭'}</button>
+                <button type="button" onClick={dismiss}>{pending?'取消导出':'关闭'}</button>
                 {review&&report&&!result?<div className="review-actions">
                     <button type="button" className="discard-export" disabled={disabled}
                         onClick={()=>void submit(true)}>舍弃并导出 {extension(format)}</button>

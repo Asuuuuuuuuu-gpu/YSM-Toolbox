@@ -1,11 +1,13 @@
-import type {Order} from './desktop';
-import {standalone} from './platform.ts';
+import {hasModelService} from './platform.ts';
+import {isLegacyMain,isManifest,MiB,parent} from './archive.ts';
 import type {Bundle,Target} from './types';
 
 const readers=()=>import('./raw.ts');
 
 export const pageSize=10;
 export const pageSizes=[4,8,pageSize,12,16,24];
+export const orders={path:'名称升序',reverse:'名称降序',newest:'最近修改',size:'文件大小',kind:'文件类型'};
+export type Order=keyof typeof orders;
 export type Contents=Bundle|{entries:Entry[]};
 export interface Entry {
     path:string;
@@ -25,14 +27,17 @@ export function single(file:File,path=file.name):Entry {
 // Keep directory scans cheap. Only read the ZIP when its card is visible or opened.
 // Multiple models share a nested gallery. A nested ZIP is never recursively expanded.
 async function readArchive(file:File,path:string):Promise<Contents>{
-    const files=await (await readers()).archiveFiles(file);
-    const items=indexFolder(files,file.name.slice(0,-4));
-    if(!items.length)throw Error('ZIP 内未找到源模型、.ysm 或 .mxc');
-    if(items.length===1)return items[0].load();
-    return {entries:items.map(item=>({...item,path:item.path?path+'/'+item.path:path}))};
+    const entries=await archiveEntries(file,path);
+    if(!entries.length)throw Error('ZIP 内未找到源模型、.ysm 或 .mxc');
+    if(entries.length===1)return entries[0].load();
+    return {entries};
 }
 
-const parent=(path:string)=>path.slice(0,path.lastIndexOf('/')+1);
+export async function archiveEntries(file:File,path:string){
+    const files=await (await readers()).archiveFiles(file);
+    const items=indexFolder(files,file.name.slice(0,-4));
+    return items.map(item=>({...item,path:item.path?path+'/'+item.path:path}));
+}
 
 function nearest(path:string,roots:Map<string,Map<string,File>>){
     let prefix=parent(path);
@@ -51,13 +56,13 @@ function* indexSteps(files:Map<string,File>,archiveName?:string){
     const entries:Entry[]=[];
     for(const path of files.keys()){
         if(++count%1024===0)yield count;
-        if(/(^|\/)ysm\.json$/i.test(path))roots.set(parent(path),new Map());
+        if(isManifest(path))roots.set(parent(path),new Map());
     }
     for(const path of files.keys()){
         if(++count%1024===0)yield count;
-        if(!/(^|\/)main\.json$/.test(path))continue;
+        if(!isLegacyMain(path,files))continue;
         const prefix=parent(path);
-        if(!files.has(prefix+'arm.json') || roots.has(prefix))continue;
+        if(roots.has(prefix))continue;
         // A manifest's models/main.json and models/arm.json are normally just geometry.
         if(nearest(path,roots)!==undefined && !files.has(prefix+'info.json'))continue;
         legacy.add(prefix);
@@ -141,24 +146,26 @@ export function previewKey(target:Target,action:string,base=false) {
 
 let running=new WeakMap<Entry,Promise<Contents>>();
 const recent=new Map<Entry,Contents>();
-// Multi-select, drag/drop and all visible galleries share the same two slots.
-// The full desktop build keeps its own service scheduling.
-let slots=2;
-const waiting:Array<()=>void>=[];
-async function loadLocal(entry:Entry,isCurrent:()=>boolean):Promise<Contents>{
-    const queued=!slots;
-    if(queued)await new Promise<void>(resume=>waiting.push(resume));
-    else slots--;
-    try{
-        if(queued && !isCurrent())throw new DOMException('已取消读取','AbortError');
-        return await entry.load();
-    }
-    finally{
-        const next=waiting.shift();
-        if(next)next();
-        else slots++;
-    }
+// FIFO: the next card uses whichever slot frees up first. A gallery job can
+// await a model read, so gallery rendering and shared decoding use separate queues.
+export function workQueue(){
+    let slots=2;
+    const waiting:Array<()=>void>=[];
+    return async function run<T>(job:()=>Promise<T>,current?:()=>boolean){
+        const queued=!slots;
+        if(queued)await new Promise<void>(resume=>waiting.push(resume));
+        else slots--;
+        try{
+            if(queued && current && !current())throw new DOMException('已取消读取','AbortError');
+            return await job();
+        }finally{
+            const next=waiting.shift();
+            if(next)next();
+            else slots++;
+        }
+    };
 }
+const loadLocal=workQueue();
 export function evict(entries?:Iterable<Entry>){
     if(!entries){recent.clear();running=new WeakMap();return}
     for(const entry of entries){recent.delete(entry);running.delete(entry)}
@@ -169,7 +176,7 @@ export function readEntry(entry:Entry):Promise<Contents>{
     const cached=recent.get(entry);
     if(cached){recent.delete(entry);recent.set(entry,cached);return Promise.resolve(cached)}
     const current=():boolean=>running.get(entry)===task;
-    const task:Promise<Contents>=(standalone?loadLocal(entry,current):entry.load()).then(bundle=>{
+    const task:Promise<Contents>=(hasModelService?entry.load():loadLocal(entry.load,current)).then(bundle=>{
         if(!('entries' in bundle) && !bundle.targets?.length)throw Error('模型没有可显示的目标');
         // Closing or rescanning while a decode is in flight invalidates it.
         // Never cache late results or erase a newer request for the same entry.
@@ -186,7 +193,7 @@ function cacheBundle(entry:Entry,bundle:Contents){
         const content='entries' in item?item.entries.reduce((n,e)=>n+e.bytes,0)
             :item.expandedBytes??Array.from(item.source?.files.values()??[]).reduce((n,file)=>n+file.size,0);
         const size=Math.max(key.bytes||0,content);
-        if(used+size>64*1024*1024)recent.delete(key);
+        if(used+size>64*MiB)recent.delete(key);
         else used+=size;
     }
     while(recent.size>pageSize)recent.delete(recent.keys().next().value!);

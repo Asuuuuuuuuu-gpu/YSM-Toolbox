@@ -241,10 +241,16 @@ final class DesktopFiles {
     }
 
     private static void scan(HttpExchange e, Grant grant) throws IOException {
+        // A model refresh only needs its own subtree (or the containing archive).
+        // Keep names relative to the original grant so reads retain the same checks.
+        var start = e.getRequestHeaders().containsKey("X-YSM-Path")
+            ? selectedPath(grant, decode(e, "X-YSM-Path")) : grant.root;
+        var attrs = inspect(start);
+        if (!start.toRealPath().startsWith(grant.root)) throw new Rejected(403, "超出所选目录");
         e.getResponseHeaders().set("Content-Type", "application/x-ndjson; charset=utf-8");
         e.sendResponseHeaders(200, 0);
         var writer = new BufferedWriter(new OutputStreamWriter(e.getResponseBody(), StandardCharsets.UTF_8));
-        new Scanner(grant, writer).run();
+        new Scanner(grant, writer).run(start, attrs);
         writer.flush();
     }
 
@@ -260,12 +266,12 @@ final class DesktopFiles {
             this.writer = writer;
         }
 
-        void run() throws IOException {
-            if (grant.single()) {
-                file(grant.name(), attributes(grant.root));
+        void run(Path start, BasicFileAttributes attrs) throws IOException {
+            if (attrs.isRegularFile()) {
+                file(grant.single() ? grant.name() : relative(start), attrs);
                 return;
             }
-            pending.push(grant.root);
+            pending.push(start);
             while (grant.live() && !pending.isEmpty()) {
                 var directory = pending.pop();
                 DirectoryStream<Path> stream;
@@ -281,17 +287,17 @@ final class DesktopFiles {
                         if (!grant.live()) return;
                         String name = child.getFileName().toString();
                         if (ignored(name)) continue;
-                        BasicFileAttributes attrs;
+                        BasicFileAttributes childAttrs;
                         try {
                             checkName(name);
-                            attrs = attributes(child);
+                            childAttrs = attributes(child);
                             if (!Files.isReadable(child)) throw new AccessDeniedException(name);
                         } catch (IOException | SecurityException problem) {
                             warn(child, problem instanceof Rejected ? problem.getMessage() : "无权读取或文件已移动");
                             continue;
                         }
-                        if (attrs.isDirectory()) pending.push(child);
-                        else file(relative(child), attrs);
+                        if (childAttrs.isDirectory()) pending.push(child);
+                        else file(relative(child), childAttrs);
                     }
                 } catch (DirectoryIteratorException problem) {
                     warn(directory, "目录读取中断");
@@ -322,8 +328,7 @@ final class DesktopFiles {
         }
     }
 
-    private static void read(HttpExchange e, Grant grant) throws IOException {
-        String relative = decode(e, "X-YSM-Path");
+    private static Path selectedPath(Grant grant, String relative) throws IOException {
         Path file = grant.root;
         if (grant.single()) {
             if (!relative.equals(grant.name())) throw new Rejected(403, "只允许读取所选模型");
@@ -334,6 +339,12 @@ final class DesktopFiles {
                 file = file.resolve(segment);
             }
         }
+        return file;
+    }
+
+    private static void read(HttpExchange e, Grant grant) throws IOException {
+        String relative = decode(e, "X-YSM-Path");
+        Path file = selectedPath(grant, relative);
         var attrs = inspect(file);
         if (!attrs.isRegularFile() || !file.toRealPath().startsWith(grant.root))
             throw new Rejected(403, "请选择授权范围内的普通文件");
@@ -345,7 +356,7 @@ final class DesktopFiles {
             long size = size(input);
             String stamp = header(e, "X-YSM-Stamp");
             if (!stamp.isEmpty() && !stamp.equals(size + "-" + current.lastModifiedTime().toMillis()))
-                throw new Rejected(409, "文件已变化，请刷新目录后重新打开模型 · " + relative);
+                throw new Rejected(409, "文件已变化，请刷新模型或列表 · " + relative);
             e.getResponseHeaders().set("Content-Type", "application/octet-stream");
             e.sendResponseHeaders(200, size == 0 ? -1 : size);
             if (size > 0) copy(grant, input, java.nio.channels.Channels.newChannel(e.getResponseBody()), size);

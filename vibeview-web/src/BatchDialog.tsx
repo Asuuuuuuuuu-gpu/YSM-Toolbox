@@ -1,13 +1,13 @@
-import {useEffect,useRef,useState} from 'react';
+import {useState} from 'react';
 import {zipSync} from 'fflate';
-import {choose,desktop,release,type DesktopGrant} from './desktop';
+import {desktop} from './desktop';
 import {downloadName,exportModel,packageSource,saveToFolder,type ExportFormat} from './exportModel';
-import {compiled,inspectExport,planFor,type Compatibility} from './exportCompatibility';
+import {compiled,planFor,type Compatibility} from './exportCompatibility';
 import {ExportReview,FormatOptions,FormatSwitch} from './ExportReview';
-import {download,size,thumbnail} from './ExportDialog';
+import {download,inspectSource,size,thumbnail,useExportDialog} from './exportShared';
 import {readEntry,type Entry} from './library';
 
-interface Job {entry:Entry;result:string;error?:boolean;warning?:boolean}
+interface Job {result:string;error?:boolean}
 interface Pack {name:string;blob:Blob}
 interface Check {entry:Entry;report?:Compatibility;error?:string}
 
@@ -20,45 +20,22 @@ async function sourceModel(entry:Entry,signal:AbortSignal){
 }
 
 export function BatchDialog({entries,close}:{entries:Entry[];close:()=>void}){
-    const dialog=useRef<HTMLDialogElement>(null);
-    const controller=useRef<AbortController|null>(null);
     const [jobs,setJobs]=useState<Job[]>([]);
     const [packs,setPacks]=useState<Pack[]>([]);
-    const [status,setStatus]=useState('');
     const [format,setFormat]=useState<ExportFormat>('mxc');
     const [checks,setChecks]=useState<Check[]>();
     const [checking,setChecking]=useState<number>();
-    const [pending,setPending]=useState(false);
-    const [location,setLocation]=useState<DesktopGrant>();
+    const {dialog,dismiss,location,pick,pending,run,status,setStatus}=useExportDialog(close,'正在取消，已完成的文件会保留');
     const reviewed=checks?.flatMap(({entry,report})=>report?[{model:entry.path,report}]:[])??[];
     const needsApproval=reviewed.some(item=>planFor(item.report,format)?.issues.length);
     function changeFormat(next:ExportFormat){
         setFormat(next);setJobs([]);setStatus('');setPacks([]);
         if(!compiled(next))setChecks(undefined);
     }
-    useEffect(()=>{const el=dialog.current!;el.showModal();return ()=>{controller.current?.abort();el.close()}},[]);
-    useEffect(()=>()=>release(location),[location]);
-    async function pick(){
-        try{
-            const [grant]=await choose('choose.output')??[];
-            if(grant)setLocation(grant);
-            return grant;
-        }catch(e){setStatus(String(e));return}
-    }
-    async function start(acceptLoss=false){
-        if(controller.current || (needsApproval&&!acceptLoss))return;
-        const request=controller.current=new AbortController(),signal=request.signal;
-        setJobs([]);setPacks([]);setStatus('');setPending(true);
-        const names=new Set<string>();
-        let parts:Record<string,Uint8Array>=Object.create(null),bytes=0,part=0;
-        const seal=()=>{
-            if(bytes===0)return;
-            const blob=new Blob([zipSync(parts,{level:0}).slice()],{type:'application/zip'});
-            const pack={name:'YSM-Toolbox-'+format+'-'+(++part)+'.zip',blob};
-            setPacks(prev=>[...prev,pack]);
-            parts=Object.create(null);bytes=0;
-        };
-        try{
+    function start(acceptLoss=false){
+        if(needsApproval&&!acceptLoss)return;
+        return run(async signal=>{
+            setJobs([]);setPacks([]);setStatus('');
             // Inspect the entire selection before opening a destination or
             // producing even the first compatible file. Keep no model blobs.
             let checked=checks;
@@ -70,7 +47,7 @@ export function BatchDialog({entries,close}:{entries:Entry[];close:()=>void}){
                     setStatus('正在检查兼容性 '+(checked.length+1)+' / '+entries.length+' · '+entry.label);
                     try{
                         const {source}=await sourceModel(entry,signal);
-                        const report=await inspectExport(await packageSource(source,undefined,signal),signal);
+                        const report=await inspectSource(source,signal);
                         checked.push({entry,report});
                     }catch(e){
                         if(signal.aborted)break;
@@ -89,6 +66,15 @@ export function BatchDialog({entries,close}:{entries:Entry[];close:()=>void}){
             const dest=desktop?location??await pick():undefined;
             if(desktop && !dest)return;
             setChecks(undefined);
+            const names=new Set<string>();
+            let parts:Record<string,Uint8Array>=Object.create(null),bytes=0,part=0;
+            const seal=()=>{
+                if(bytes===0)return;
+                const blob=new Blob([zipSync(parts,{level:0}).slice()],{type:'application/zip'});
+                const pack={name:'YSM-Toolbox-'+format+'-'+(++part)+'.zip',blob};
+                setPacks(prev=>[...prev,pack]);
+                parts=Object.create(null);bytes=0;
+            };
             for(let i=0;i<entries.length;i++){
                 if(signal.aborted)break;
                 const entry=entries[i];
@@ -120,25 +106,20 @@ export function BatchDialog({entries,close}:{entries:Entry[];close:()=>void}){
                     }
                     if(confirmation)result+=' · 已舍弃 '+plan!.issues.length+' 项';
                     if(warnings)result+=' · '+warnings+' 条提示';
-                    setJobs(prev=>[...prev,{entry,result,warning:warnings>0}]);
+                    setJobs(prev=>[...prev,{result}]);
                 }catch(e){
                     if(signal.aborted)break;
-                    setJobs(prev=>[...prev,{entry,result:e instanceof Error?e.message:String(e),error:true}]);
+                    setJobs(prev=>[...prev,{result:e instanceof Error?e.message:String(e),error:true}]);
                 }
                 await new Promise<void>(resolve=>setTimeout(resolve,0));
             }
             seal();
             setStatus(signal.aborted?'已取消，已完成的文件保留':dest?'已处理完成 · '+dest.path:
                 part?'处理完成，请下载下方压缩包':'没有可下载的文件，请检查下方错误。');
-        }catch(e){setStatus(String(e))}
-        finally{controller.current=null;setPending(false);setChecking(undefined)}
-    }
-    function cancel(){
-        setStatus('正在取消，已完成的文件会保留');
-        controller.current?.abort();
+        });
     }
     const failed=jobs.filter(j=>j.error).length;
-    return <dialog className="export-dialog batch-dialog" ref={dialog} aria-label="批量导出" onCancel={e=>{e.preventDefault();if(pending)cancel();else close()}}>
+    return <dialog {...dialog} className="export-dialog batch-dialog" aria-label="批量导出">
         <h3>批量导出 · {entries.length}</h3>
         <label>导出格式<select value={format} disabled={pending} onChange={e=>changeFormat(e.target.value as ExportFormat)}>
             <FormatOptions/>
@@ -159,8 +140,8 @@ export function BatchDialog({entries,close}:{entries:Entry[];close:()=>void}){
                 <strong title={entry.path}>{entry.path}</strong> <span>{jobs[i]?.result??state}</span></li>;
         })}</ol>
         {packs.map(p=><button className="pack-download" key={p.name} onClick={()=>download(p.blob,p.name)}>下载 {p.name} · {size(p.blob.size)}</button>)}
-        <div className="export-buttons">{pending?<button onClick={cancel}>取消导出</button>:<>
-            <button onClick={close}>关闭</button>
+        <div className="export-buttons">{pending?<button onClick={dismiss}>取消导出</button>:<>
+            <button onClick={dismiss}>关闭</button>
             {needsApproval?<div className="review-actions">
                 <button className="discard-export" onClick={()=>void start(true)}>舍弃并批量导出</button>
                 <FormatSwitch items={reviewed} format={format} change={changeFormat} disabled={pending}/>

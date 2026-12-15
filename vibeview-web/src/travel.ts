@@ -1,7 +1,7 @@
 import {scenarios,type Scenario} from './playback.ts';
 import {spring,worldToModel,type Motion,type Point} from './physics.ts';
 
-export type Medium='ground'|'water'|'air';
+export type Medium='ground'|'water'|'air'|'glide'|'crawl';
 export type Key='KeyW'|'KeyA'|'KeyS'|'KeyD'|'ShiftLeft'|'ShiftRight'|'Space';
 export type Stick=readonly [right:number,forward:number];
 export type ControlEvent={type:'control'} & ({keys:readonly Key[]}|{stick:Stick}|{medium:Medium}|{sprint:boolean}|{reset:true});
@@ -16,13 +16,22 @@ export interface Driver {
 }
 export const stationary:Driver={medium:'ground',sprint:false,keys:[],manual:false};
 export function preset(scene:Scenario,age:number,boost=0):Driver{
-    const medium=scene==='fly'?'air':scene==='swim'||scene==='swim_stand'?'water':'ground';
+    const medium=scene==='fly'?'air':scene==='elytra_fly'?'glide':scene==='swim'||scene==='swim_stand'?'water':
+        scene==='climb'||scene==='climbing'?'crawl':'ground';
     return {medium,sprint:scene==='run',manual:false,keys:[],jumped:scene==='jump'?age:undefined,boost};
 }
 export function input(previous:Driver,event:ControlEvent,age:number,boost=0):Driver{
     if('reset' in event)return stationary;
-    if('medium' in event)return {...previous,medium:event.medium,manual:true,jumped:undefined};
-    if('sprint' in event)return {...previous,sprint:event.sprint,manual:true};
+    if('medium' in event){
+        // Cycle from the actual state, including after a preset or tab change.
+        // There is no double-click timer and the keyboard repeat is filtered by the pad.
+        const medium=event.medium==='air'
+            ?previous.medium==='air'?'glide':previous.medium==='glide'?'ground':'air'
+            :event.medium===previous.medium?'ground':event.medium;
+        return {...previous,medium,manual:true,jumped:undefined,sprint:medium!=='crawl' && previous.sprint};
+    }
+    if('sprint' in event)return {...previous,sprint:event.sprint,manual:true,
+        medium:event.sprint && previous.medium==='crawl'?'ground':previous.medium};
     if('stick' in event){
         const [right,forward]=event.stick;
         const length=Math.hypot(right,forward);
@@ -35,8 +44,10 @@ export function input(previous:Driver,event:ControlEvent,age:number,boost=0):Dri
     const {keys}=event;
     if(previous.keys.length===keys.length && keys.every(k=>previous.keys.includes(k)))return previous;
     const rising=keys.includes('Space') && !previous.keys.includes('Space');
-    const jump=rising && previous.medium==='ground' && previous.jumped===undefined;
-    return {...previous,keys,manual:true,jumped:jump?age:previous.jumped,boost:jump?boost:previous.boost};
+    const stand=previous.medium==='crawl' && (rising || keys.some(k=>k.startsWith('Shift')&&!previous.keys.includes(k)));
+    const medium=stand?'ground':previous.medium;
+    const jump=rising && medium==='ground' && previous.jumped===undefined;
+    return {...previous,keys,medium,manual:true,jumped:jump?age:previous.jumped,boost:jump?boost:previous.boost};
 }
 
 // Interpolate between the positions reached on successive 20 Hz game ticks.
@@ -67,21 +78,28 @@ export function drive(input:Driver,scene:Scenario,age:number,slow=false){
     const pressed=(key:Key)=>Number(driver.keys.includes(key));
     // Local X points left. Sum independent controls before capping the combined input.
     const x=pressed('KeyA')-pressed('KeyD')-(driver.stick?.[0]??0);
-    const z=pressed('KeyW')-pressed('KeyS')+(driver.stick?.[1]??0);
+    const glide=driver.medium==='glide';
+    const forward=pressed('KeyW')-pressed('KeyS')+(driver.stick?.[1]??0);
+    const z=glide && !forward && !x?1:forward;
     const sneak=!!(pressed('ShiftLeft')||pressed('ShiftRight'));
     const y=pressed('Space')-Number(sneak);
     const moving=x!==0||z!==0;
     const ground:Scenario=sneak?moving?'sneak':'sneaking':moving?driver.sprint?'run':'walk':'idle';
     if(driver.manual){
-        scene=driver.medium==='air'?'fly':driver.medium==='water'?moving?'swim':'swim_stand':jump?'jump':ground;
+        if(driver.medium==='air')scene='fly';
+        else if(glide)scene='elytra_fly';
+        else if(driver.medium==='water')scene=moving?'swim':'swim_stand';
+        else if(driver.medium==='crawl')scene=moving?'climb':'climbing';
+        else scene=jump?'jump':ground;
     }
     const config=scenarios[scene];
     // Keep the analog magnitude in both Molang axes and ground speed. The
     // integrator normalizes only the direction when computing world velocity.
     const length=Math.hypot(x,z),limit=Math.max(1,length);
     const fullSpeed=driver.medium==='ground'?scenarios[ground].speed:config.speed*(driver.sprint?1.5:1);
-    const speed=driver.manual?Math.min(1,length)*fullSpeed:config.speed;
-    const vertical=jump?.velocity??(driver.manual?y*(driver.medium==='water'?2:driver.medium==='air'?5:0):config.vertical);
+    const speed=glide?scenarios.elytra_fly.speed:driver.manual?Math.min(1,length)*fullSpeed:config.speed;
+    const vertical=jump?.velocity??(glide?config.vertical+y*5:
+        driver.manual?y*(driver.medium==='water'?2:driver.medium==='air'?5:0):config.vertical);
     return {scene,driver,jump,landed,speed,vertical,side:driver.manual?x/limit:0,
         forward:driver.manual?z/limit:+(speed>0),sneak:driver.manual&&sneak&&driver.medium==='ground',
         sprint:driver.manual && driver.sprint && moving && !(sneak&&driver.medium==='ground')};
@@ -101,7 +119,7 @@ export function integrate(frame:ReturnType<typeof drive>,previous:readonly numbe
     const velocity:Point=[vx,vy,vz];
     const position=previous.map((v,i)=>v+dt*velocity[i]);
     if(frame.jump || frame.landed)position[1]=frame.jump?.height??0;
-    else if(frame.driver.medium==='ground' && scenarios[frame.scene].grounded && !overrides.has('query.vertical_speed'))position[1]=0;
+    else if(scenarios[frame.scene].grounded && !overrides.has('query.vertical_speed'))position[1]=0;
     for(let i=0;i<3;i++){
         values.set('query.position('+i+')',position[i]);
         values.set('query.position_delta('+i+')',dt>0?position[i]-previous[i]:0);
@@ -128,7 +146,10 @@ export function travelOffset(previous:Travel,frame:ReturnType<typeof drive>,velo
     const reach=air ? .21 : water ? .105 : running ? .16 : .095;
     const speed=air?scenarios.fly.speed:water?scenarios.swim.speed:running?scenarios.run.speed:scenarios.walk.speed;
     const scale=horizontal>0?reach*Math.min(1.12,horizontal/speed)/horizontal:0;
-    const climb=frame.jump || frame.landed?0:Math.tanh(y/3)*(y<0 ? .065 : air ? .12 : .095);
+    // Hover is a visual baseline only. A stationary player must still report zero vertical speed.
+    const hover=frame.driver.medium==='air' ? .09 : frame.driver.medium==='glide' ? .13 : 0;
+    const verticalReach=hover ? (y<0 ? .095 : .055) : y<0 ? .065 : air ? .12 : .095;
+    const climb=frame.jump || frame.landed?0:hover+Math.tanh(y/3)*verticalReach;
     const moving=horizontal>0 || climb!==0;
     // If the player switches to flight mid-jump, keep the current height
     // and let it settle rather than snapping back to the floor.

@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {cpSync,mkdirSync,mkdtempSync,renameSync,writeFileSync} from 'node:fs';
 import {join,resolve,basename} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
-import {withPreview} from './v3-probe.mjs';
+import {pixel,withPreview} from './preview.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright-core');
 const out=resolve(process.argv[2]||'.build-tools/browser/check-start');
 const release=process.env.YSM_TEST_PACKAGE;
@@ -13,7 +13,6 @@ mkdirSync(out,{recursive:true});
 const web=mkdtempSync(join(out,'首页测试-')),art=join(web,'portraits');
 cpSync(source,web,{recursive:true,filter:path=>basename(path)!=='portraits'});
 mkdirSync(art);
-const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
 const first='02 中文 + # %.PNG',second='10 测试.png',bad='03 空文件.png';
 await withPreview(async(_call,url)=>{
     const browser=await chromium.launch({channel:'msedge',headless:true,args:['--mute-audio']});
@@ -28,6 +27,8 @@ await withPreview(async(_call,url)=>{
             await control('首页立绘').click();
             await control('重新读取立绘').click();
         };
+        // Exercise browsers without the File System Access pickers.
+        await page.addInitScript(()=>{window.showOpenFilePicker=window.showDirectoryPicker=undefined});
         await page.goto(url);
         const empty=page.locator('.art-stage[data-ready=true][data-art=false]');
         await empty.waitFor({state:'attached'});

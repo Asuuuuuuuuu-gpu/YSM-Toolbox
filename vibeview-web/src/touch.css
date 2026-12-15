@@ -46,15 +46,16 @@
 .touch-vertical .touch-down { width:44%; bottom:0; left:0 }
 .touch-vertical::before { content:""; position:absolute; width:24px; height:16px; top:7%; left:7%; background:var(--dots) }
 .touch-vertical::after { content:""; position:absolute; width:21px; height:8px; bottom:4%; right:5%; background:var(--hatch) }
-.touch-toggles { display:flex; gap:5px; width:100%; height:100% }
+.touch-toggles { grid-column:1/-1; display:flex; gap:5px; width:100%; height:100% }
 .touch-toggles button,.touch-pad .touch-stop {
   justify-content:center; flex:1; height:100%; font:550 12px/1 var(--display); --cut:5px;
 }
-.touch-pad .touch-stop { color:var(--sub); gap:4px; width:60px; font-size:11px }
+.touch-pad .touch-stop { color:var(--sub); gap:4px; font-size:11px }
 .touch-stop svg { width:14px; height:14px; fill:currentColor; stroke:none }
-@container (max-width:310px) {
+@container (max-width:350px) {
   .touch-pad .touch-stop span { display:none }
-  .touch-pad .touch-stop { width:38px; padding:0 }
+  .touch-pad .touch-stop { padding:0 }
+  .touch-toggles { gap:4px }
 }
 @container (max-height:270px) {
   .stage .touch-pad { --stick:86px; --group:106px; bottom:8px; row-gap:7px; grid-template-rows:var(--stick) 35px }

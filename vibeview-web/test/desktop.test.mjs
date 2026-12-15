@@ -3,8 +3,26 @@ import assert from 'node:assert/strict';
 import {defaultSettings,savePreferences,loadPreferences,modelPath,preferences,replacePreset,scanDesktop,materialize} from '../src/desktop.ts';
 import {unzipSync} from 'fflate';
 import {packageSource} from '../src/exportModel.ts';
+import {openFile} from '../src/raw.ts';
+import {readLegacyArchive} from '../src/legacyArchive.ts';
 
 const grant={id:'test',path:'D:\\模型',name:'模型',type:'choose.folder'};
+test('both readers validate grant sizes before reading and use the real bytes for a header',async t=>{
+    const header=Buffer.from('\ufeffYSGP2\n\n');
+    const requests=[];
+    t.mock.method(globalThis,'fetch',async(url,{body})=>{
+        requests.push(url);
+        if(url.endsWith('scan'))return new Response('["sample.ysm",10,123]\n["huge.ysm",268435457,456]');
+        if(url.endsWith('read'))return new Response(header);
+        assert.deepEqual(Buffer.from(await body.arrayBuffer()),header);
+        return Response.json({targets:[{id:'player'}],soundCount:0});
+    });
+    const {files}=await scanDesktop(grant,new AbortController().signal,()=>{});
+    for(const read of [openFile,readLegacyArchive])await assert.rejects(read(files.get('模型/huge.ysm')),/256 MiB/);
+    await assert.rejects(readLegacyArchive(files.get('模型/sample.ysm')),/MXC/);
+    await openFile(files.get('模型/sample.ysm'));
+    assert.deepEqual(requests,['/api/desktop/scan','/api/desktop/read','/api/desktop/read','/api/normalize']);
+});
 test('desktop scanner handles UTF-8 across chunks, warnings, zero-length files and lazy content',async t=>{
     const log=[];
     const text='["甲/原图.png",3,789]\n{"warning":"skip"}\n["乙.txt",0,5]';

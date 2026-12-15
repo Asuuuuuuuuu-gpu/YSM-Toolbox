@@ -1,12 +1,14 @@
 import {lazy,Suspense,useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Home} from './Home';
-import {android,standalone} from './platform';
+import {canPickFolder,hasModelService,modelAccept,multiSelect} from './platform';
 import {Backdrop,FlightProvider} from './Backdrop';
 import {PortraitGuide} from './Portraits';
 import {Icon,ToolboxMark} from './icons';
 import {evict,indexAsync,readEntry,reconcile,single,type Contents,type Entry} from './library';
-import {choose,defaultSettings,desktop,loadPreferences,modelPath,release,replacePreset,savePreferences,scanDesktop,type DesktopGrant,type Preferences} from './desktop';
+import {choose,defaultSettings,desktop,loadPreferences,modelPath,release,replacePreset,savePreferences,type Preferences} from './desktop';
+import {fromDrop,fromGrant,fromHandle,pickHandles,refreshedEntries,refreshedModel,scanSource,snapshot,type Source} from './sources';
+import {RefreshButton} from './RefreshButton';
 import type {Bundle} from './types';
 import './style.css';
 import './shell.css';
@@ -23,33 +25,30 @@ import './plates.css';
 const Library=lazy(async()=>({default:(await import('./LibraryPanel')).Library}));
 const Viewer=lazy(async()=>({default:(await import('./Viewer')).Viewer}));
 
-async function directory(entry:FileSystemEntry,files:Map<string,File>,signal:AbortSignal){
-    signal.throwIfAborted();
-    if(entry.isFile){
-        const f=await new Promise<File>((yes,no)=>(entry as FileSystemFileEntry).file(yes,no));
-        files.set(entry.fullPath.slice(1),f);return;
-    }
-    const reader=(entry as FileSystemDirectoryEntry).createReader();
-    for(;;){
-        const entries=await new Promise<FileSystemEntry[]>((yes,no)=>reader.readEntries(yes,no));
-        if(!entries.length)return;
-        for(let i=0;i<entries.length;i+=12)await Promise.all(entries.slice(i,i+12).map(child=>directory(child,files,signal)));
-    }
-}
-
-type Tab={id:number;title:string;grant?:DesktopGrant;origin?:number} & (
-    {type:'library';entry?:Entry;entries:Entry[];summary?:string;directory?:FileSystemEntry} |
+type Tab={id:number;title:string;source:Source;origin?:number;archive?:string;revision?:number;refreshing?:boolean;notice?:string} & (
+    {type:'library';entry?:Entry;entries:Entry[];summary?:string} |
     {type:'model';entry:Entry;bundle?:Bundle;error?:string}
 );
-
+const message=(reason:unknown)=>reason instanceof Error?reason.message:String(reason);
+const canceled=(reason:unknown)=>reason instanceof DOMException && reason.name==='AbortError';
 function App(){
     const [settings,setSettings]=useState<Preferences>(defaultSettings);
     const day=settings.theme==='day';
-    const scanning=useRef<{controller:AbortController;origin?:number}|null>(null);
+    const scanning=useRef<AbortController|null>(null);
     const [progress,setProgress]=useState('');
-    const refreshing=useRef<number|undefined>(undefined);
+    const updates=useRef(new Map<number,AbortController>());
     const changed=useRef(false);
     const [tabs,setTabs]=useState<Tab[]>([]);
+    const openTabs=useRef<Tab[]>([]);
+    useEffect(()=>{
+        const live=new Set(tabs.map(t=>t.source));
+        // A child tab can outlive its parent or keep its old grant when the
+        // parent is explicitly reopened with a new one.
+        for(const source of new Set(openTabs.current.map(t=>t.source))){
+            if(!live.has(source))release(source.grant);
+        }
+        openTabs.current=tabs;
+    },[tabs]);
     const [active,setActive]=useState(0);
     const [revision,setRevision]=useState(0);
     const [drag,setDrag]=useState(false);
@@ -59,7 +58,10 @@ function App(){
     const bar=useRef<HTMLDivElement>(null);
     useEffect(()=>{
         loadPreferences().then(value=>{if(!changed.current)setSettings(value)}).catch(()=>setError('上次设置读取失败，已使用默认界面。'));
-        return ()=>scanning.current?.controller.abort();
+        return ()=>{
+            scanning.current?.abort();
+            for(const controller of updates.current.values())controller.abort();
+        };
     },[]);
     function updateSettings(patch:Partial<Preferences>){
         changed.current=true;
@@ -99,118 +101,151 @@ function App(){
         setActive(tab.id);
         setError('');
     }
+    function replace(tab:Tab){
+        setTabs(all=>all.map(t=>t.id===tab.id?tab:t));
+    }
     function cancel(){
-        scanning.current?.controller.abort();
+        scanning.current?.abort();
         setProgress('');
         scanning.current=null;
     }
-    async function scan(source:DesktopGrant|FileSystemEntry|Map<string,File>,refresh?:number){
+    async function scan(source:Source,initial?:Map<string,File>){
         cancel();
-        const controller=new AbortController();
-        scanning.current={controller,origin:refresh};
-        const signal=controller.signal;
-        const grant='id' in source?source:undefined;
-        const root='isDirectory' in source?source:undefined;
+        const controller=scanning.current=new AbortController();
+        const {signal}=controller,{grant}=source;
         setProgress('正在扫描文件夹…');
         try{
-            let files:Map<string,File>,warnings=0;
-            if(source instanceof Map)files=source;
-            else if('isDirectory' in source){
-                files=new Map();
-                await directory(source,files,signal);
-            }else{
-                const indexed=await scanDesktop(source,signal,count=>setProgress('已扫描 '+count+' 个文件'));
-                files=indexed.files;
-                warnings=indexed.warnings;
-            }
+            const {files,warnings}=initial?{files:initial,warnings:0}:
+                await scanSource(source,signal,count=>setProgress('已扫描 '+count+' 个文件'));
             signal.throwIfAborted();
-            const title=grant?.name || root?.name || files.keys().next().value?.split('/')[0]||'本地目录';
             setProgress('正在整理 '+files.size+' 个文件…');
             const entries=await indexAsync(files,signal);
             signal.throwIfAborted();
-            const warning=warnings?'已跳过 '+warnings+' 个无法读取的项目':'';
-            const prior=tabs.find(t=>t.id===refresh && t.type==='library');
-            if(prior?.type==='library' && prior.title===title){
-                const delta=reconcile(prior.entries,entries);
-                const next=new Set(delta.entries);
-                evictUnused(prior.entries.filter(e=>!next.has(e)));
-                const summary='新增 '+delta.added+' · 更新 '+delta.updated+' · 移除 '+delta.removed+(warning?' · '+warning:'');
-                setTabs(all=>all.map(t=>t.id===prior.id&&t.type==='library'?{...t,entries:delta.entries,summary}:t));
-                setActive(prior.id);
-            }else add({id:++serial.current,type:'library',title,entries,grant,summary:warning,directory:root});
+            add({id:++serial.current,type:'library',title:source.name,entries,source,
+                summary:warnings?'已跳过 '+warnings+' 个无法读取的项目':''});
             if(grant)updateSettings({recent:[grant.path,...settings.recent.filter(p=>p!==grant.path)].slice(0,10)});
         }catch(e){
-            if(!refresh)release(grant);
-            if(!signal.aborted)setError(e instanceof Error?e.message:String(e));
+            release(grant);
+            if(!signal.aborted)setError(message(e));
         }finally{
-            if(scanning.current?.controller===controller){scanning.current=null;setProgress('')}
+            if(scanning.current===controller){scanning.current=null;setProgress('')}
         }
     }
-    function open(entry:Entry,contents?:Contents,origin?:number,grant?:DesktopGrant){
-        const existing=tabs.find(tab=>tab.entry===entry && (tab.type==='library'||!tab.error));
+    function open(entry:Entry,source:Source,contents?:Contents,origin?:Tab){
+        const existing=tabs.find(tab=>tab.source===source && tab.entry?.path===entry.path &&
+            tab.origin===origin?.id && (tab.type==='library'||!tab.error));
         if(existing){setActive(existing.id);return}
         const id=++serial.current;
-        const info={id,entry,origin,grant:grant??tabs.find(t=>t.id===origin)?.grant};
+        const info={id,entry,source,origin:origin?.id,archive:origin?.entry?.path};
         const resolve=(result?:Contents):Tab=>result && 'entries' in result?
             {...info,type:'library',title:entry.label,entries:result.entries}:
             {...info,type:'model',bundle:result,title:result?.name||entry.label};
         add(resolve(contents));
         if(contents)return;
-        const replace=(result:Tab)=>setTabs(all=>all.map(tab=>tab.id===id?result:tab));
         readEntry(entry).then(result=>replace(resolve(result)),
-            reason=>replace({...info,type:'model',title:entry.label,error:reason instanceof Error?reason.message:String(reason)}));
+            reason=>replace({...info,type:'model',title:entry.label,error:message(reason)}));
     }
     function evictUnused(entries:Entry[]){
         // Closing or refreshing a gallery must not cancel a pending child tab.
-        const open=new Set(tabs.map(t=>t.entry));
+        const open=new Set(openTabs.current.map(t=>t.entry));
         evict(entries.filter(entry=>!open.has(entry)));
     }
     function close(id:number){
         const index=tabs.findIndex(t=>t.id===id),tab=tabs[index];
         if(!tab)return;
-        if(scanning.current?.origin===id)cancel();
+        updates.current.get(id)?.abort();
         if(tab.type==='library')evictUnused(tab.entries);
         if(tab.entry)evict([tab.entry]);
-        if(tab.grant&&!tabs.some(t=>t.id!==id&&t.grant===tab.grant))release(tab.grant);
         if(id===active){
             const origin=tabs.find(t=>t.id===tab.origin);
             setActive((origin||tabs[index+1]||tabs[index-1])?.id??0);
         }
         setTabs(prev=>prev.filter(t=>t.id!==id));
     }
+    async function openSource(source:Source){
+        if(source.folder)return scan(source);
+        try{
+            const {files}=await scanSource(source,new AbortController().signal,()=>{});
+            const f=files.values().next().value;
+            if(!f)throw Error('无法读取所选文件');
+            open(single(f),source);
+        }catch(e){release(source.grant);setError(message(e))}
+    }
     async function nativeChoose(type:'choose.model'|'choose.folder'|'reopen.folder',path?:string){
         try{
             const grants=await choose(type,path);
             for(const grant of grants??[]){
-                if(grant.type==='choose.folder'){
-                    const existing=tabs.find(t=>t.type==='library'&&!t.entry&&t.grant?.path===grant.path);
-                    if(existing?.grant){
-                        release(grant);
-                        await scan(existing.grant,existing.id);
-                    }else await scan(grant);
-                }else{
-                    try{
-                        const {files}=await scanDesktop(grant,new AbortController().signal,()=>{});
-                        const f=files.values().next().value;
-                        if(!f)throw Error('无法读取所选文件');
-                        open(single(f),undefined,undefined,grant);
-                    }catch(e){release(grant);setError(String(e))}
-                }
+                const existing=openTabs.current.find(t=>t.source.grant?.path===grant.path &&
+                    (grant.type==='choose.folder'?t.type==='library'&&!t.entry:!t.origin && !!t.notice));
+                if(existing){
+                    setActive(existing.id);
+                    await refresh(existing,fromGrant(grant));
+                }else await openSource(fromGrant(grant));
             }
-        }catch(e){setError(e instanceof Error?e.message:String(e))}
+        }catch(e){setError(message(e))}
     }
-    const chooseFile=()=>desktop?void nativeChoose('choose.model'):file.current?.click();
-    const chooseFolder=()=>{
-        if(android){chooseFile();return}
-        refreshing.current=undefined;
-        if(desktop)void nativeChoose('choose.folder');
-        else folder.current?.click();
-    };
-    function refresh(tab:Extract<Tab,{type:'library'}>){
-        const source=tab.grant??tab.directory;
-        if(source)void scan(source,tab.id);
-        else {refreshing.current=tab.id;folder.current?.click()}
+    async function pick(directory:boolean){
+        if(desktop)return nativeChoose(directory?'choose.folder':'choose.model');
+        const fallback=()=> (directory?folder:file).current?.click();
+        try{
+            const selection=pickHandles(directory);
+            if(!selection)return fallback();
+            for(const handle of await selection)await openSource(fromHandle(handle));
+        }catch(e){
+            if(e instanceof DOMException && (e.name==='SecurityError'||e.name==='NotSupportedError'))fallback();
+            else if(!canceled(e))setError(message(e));
+        }
     }
+    const chooseFile=()=>void pick(false);
+    const chooseFolder=()=>void pick(canPickFolder);
+    function openFile(f:File){open(single(f),{name:f.name,folder:false})}
+    async function refresh(tab:Tab,source=tab.source){
+        if(updates.current.has(tab.id) || (tab.type==='model'&&!tab.bundle&&!tab.error)){
+            if(source!==tab.source)release(source.grant);
+            return;
+        }
+        const controller=new AbortController();
+        const {signal}=controller;
+        updates.current.set(tab.id,controller);
+        replace({...tab,refreshing:true,notice:undefined});
+        try{
+            const archive=tab.type==='library'?tab.entry?.path:tab.archive;
+            const {files,warnings}=await scanSource(source,signal,()=>{},archive??tab.entry?.path);
+            const entries=await refreshedEntries(files,archive,signal);
+            signal.throwIfAborted();
+            const done={source,revision:(tab.revision??0)+1,refreshing:false,notice:undefined};
+            if(tab.type==='model'){
+                const model=await refreshedModel(entries,tab.entry.path,signal);
+                signal.throwIfAborted();
+                if(tab.bundle && !model.bundle.targets.some(t=>Object.values(t.geometry).some(bones=>bones.length)))
+                    throw Error('新模型没有可显示的骨骼，请检查几何文件');
+                evict([tab.entry]);
+                replace({...tab,...model,...done,error:undefined});
+            }else{
+                const delta=reconcile(tab.entries,entries);
+                const summary='新增 '+delta.added+' · 更新 '+delta.updated+' · 移除 '+delta.removed+(warnings?' · 已跳过 '+warnings+' 项':'');
+                // Always use the newly scanned files, even when a tool preserved size and mtime.
+                evictUnused(tab.entries);
+                replace({...tab,...done,entries,summary});
+            }
+        }catch(e){
+            if(source!==tab.source)release(source.grant);
+            if(!signal.aborted)replace({...tab,refreshing:false,notice:canceled(e)?tab.notice:'刷新失败 · '+message(e)});
+        }finally{
+            updates.current.delete(tab.id);
+        }
+    }
+    useEffect(()=>{
+        const tab=tabs.find(t=>t.id===active);
+        if(!tab)return;
+        const shortcut=(e:KeyboardEvent)=>{
+            if(e.key!=='F5' || e.defaultPrevented || e.altKey || e.shiftKey || e.metaKey || e.ctrlKey)return;
+            e.preventDefault();
+            if(!e.repeat && !e.isComposing && !document.querySelector('dialog[open]'))void refresh(tab);
+        };
+        window.addEventListener('keydown',shortcut);
+        return ()=>window.removeEventListener('keydown',shortcut);
+    },[active,tabs]);
     const items=[{id:0,type:'home',title:'起始页'} as const,...tabs];
     const renderedTabs=items.map((tab,i)=><div className="tab" key={tab.id} role="presentation"
         onAuxClick={e=>{if(e.button===1)close(tab.id)}}>
@@ -237,10 +272,10 @@ function App(){
         onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDrag(false)}}
         onDrop={e=>{
             e.preventDefault();setDrag(false);
-            const entry=e.dataTransfer.items[0]?.webkitGetAsEntry();
-            if(entry?.isDirectory){
-                void scan(entry);
-            }else for(const f of e.dataTransfer.files)open(single(f));
+            const items=Array.from(e.dataTransfer.items,item=>item.webkitGetAsEntry?.());
+            const entries=items.filter((item):item is FileSystemEntry=>!!item);
+            if(entries.length)void (async()=>{for(const entry of entries)await openSource(fromDrop(entry))})();
+            else for(const f of e.dataTransfer.files)openFile(f);
         }}>
         <header className="topbar">
             <button className="wordmark" onClick={()=>setActive(0)} aria-label="YSM工具箱首页">
@@ -251,20 +286,23 @@ function App(){
                 <div className="tabs" ref={bar}>{renderedTabs.slice(1)}</div>
             </div>
             <div className="quick-actions">
-                {!android&&<button className="quick-open" aria-label={active?'选择文件夹':'快速打开文件夹'} title="选择文件夹" onClick={chooseFolder}><Icon name="folder"/></button>}
+                {canPickFolder&&<button className="quick-open" aria-label={active?'选择文件夹':'快速打开文件夹'} title="选择文件夹" onClick={chooseFolder}><Icon name="folder"/></button>}
                 <button className="quick-open" aria-label={active?'选择模型':'快速打开模型'} title="选择模型" onClick={chooseFile}><Icon name="cube"/></button>
-                {!standalone&&<PortraitGuide refresh={()=>setRevision(n=>n+1)}/>}
+                {hasModelService&&<PortraitGuide refresh={()=>setRevision(n=>n+1)}/>}
                 <button className="theme" title={day?'切换到深色':'切换到浅色'} aria-label="切换明暗主题" aria-pressed={day}
                     onClick={()=>updateSettings({theme:day?'night':'day'})}>
                     <Icon name={day?'sun':'moon'}/>
                 </button>
             </div>
         </header>
-        <input hidden type="file" multiple={!android} ref={file} accept={standalone?'.ysm,.zip,application/zip':'.ysm,.mxc,.zip'} onChange={e=>{
-            const selected=Array.from(e.target.files??[]);e.target.value='';for(const f of selected)open(single(f))}}/>
-        <input hidden type="file" multiple ref={folder} onChange={e=>{
-            const files=new Map(Array.from(e.target.files??[],f=>[f.webkitRelativePath,f]));e.target.value='';
-            if(files.size)void scan(files,refreshing.current);refreshing.current=undefined}}/>
+        <input hidden type="file" multiple={multiSelect} ref={file} accept={modelAccept} onChange={e=>{
+            const selected=Array.from(e.target.files??[]);e.target.value='';selected.forEach(openFile)}}/>
+        {canPickFolder&&<input hidden type="file" multiple ref={folder} onChange={e=>{
+            const selected=Array.from(e.target.files??[]);e.target.value='';
+            if(selected.length){
+                const {source,files}=snapshot(selected,true);
+                void scan(source,files);
+            }}}/>}
         <div role="tabpanel" id="panel-0" aria-labelledby="tab-0" hidden={active!==0}>
             <Home active={!active} revision={revision} folder={chooseFolder} file={chooseFile} recent={desktop?settings.recent:[]} reopen={path=>void nativeChoose('reopen.folder',path)}
                 forget={path=>updateSettings({recent:settings.recent.filter(item=>item!==path)})}/>
@@ -272,16 +310,20 @@ function App(){
         {tabs.map(tab=><div role="tabpanel" id={'panel-'+tab.id} aria-labelledby={'tab-'+tab.id} hidden={active!==tab.id} key={tab.id}>
             <Suspense fallback={<div className="missing" role="status">{active===tab.id&&<Backdrop/>}正在打开 {tab.title}…</div>}>
             {tab.type==='library'?<Library entries={tab.entries} name={tab.title} active={active===tab.id}
-                settings={settings} update={updateSettings} refresh={tab.entry?undefined:()=>refresh(tab)} summary={tab.summary}
-                open={(entry,model)=>open(entry,model,tab.id)}/>:
+                settings={settings} update={updateSettings} refresh={()=>void refresh(tab)} refreshing={tab.refreshing}
+                revision={tab.revision} summary={tab.summary} open={(entry,model)=>open(entry,tab.source,model,tab)}/>:
              tab.bundle?<Viewer bundle={tab.bundle} active={active===tab.id} sourceName={tab.entry.label}
-                modelPath={modelPath(tab.entry.path,tab.grant)} presets={settings.presets}
+                refresh={()=>void refresh(tab)} refreshing={tab.refreshing} revision={tab.revision}
+                modelPath={modelPath(tab.entry.path,tab.source.grant)} presets={settings.presets}
                 storePreset={(key,values)=>updateSettings({presets:replacePreset(settings.presets,key,values)})}
                 origin={tabs.find(t=>t.id===tab.origin)?.id} navigate={setActive}/>:
              tab.error?<div className="missing">{active===tab.id&&<Backdrop/>}<Icon name="cube"/><h2>无法打开 {tab.title}</h2>
-                <p role="alert">{tab.error}</p><button onClick={()=>close(tab.id)}>关闭标签页</button></div>:
+                <p role="alert">{tab.error}</p><RefreshButton kind="model" refresh={()=>void refresh(tab)} refreshing={tab.refreshing}/>
+                <button onClick={()=>close(tab.id)}>关闭标签页</button></div>:
                 <div className="missing" role="status">{active===tab.id&&<Backdrop/>}正在读取 {tab.title}…</div>}
             </Suspense>
+            {tab.notice&&<div role="alert" className="notice">{tab.notice}
+                <button aria-label="关闭提示" onClick={()=>replace({...tab,notice:undefined})}><Icon name="close"/></button></div>}
         </div>)}
         {progress&&<div className="scan-progress" role="status"><span>{progress}</span><button onClick={cancel}>取消扫描</button></div>}
         {error&&<button className="notice" onClick={()=>setError('')}>{error} ×</button>}

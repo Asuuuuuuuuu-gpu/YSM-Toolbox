@@ -13,11 +13,11 @@
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\Zulu\zulu-17'
 $sample = Join-Path $env:USERPROFILE 'Downloads\homewool_phys.zip'
-.\vibeview-core\gradlew.bat -p vibeview-core checkJolt installDist "-PphysicsSample=$sample"
-.\physics\trace.ps1 -Sample $sample
+$trace = Join-Path $PWD "physics\build\jolt-$(Get-Date -Format yyyyMMdd-HHmmss).csv"
+.\vibeview-core\gradlew.bat -p vibeview-core checkJolt "-PphysicsSample=$sample" "-PphysicsTrace=$trace"
 ```
 
-第一条命令运行回归并输出汇总。第二条使用同一套编译成果，再生成一份 UTF-8 CSV。默认位置为 `physics/build/jolt-时间戳.csv`，也可用 `-OutputPath` 指定新文件。脚本拒绝覆盖已有文件。样例和生成数据均不需要放进发行包。
+通过 `-PphysicsTrace` 指定新的 CSV 文件并运行回归。已有同名文件时，任务会停止。省略该参数只输出汇总。样例和生成数据均不需要放进发行包。
 
 每一行记录一根动态骨骼在该帧的结果。三档帧率分别有 451、901、1,801 帧，含各自的初始复位帧。当前样例共有 145,038 行数据，已用独立脚本根据四元数复算各组峰值并核对行数。
 

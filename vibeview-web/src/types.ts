@@ -58,7 +58,7 @@ export interface Bundle {
     expandedBytes?:number;
     warnings?:string[];
     sounds?:Record<string,File>;
-    packedAudio?:{count:number;body:Blob;source:boolean};
+    packedAudio?:{count:number;load:(signal:AbortSignal)=>Promise<Record<string,File>>};
     format?:string;
     legacyInnerVersion?:number;
 }

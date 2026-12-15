@@ -5,18 +5,11 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {initialRuntime,runtime} from '../src/runtime.ts';
-import {withPreview} from './v3-probe.mjs';
+import {pixel,withPreview} from './preview.mjs';
 import {readFiles,openFile} from '../src/raw.ts';
 import {strToU8,zipSync} from 'fflate';
 
 const root=process.argv[2]??fileURLToPath(new URL('../../../YesSteveModel/src/verification/test/resources/molang-instruction-fixtures/',import.meta.url));
-// Node provides File, but not the browser FileReader used for preview PNGs.
-globalThis.FileReader??=class{
-    async readAsDataURL(blob){
-        this.result='data:image/png;base64,'+Buffer.from(await blob.arrayBuffer()).toString('base64');
-        this.onload();
-    }
-};
 function evaluate(target,id,kind){
     const state=target.controllers['controller.animation.fixture'].states[id];
     const action='main/animation.fixture.'+id,clip=target.animations[action];
@@ -48,7 +41,7 @@ function input(old,merge){
         'model/ysm.json':json({metadata:{name:'指令对照'},properties:{origin_ver:old?'2.7.0':'3.0.0',
             thumbnail:'preview.png',merge_multiline_expr:merge},files:{player:{model:{main:'main.json',arm:'main.json'},
             animation:{main:'a.json'},animation_controllers:['ctrl.json'],texture:['preview.png']}}}),
-        'model/preview.png':Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64'),
+        'model/preview.png':pixel,
         'model/main.json':json({'format_version':'1.12.0','minecraft:geometry':[{description:{
             identifier:'geometry.script',texture_width:16,texture_height:16},
             bones:[{name:'root',pivot:[0,0,0],cubes:[{origin:[-1,0,-1],size:[2,2,2],uv:[0,0]}]}]}]}),

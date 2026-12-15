@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import type {Runtime} from './runtime';
 import type {SoundCommand} from './feedback';
 import {layerSoundScope} from './layers';
-import {loadSounds,type SoundFiles} from './audio';
+import type {SoundFiles} from './audio';
 import type {Bundle} from './types';
 
 // Only a Blob from the selected model can supply audio. Never resolve a
@@ -97,7 +97,7 @@ export function SoundPanel({state,bundle,active}:{state:Runtime;bundle:Bundle;ac
         const request=new AbortController();
         if(packedAudio){
             setLoading(true);
-            const pending=loadSounds(packedAudio,request.signal);
+            const pending=packedAudio.load(request.signal);
             bank.current=pending;
             pending.then(()=>{
                 if(!request.signal.aborted)setLoading(false);

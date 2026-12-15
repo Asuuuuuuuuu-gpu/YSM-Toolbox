@@ -1,30 +1,22 @@
 import {BatchDialog} from './BatchDialog';
-import {standalone,supportedModels} from './platform';
+import {canExport,hasModelService,supportedModels} from './platform';
 import {Backdrop} from './Backdrop';
 import type {Preferences} from './desktop';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import {pageOf,pageSizes,readEntry,type Contents,type Entry} from './library';
+import {orders,pageOf,pageSizes,readEntry,workQueue,type Contents,type Entry} from './library';
+import {initialTarget,previewAssets} from './modelDefaults';
 import {animate} from './clock';
 import {CatalogPreview,catalogActions,catalogLabel} from './catalog';
 import {Viewport} from './scene';
 import {Icon} from './icons';
+import {RefreshButton,type RefreshProps} from './RefreshButton';
 
 type Open=(entry:Entry,contents?:Contents)=>void;
 const message=(error:unknown)=>error instanceof Error?error.message:String(error);
 
-// Serialize heavy work within two lanes. Queued jobs are skipped after a page change.
-function previewQueue(){
-    const lanes=[Promise.resolve(),Promise.resolve()];
-    let cursor=0;
-    return (job:()=>Promise<void>)=>{
-        const index=cursor++%lanes.length;
-        lanes[index]=lanes[index].then(job,job);
-    };
-}
-
 interface CardProps {
     markReadOnly:(entry:Entry)=>void;readOnly:boolean;
-    batch:boolean;checked:boolean;entry:Entry;number:number;open:Open;queue:ReturnType<typeof previewQueue>;
+    batch:boolean;checked:boolean;entry:Entry;number:number;open:Open;queue:ReturnType<typeof workQueue>;
     active:boolean;playing:boolean;selected:boolean;select:()=>void;
 }
 
@@ -37,7 +29,7 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
     const [error,setError]=useState('');
     const interaction=useRef({hover:false,focus:false,selected});
     const [draw,setDraw]=useState<{step:(delta:number)=>void}>();
-    const target=bundle?.targets.find(t=>t.id==='player')??bundle?.targets[0];
+    const target=bundle && initialTarget(bundle);
     const actions=useMemo(()=>target&&catalogActions(target,bundle?.previewAnimation),[target,bundle]);
     // Playback belongs to the card, not to the WebGL context. The latter is
     // released whenever the card leaves the viewport, even while paused.
@@ -59,7 +51,7 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
             // Hidden lightweight galleries should not pin a full page of decoded
             // archives in addition to the shared, size-bounded cache.
             // Paused cards keep their exact frame across a round trip to the viewer.
-            if(standalone && playing)setContents(undefined);
+            if(!hasModelService && playing)setContents(undefined);
         }
     },[selected,active,playing]);
     useEffect(()=>{
@@ -89,11 +81,10 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
         queue(async()=>{
             if(canceled)return;
             try{
-                const bones=target.geometry.main??Object.values(target.geometry)[0];
+                const {bones,texture}=previewAssets(target,model.defaultTexture);
                 if(!bones?.length)throw Error('模型缺少可预览的几何');
-                const url=(model.defaultTexture&&target.textures[model.defaultTexture])||Object.values(target.textures)[0];
                 view=Viewport.card();
-                await view.texture(url??'');
+                await view.texture(texture);
                 if(canceled)return;
                 view.setGeometry(bones,target.forceCulling);
                 const viewport=view;
@@ -159,11 +150,11 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
     </div>;
 }
 
-interface LibraryProps {
+interface LibraryProps extends RefreshProps {
     name:string;entries:Entry[];active:boolean;open:Open;settings:Preferences;
-    update:(patch:Partial<Preferences>)=>void;refresh?:()=>void;summary?:string;
+    update:(patch:Partial<Preferences>)=>void;summary?:string;
 }
-export function Library({name,entries,active,open,settings,update,refresh,summary}:LibraryProps){
+export function Library({name,entries,active,open,settings,update,summary,...refresh}:LibraryProps){
     const {pageSize,order}=settings;
     const [batch,setBatch]=useState(false);
     const [selected,setSelected]=useState<Entry>();
@@ -173,10 +164,18 @@ export function Library({name,entries,active,open,settings,update,refresh,summar
     const exportable=(e:Entry)=>e.kind!=='YSM' && e.kind!=='MXC' && !archives.has(e);
     const [exporting,setExporting]=useState(false);
     useEffect(()=>{
-        const present=new Set(entries);
-        setMarked(previous=>new Set([...previous].filter(item=>present.has(item))));
-        setArchives(previous=>new Set([...previous].filter(item=>present.has(item))));
-        setSelected(previous=>previous&&present.has(previous)?previous:undefined);
+        const present=new Map(entries.map(entry=>[entry.path,entry]));
+        function retained(previous:Set<Entry>){
+            const next=new Set<Entry>();
+            for(const old of previous){
+                const item=present.get(old.path);
+                if(item?.kind===old.kind && item.stamp===old.stamp)next.add(item);
+            }
+            return next;
+        }
+        setMarked(retained);
+        setArchives(retained);
+        setSelected(previous=>previous&&present.get(previous.path));
     },[entries]);
     const chosen=useMemo(()=>entries.filter(item=>marked.has(item)&&!archives.has(item)),[marked,entries,archives]);
     function toggle(entry:Entry){
@@ -187,7 +186,7 @@ export function Library({name,entries,active,open,settings,update,refresh,summar
     const [current,setCurrent]=useState(1);
     const scroll=useRef<HTMLDivElement>(null);
     const {page,pages,total,items}=useMemo(()=>pageOf(entries,query,current,pageSize,order),[entries,query,current,pageSize,order]);
-    const queue=useMemo(previewQueue,[]);
+    const queue=useMemo(workQueue,[]);
     function changePage(next:number){
         setCurrent(next);
         if(scroll.current)scroll.current.scrollTop=0;
@@ -197,8 +196,8 @@ export function Library({name,entries,active,open,settings,update,refresh,summar
         {active&&<Backdrop/>}
         <div className="library-head">
             <div><h1>模型总览 <span title={name}>{name}</span></h1></div>
-            {refresh&&<button className="library-refresh" title="重新扫描目录" onClick={refresh}><Icon name="refresh"/>刷新</button>}
-            {!standalone&&(batch||entries.some(exportable))&&<button className="choose-batch" aria-pressed={batch} onClick={()=>{setBatch(!batch);setMarked(new Set())}}><Icon name={batch?'close':'download'}/>{batch?'退出选择':'批量导出'}</button>}
+            <RefreshButton kind="library" {...refresh}/>
+            {canExport&&(batch||entries.some(exportable))&&<button className="choose-batch" aria-pressed={batch} onClick={()=>{setBatch(!batch);setMarked(new Set())}}><Icon name={batch?'close':'download'}/>{batch?'退出选择':'批量导出'}</button>}
             <button type="button" className="catalog-toggle" onClick={()=>setPlaying(!playing)}>
                 <Icon name={playing?'pause':'play'}/>{playing?'暂停预览':'播放预览'}
             </button>
@@ -210,10 +209,10 @@ export function Library({name,entries,active,open,settings,update,refresh,summar
                 <button onClick={()=>setMarked(new Set([...marked,...items.filter(exportable)]))}>选择本页</button>
                 <button onClick={()=>setMarked(new Set(entries.filter(e=>exportable(e)&&e.path.toLowerCase().includes(query.trim().toLowerCase()))))}>全部源模型</button>
                 <button onClick={()=>setMarked(new Set())}>清空</button>
-                <button className="accent" disabled={!chosen.length} onClick={()=>setExporting(true)}>导出所选 · {chosen.length}</button>
+                <button className="accent" disabled={!chosen.length || refresh.refreshing} onClick={()=>setExporting(true)}>导出所选 · {chosen.length}</button>
             </div>:<span>{summary||'共 '+entries.length+' 个模型'}</span>}
             <label>排序<select aria-label="排序" value={order} onChange={e=>{update({order:e.target.value as Preferences['order']});changePage(1)}}>
-                <option value="path">名称升序</option><option value="reverse">名称降序</option><option value="newest">最近修改</option><option value="size">文件大小</option><option value="kind">文件类型</option>
+                {Object.entries(orders).map(([id,label])=><option key={id} value={id}>{label}</option>)}
             </select></label>
             <label>每页<select aria-label="每页数量" value={pageSize} onChange={e=>{update({pageSize:+e.target.value});changePage(1)}}>
                 {pageSizes.map(n=><option key={n}>{n}</option>)}
@@ -221,13 +220,13 @@ export function Library({name,entries,active,open,settings,update,refresh,summar
         </div>
         <div className="library-scroll" ref={scroll}>
             {total?<div className="model-grid" data-page-size={pageSize}>{items.map((entry,i)=>
-                <Card key={entry.path+'@'+entry.stamp} entry={entry} readOnly={!exportable(entry)} markReadOnly={markReadOnly}
+                <Card key={entry.path+'@'+(refresh.revision??0)} entry={entry} readOnly={!exportable(entry)} markReadOnly={markReadOnly}
                     batch={batch} checked={batch&&marked.has(entry)&&exportable(entry)} number={(page-1)*pageSize+i+1} queue={queue} open={batch?toggle:open}
                     active={active} playing={playing&&!exporting} selected={selected===entry} select={()=>setSelected(selected===entry?undefined:entry)}/>)}</div>:
                 <div className="missing"><Icon name="folder"/>
                     <h2>{entries.length?'没有匹配的模型':'未在此目录中找到模型'}</h2>
                     {entries.length?<button onClick={()=>{setQuery('');changePage(1)}}>清除筛选</button>:
-                        <p>{standalone?supportedModels:'可读取 .ysm、.mxc、.zip，以及含 ysm.json 或 main.json 和 arm.json 的目录。'}</p>}
+                        <p>{supportedModels}</p>}
                 </div>}
         </div>
         <nav className="pager" aria-label="模型分页">
@@ -237,6 +236,6 @@ export function Library({name,entries,active,open,settings,update,refresh,summar
                 <button key={n} aria-current={n===page?'page':undefined} onClick={()=>changePage(n)}>{n}</button>)}
             <button disabled={page===pages} onClick={()=>changePage(page+1)}>下一页</button>
         </nav>
-        {!standalone&&exporting&&<BatchDialog entries={chosen} close={()=>setExporting(false)}/>}
+        {canExport&&exporting&&<BatchDialog entries={chosen} close={()=>setExporting(false)}/>}
     </section>
 }

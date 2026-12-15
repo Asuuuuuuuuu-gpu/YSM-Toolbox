@@ -43,16 +43,16 @@ Windows 宿主 ── WebView2 消息 ──┐
 
 ### 2.1 准备开发环境
 
-使用 Windows x64、PowerShell 7.2 或更高版本、x64 JDK 17、Node.js 22.18 或更高版本和 npm。设置 `JAVA_HOME` 指向 JDK 根目录。Java 构建使用仓库的 Gradle Wrapper，前端使用 `package-lock.json` 固定依赖。首次构建需要下载依赖。
+使用 Windows x64、x64 JDK 17、Node.js 22.18 或更高版本和 npm。设置 `JAVA_HOME` 指向 JDK 根目录。Java 构建使用仓库的 Gradle Wrapper，前端使用 `package-lock.json` 固定依赖。首次构建需要下载依赖。
 
 **恢复运行库**时请先下载并解压 v0.1.7-r2 Windows 便携包，找到直接包含 `YSMToolbox.exe` 的文件夹。以下命令从源码仓库根目录执行，假设该文件夹名为 `YSMToolbox-v0.1.7-r2-Windows-x64`，位于仓库的同级目录。根据实际解压位置调整第一行。
 
 ```powershell
 $package = (Resolve-Path -LiteralPath '..\YSMToolbox-v0.1.7-r2-Windows-x64').Path
-pwsh -NoProfile -File .\desktop\restore-dependencies.ps1 -Package $package
+node .\desktop\restore-dependencies.mjs --package $package
 ```
 
-[恢复脚本](desktop/restore-dependencies.ps1)核对四份文件的 SHA-256，遇到不同版本的已有文件会中止，可在干净的源码目录中恢复。处理其他版本时应同时核对 Java 类接口、原生 ABI 与物理协议。发行包使用精简后的 YSM 类库，保留运行所需的类和许可，省去内置模型、游戏资源和重复的原生文件。处理规则见 [prepare-runtime.ps1](desktop/prepare-runtime.ps1)。
+[恢复脚本](desktop/restore-dependencies.mjs)核对四份文件的 SHA-256，遇到不同版本的已有文件会中止，可在干净的源码目录中恢复。处理其他版本时应同时核对 Java 类接口、原生 ABI 与物理协议。发行包使用精简后的 YSM 类库，保留运行所需的类和许可，省去内置模型、游戏资源和重复的原生文件。处理规则见 [runtime.mjs](desktop/runtime.mjs)。
 
 | 发行包内位置 | 源码树中的位置 | 用途 |
 | --- | --- | --- |
@@ -86,28 +86,28 @@ $sample = (Resolve-Path -LiteralPath '.\sample.ysm').Path
 
 ```powershell
 $name = 'YSMToolbox-v0.1.8-Windows-x64-local'
-pwsh -NoProfile -File .\desktop\build.ps1 -JavaHome $env:JAVA_HOME -Name $name
+node .\desktop\build.mjs --java-home $env:JAVA_HOME --name $name
 $built = (Resolve-Path -LiteralPath ".\releases\$name").Path
-pwsh -NoProfile -File .\desktop\test.ps1 -Package $built -Registration -Recovery
+node .\desktop\test.mjs --package $built --registration --recovery
 ```
 
-[打包脚本](desktop/build.ps1)使用已生成的 `vibeview-core/build/install/vibeview-core/lib` 与 `vibeview-web/dist`，通过 MSVC 编译 C++20 宿主，链接 WebView2 Loader，再用 `jlink` 生成裁剪的 Java 17 运行时。首次运行会下载并校验指定版本的 WebView2 SDK。已有缓存时可追加 `-Offline`。同名目录或 ZIP 已存在时脚本会停止。产物包括可运行目录、目录内的 `SHA256SUMS.txt`、ZIP 及其 `.sha256` 文件。
+[打包脚本](desktop/build.mjs)使用已生成的 `vibeview-core/build/install/vibeview-core/lib` 与 `vibeview-web/dist`，通过 MSVC 编译 C++20 宿主，链接 WebView2 Loader，再用 `jlink` 生成裁剪的 Java 17 运行时。首次运行会下载并校验指定版本的 WebView2 SDK。已有缓存时可追加 `--offline`。同名目录或 ZIP 已存在时脚本会停止。产物包括可运行目录、目录内的 `SHA256SUMS.txt`、ZIP 及其 `.sha256` 文件。
 
-需要安装程序时，可在便携版自检通过后单独生成安装 EXE。[安装包脚本](desktop/installer/build.ps1)按便携包校验清单验证输入，首次运行通过 `curl.exe` 获取并核验 NSIS 3.13。输出需使用包目录以外、尚不存在的绝对路径。
+需要安装程序时，可在便携版自检通过后单独生成安装 EXE。[安装包脚本](desktop/installer/build.mjs)按便携包校验清单验证输入，首次运行通过 `curl.exe` 获取并核验 NSIS 3.13。输出需使用包目录以外、尚不存在的绝对路径。
 
 ```powershell
 $installer = Join-Path (Resolve-Path -LiteralPath '.\releases').Path "$name-setup.exe"
-pwsh -NoProfile -File .\desktop\installer\build.ps1 -Package $built -Output $installer
+node .\desktop\installer\build.mjs --package $built --output $installer
 ```
 
-桌面打包脚本只复制网页入口、构建后的 `assets` 和立绘目录内的使用说明，发布前仍应检查最终文件清单。首页的版本号读取 `vibeview-web/package.json`，更新时同时检查 npm 锁文件、`desktop/App.rc` 和 `desktop/app.manifest`。
+桌面打包脚本只复制网页入口、构建后的 `assets` 和立绘目录内的使用说明，发布前仍应检查最终文件清单。首页、Windows 程序和 Android 的版本号统一读取 `vibeview-web/package.json`，更新时同步 npm 锁文件。
 
 ### 2.4 仅在修改物理模块时重建
 
-`physics/prepare.ps1` 读取同级的 `YesSteveModel` 和 `YesSteveModel-Native` Git 仓库，要求本地含脚本指定的提交。另需 Git、tar、curl、CMake 3.24 及以上、Ninja 和支持 C++23 的 MSVC。准备脚本会拉取 JoltPhysics、yalantinglibs 等依赖并应用补丁，生成 Java 消息类型、解析器和物理 JAR。原生脚本将 JNI 桥接和求解器构建为独立 DLL。升级前检查两份脚本中的版本与补丁，关闭占用 DLL 的进程。
+`node physics/prepare.mjs` 读取同级的 `YesSteveModel` 和 `YesSteveModel-Native` Git 仓库，要求本地含脚本指定的提交。另需 Git、tar、curl、CMake 3.24 及以上、Ninja 和支持 C++23 的 MSVC。准备脚本会拉取 JoltPhysics、yalantinglibs 等依赖并应用补丁，生成 Java 消息类型、解析器和物理 JAR。原生脚本将 JNI 桥接和求解器构建为独立 DLL。升级前检查两份脚本中的版本与补丁，关闭占用 DLL 的进程。
 
 ```powershell
-pwsh -NoProfile -File .\physics\prepare.ps1
+node .\physics\prepare.mjs
 .\physics\build-native.cmd
 .\vibeview-core\gradlew.bat -p vibeview-core check installDist
 ```
@@ -118,7 +118,7 @@ pwsh -NoProfile -File .\physics\prepare.ps1
 
 桌面版每个窗口创建一个 Java 子进程，使用 `127.0.0.1` 上的随机端口。宿主读取标准输出中的服务地址，再加载对应页面。Windows 作业对象负责在宿主关闭时终止子进程。便携包的 `start-web.bat` 单独启动同一套 Java 服务，默认端口为 17841。移动布局适用于窄窗口与触摸输入，回环地址只指向正在运行服务的那台设备。
 
-- 桌面桥由 `desktop.ts` 和 `Bridge.hpp` 对接。系统选择器返回的路径由宿主注册，网页用选择凭据扫描目录、按需读取或保存。扫描先传元数据，`DiskFile` 在需要内容时请求字节，同时检查文件大小与修改时间。文件发生变化时刷新目录并重开条目。
+- 桌面桥由 `desktop.ts` 和 `Bridge.hpp` 对接。系统选择器返回的路径由宿主注册，网页用选择凭据扫描目录、按需读取或保存。扫描先传元数据，`DiskFile` 在需要内容时请求字节，同时检查文件大小与修改时间。单模型刷新可向 `/api/desktop/scan` 传入授权根内的相对路径 `X-YSM-Path`，只列出该子树或容器，沿用文件读取的路径校验。
 - 浏览器直接使用文件选择器和用户拖入的文件，导出交给浏览器下载。偏好设置写入当前站点的 `localStorage`。桌面偏好位于 `%LOCALAPPDATA%\YSMToolbox\settings.json`。预设按模型路径与渲染目标区分，最多 80 组，每组最多 300 个数值。
 - 静态资源使用 GET。下表中的计算请求使用 POST，`Content-Type` 为 `application/octet-stream`，包括承载 JSON 的物理打开请求。服务检查请求携带的 Origin。桌面文件访问使用独立的 `/api/desktop/` 路径和凭据检查。
 
@@ -137,7 +137,9 @@ pwsh -NoProfile -File .\physics\prepare.ps1
 
 [目录索引](vibeview-web/src/library.ts)先定位 `ysm.json`，再查找同时具有 `main.json` 和 `arm.json` 的旧版目录。清单内部的同名几何目录默认归父模型，带独立 `info.json` 的旧版子模型例外。普通文件归最近的模型根，子模型及独立容器另建条目。ZIP 在需要预览时才解开，单条目直接打开，多条目进入子总览，内层 ZIP 不递归展开。
 
-同一条目的并发加载共享 Promise。刷新通过路径、大小和修改时间识别变更，旧请求完成时检查是否仍有效。预览内容缓存按最近使用顺序保留最多 10 个条目，估算输入大小上限 64 MiB。这个上限不覆盖已打开标签、解码后贴图或 GPU 显存。
+同一条目的并发加载共享 Promise。预览内容缓存按最近使用顺序保留最多 10 个条目，估算输入大小上限 64 MiB。这个上限不覆盖已打开标签、解码后贴图或 GPU 显存。
+
+[刷新逻辑](vibeview-web/src/sources.ts)为每个标签保留来源和包内路径。桌面授权由最后一个关联标签释放，浏览器文件句柄仅在当前会话使用。普通文件选择框返回快照时需要重选。刷新列表按路径、大小和修改时间统计增删变化，重新读取可见卡片以覆盖同大小、同修改时间的更改。刷新模型先解析新内容，成功后替换当前标签的数据，失败时保留旧模型。关闭标签会取消未完成的扫描并丢弃迟到的结果。
 
 | 输入 | 读取路径 | 能否作为导出源 |
 | --- | --- | --- |
@@ -194,6 +196,8 @@ Java 的 `ModelFormat.detect` 先匹配 MXC 文件头，再交给 `LegacyContain
 
 **游戏模式。** `MovementPad.tsx` 和 `useJoystick.ts` 统一键盘、摇杆与触控动作。斜向输入归一化，摇杆幅度参与速度计算。`travel.ts` 根据朝向积分世界坐标，跳跃按每秒 20 个游戏刻计算并在刻间插值。视口另算一个有界的弹簧偏移，步行、疾跑、飞行有不同的移动幅度。松手回位只影响显示，不反向写入查询、累计里程或 Jolt 根位置。
 
+键盘 `F`、视口按钮和触控按钮按当前状态切换创造飞行、鞘翅飞行、地面。创造飞行 `fly` 的悬停目标为视口内玩家参考高度的 9%。鞘翅飞行 `elytra_fly` 设置 `query.is_gliding`，默认以水平 12 格/秒、垂直 −2 格/秒滑翔。临时鞘翅只在胸甲栏未设置时提供给装备查询和动作控制器。匍匐与游泳分别驱动 `climbing` / `climb` 和 `swim_stand` / `swim`，匍匐保留接地状态。趴姿低于地网时由渲染层校正，重新取景时保留起身所需的空间。
+
 **物理模式。** 指针射线命中模型包围盒后，视口暂停轨道相机操作，将屏幕位移投影到通过模型中心、朝向相机的平面。`physics.ts` 求解阻尼弹簧，松手时保留速度并逐步回中。模型局部平移经身体偏航变换到世界坐标，提供位置、位置差、地速与垂直速度。拖动不会改变角色朝向。拖动包围盒以外的空白处仍可转动相机。
 
 ### Jolt 帧协议
@@ -234,9 +238,9 @@ Java 的 `ModelFormat.detect` 先匹配 MXC 文件头，再交给 `LegacyContain
 | --- | --- |
 | 表达式、控制器、移动、轮盘与导出交互 | `npm.cmd --prefix vibeview-web test` 运行 Node 测试，`run build` 另做类型检查与打包 |
 | Java 文件桥、表达式、编译回读、物理 | Gradle `check` 包含 `checkDesktopFiles`、`checkPreviewExpression`、`checkModelExport`、`checkJolt` |
-| 发行包启动、校验、配置恢复 | `desktop/test.ps1` 使用独立工作目录，检查包内文件和桌面进程 |
+| 发行包启动、校验、配置恢复 | `desktop/test.mjs` 使用独立工作目录，检查包内文件和桌面进程 |
 | 用户提供的物理样本 | Gradle 任务可传 `"-PphysicsSample=$physicsZip"`，其中 `$physicsZip` 是含单个模型、有效物理定义和动态骨骼的 ZIP 绝对路径。额外断言可能依赖样本结构 |
-| 容器往返 | `pwsh -File .\desktop\test-model.ps1 -Package $built -Model $physicsZip -ExpectMxcPhysics -CheckV3` 适用于 MXC 可完整保存且 v3 仅损失 Jolt 的物理样本 |
+| 容器往返 | `node .\desktop\test-model.mjs --package $built --model $physicsZip --expect-mxc-physics --check-v3 --compare-readers` 适用于 MXC 可完整保存且 v3 仅损失 Jolt 的物理样本 |
 
 可选的浏览器检查使用已安装的 Microsoft Edge 与独立的 Playwright Core。先完成第 2 节构建，在仓库根目录执行以下命令。指定 `YSM_TEST_PACKAGE` 可改用发行包内的服务和页面。
 

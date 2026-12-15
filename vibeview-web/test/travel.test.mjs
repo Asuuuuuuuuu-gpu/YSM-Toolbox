@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {initialRuntime,runtime} from '../src/runtime.ts';
 import {jumpAt} from '../src/travel.ts';
 
-const target={id:'player',animations:Object.fromEntries(['idle','walk','run','sneak','sneaking','jump','fly','swim','swim_stand'].map(k=>['main/'+k,{duration:1,loop:true,bones:{}}]))};
+const target={id:'player',animations:Object.fromEntries(['idle','walk','run','sneak','sneaking','jump','fly','elytra_fly','swim','swim_stand','climb','climbing'].map(k=>['main/'+k,{duration:1,loop:true,bones:{}}]))};
 const sim=(state,scene)=>runtime(state,{type:'simulate',scene,available:true});
 const start=()=>sim(runtime(initialRuntime,{type:'target',target}),'idle');
 const tick=(state,delta)=>runtime(state,{type:'tick',delta,duration:state.duration});
@@ -76,7 +76,7 @@ test('a new jump interrupts the landing, a long clip does not block walking and 
     const fly=control(high,{medium:'air'});
     assert.equal(fly.session.action,'main/fly');
     close(fly.travel.offset[1],high.travel.offset[1]);
-    close(tick(keys(fly),1.5).travel.offset[1],0);
+    close(tick(keys(fly),1.5).travel.offset[1],.09);
     const long=tick(keys(start(),'Space','KeyW'),.6);
     assert.equal(long.session.action,'main/walk');
 });
@@ -263,6 +263,112 @@ test('jump impulses at 30 / 60 / 120 fps rise, fall and return to walking with n
         assert.equal(s.values.get('query.is_on_ground'),1);
     }
 });
+test('F cycles creative flight, elytra and ground with distinct queries, velocity and no time window',()=>{
+    const press=s=>control(s,{medium:'air'});
+    const fly=tick(press(start()),2);
+    assert.equal(fly.session.action,'main/fly');
+    assert.equal(fly.values.get('ctrl.fly'),1);
+    assert.equal(fly.values.get('query.is_gliding'),0);
+    assert.equal(fly.values.get('ysm.has_elytra'),0);
+    close(Math.hypot(...fly.velocity),0);
+    const glide=tick(press(fly),1);
+    assert.equal(glide.session.action,'main/elytra_fly');
+    assert.equal(glide.driver.medium,'glide');
+    assert.equal(glide.values.get('ctrl.fly'),0);
+    assert.equal(glide.values.get('ctrl.elytra_fly'),1);
+    assert.equal(glide.values.get('query.is_on_ground'),0);
+    assert.equal(glide.values.get('query.is_jumping'),0);
+    assert.equal(glide.values.get('query.is_gliding'),1);
+    assert.equal(glide.values.get('ysm.has_elytra'),1);
+    assert.equal(glide.values.host.equipment.items.chest.id,'minecraft:elytra');
+    assert.equal(glide.equipment.items.chest,undefined);
+    assert.ok(glide.travel.offset[1]>0);
+    close(glide.velocity[1],-2);
+    close(glide.velocity[2],12);
+    close(keys(glide,'Space').velocity[1],3);
+    close(keys(glide,'ShiftLeft').velocity[1],-7);
+    const restored=runtime(glide,{type:'reload',target:{...target}});
+    assert.equal(restored.session.scene,'elytra_fly');
+    const landed=press(restored);
+    assert.equal(landed.session.scene,'idle');
+    assert.equal(landed.values.get('query.is_on_ground'),1);
+    assert.equal(landed.values.get('query.is_gliding'),0);
+    assert.equal(landed.values.get('ysm.has_elytra'),0);
+    assert.deepEqual(tick(landed,2).travel.offset,[0,0,0]);
+    assert.equal(press(sim(start(),'fly')).session.scene,'elytra_fly');
+    assert.equal(press(sim(start(),'elytra_fly')).session.scene,'idle');
+    assert.equal(control(glide,{medium:'ground'}).session.scene,'idle');
+    assert.equal(press(control(glide,{medium:'water'})).session.scene,'fly');
+    assert.equal(press(press(press(keys(start(),'KeyW')))).session.scene,'walk');
+    assert.equal(press(press(press(start()))).driver.medium,'ground');
+});
+
+test('elytra simulation respects a custom chest slot and restores normal flight after switching',()=>{
+    const s=start();
+    for(const id of ['minecraft:iron_chestplate','minecraft:elytra','']){
+        const gear={...s.equipment,items:{chest:{id,kind:'',tags:''}}};
+        const initial=runtime(s,{type:'equipment',equipment:gear});
+        const glide=sim(initial,'elytra_fly');
+        assert.equal(glide.values.host.equipment.items.chest.id,id);
+        assert.equal(glide.values.get('ysm.has_elytra'),+(id==='minecraft:elytra'));
+        assert.equal(control(glide,{medium:'air'}).equipment,gear);
+    }
+});
+
+test('water and crawl toggle back to ground without losing walking input',()=>{
+    for(const [medium,scene] of [['water','swim'],['crawl','climb']]){
+        const s=control(keys(start(),'KeyW'),{medium});
+        assert.equal(s.session.scene,scene);
+        assert.equal(s.values.get('ctrl.'+scene),1);
+        const back=control(s,{medium});
+        assert.equal(back.session.scene,'walk');
+        assert.equal(back.driver.medium,'ground');
+        assert.equal(back.values.get('ctrl.'+scene),0);
+        assert.equal(control(sim(start(),scene),{medium}).session.scene,'idle');
+    }
+});
+
+test('hover eases up and down without inventing vertical velocity, displacement or distance',()=>{
+    for(const fps of [24,60,144]){
+        let s=control(start(),{medium:'air'});
+        close(s.travel.offset[1],0);
+        for(let i=0;i<2*fps;i++){
+            s=tick(s,1/fps);
+            if(!i)assert(s.travel.offset[1]>0 && s.travel.offset[1]<.09);
+            close(s.velocity[1],0);
+            close(s.values.get('query.vertical_speed'),0);
+            close(s.values.get('query.position_delta(1)'),0);
+            close(s.position[1],0);
+            close(s.distance,0);
+        }
+        close(s.travel.offset[1],.09);
+        s=control(s,{medium:'ground'});
+        close(s.travel.offset[1],.09);
+        assert.equal(s.values.get('query.is_on_ground'),1);
+        close(tick(s,1.5).travel.offset[1],0);
+    }
+});
+
+test('crawl uses land controls, follows analog input, and yields to jump, sneak or sprint',()=>{
+    const idle=control(control(start(),{sprint:true}),{medium:'crawl'});
+    assert.equal(idle.driver.sprint,false);
+    assert.equal(idle.session.scene,'climbing');
+    assert.equal(idle.session.action,'main/climbing');
+    assert.equal(idle.values.get('ctrl.climbing'),1);
+    assert.equal(idle.values.get('query.is_on_ground'),1);
+    assert.equal(idle.values.get('query.is_in_water'),0);
+    const moving=stick(idle,0,.5);
+    assert.equal(moving.session.action,'main/climb');
+    assert.equal(moving.values.get('ctrl.climbing'),0);
+    assert.equal(moving.values.get('ctrl.climb'),1);
+    close(moving.velocity[2],.5);
+    close(keys(idle,'KeyA').velocity[0],1);
+    assert.equal(stick(moving).session.scene,'climbing');
+    assert.equal(keys(idle,'Space').session.scene,'jump');
+    assert.equal(keys(idle,'ShiftLeft').session.scene,'sneaking');
+    assert.equal(control(moving,{sprint:true}).session.scene,'run');
+});
+
 test('flight and swim support simultaneous motion, brake, pause, presets and guard physics mode',()=>{
     const f=keys(control(start(),{medium:'air'}),'KeyD','Space');
     assert.equal(f.session.scene,'fly');

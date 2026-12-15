@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import {realpathSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {fileHash,filesIn,mkdir,options,run,temp,text} from '../../tools/project.mjs';
+import {hostInfo,verifyPackage} from '../package.mjs';
+
+const {package:input,offline}=options([],['offline'],['package']);
+const source=realpathSync(input),files=verifyPackage(source,hostInfo(source).arch);
+const work=temp('installer','隔离 验收-'),setup=join(work,'YSMToolbox-Check.exe');
+run(process.execPath,[join(import.meta.dirname,'build.mjs'),'--package',source,'--output',setup,'--test-mode',...(offline?['--offline']:[])]);
+const target=join(work,'isolated');
+mkdir(join(target,'web/portraits'));
+const custom='web/portraits/用户测试文件.txt',marker='.ysm-test-marker';
+writeFileSync(join(target,custom),'keep');
+writeFileSync(join(target,marker),'isolated');
+run(setup,['/S'],{cwd:work,timeout:120000});
+for(const [name,digest] of files)assert.equal(fileHash(join(target,name)),digest,name);
+assert.equal(filesIn(target).length,files.size+3);
+console.log('隔离安装验证通过',files.size,'个文件');
+// NSIS may return from the launcher before its temporary uninstaller exits.
+run(join(target,'Uninstall.exe'),['/S'],{cwd:work,timeout:120000});
+for(let i=0;i<100 && filesIn(target).length>2;i++)await delay(100);
+assert.deepEqual(filesIn(target),[marker,custom]);
+assert.equal(text(join(target,custom)),'keep');
+assert.equal(text(join(target,marker)),'isolated');
+console.log('隔离卸载验证通过，已保留用户文件',target);

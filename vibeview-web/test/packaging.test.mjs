@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {join} from 'node:path';
+import {assertName,manifestEntries} from '../../desktop/package.mjs';
+import {packageDir,packageNames,tag} from '../../tools/packages.mjs';
+import {inside,releases} from '../../tools/project.mjs';
+import {licenseFiles,notices} from '../../tools/web.mjs';
+
+test('preview and release names cannot overlap or contradict a Windows architecture',()=>{
+    const names=new Set();
+    for(const preview of [true,false]){
+        const {windows,assets,apk}=packageNames(preview);
+        assert.equal(assets.length,7);
+        assert(assets.includes(apk));
+        assert(windows.some(([arch,name])=>arch==='x86' && name.endsWith('-Windows-32bit-Compat')));
+        for(const [arch,name] of windows){
+            assertName(name,arch);
+            assert(assets.includes(name+'.zip') && assets.includes(name+'-Setup.exe'));
+            assert.throws(()=>assertName(name,arch==='x64'?'arm64':'x64'));
+        }
+        for(const name of assets){
+            assert.equal(name.includes('Preview'),preview);
+            names.add(name);
+        }
+    }
+    assert.equal(names.size,14);
+    assert.equal(packageDir(tag),join(releases,tag));
+    for(const bad of ['../outside','..','C:\\dir','batch.','one/two'])assert.throws(()=>packageDir(bad));
+    assert(!inside(releases,releases+'-other'));
+    assert(!inside(releases,releases));
+    assert(inside(releases,packageDir(tag)));
+});
+
+test('installer manifest rejects duplicate paths, user art, unsafe names and incomplete full builds',()=>{
+    const line=name=>'a'.repeat(64)+'  '+name+'\r\n';
+    const lite=line('YSMToolbox.exe')+line('web/index.html');
+    const full=lite+line('lib/vibeview-core.jar')+line('native/ysm.dll')+line('runtime/bin/java.exe');
+    assert.equal(manifestEntries(lite,'x86').size,2);
+    assert.equal(manifestEntries(full+line('web/portraits/使用说明.txt'),'arm64').size,6);
+    assert.throws(()=>manifestEntries(lite,'x64'),/清单缺少/);
+    for(const path of ['web/INDEX.html','web/portraits/me.png','../x','/x','a/../b','a\\b','NUL.txt','x/COM1',
+        'x ','bad.','web//other','D:/x','${file}','Uninstall.exe','SHA256SUMS.txt'])
+        assert.throws(()=>manifestEntries(full+line(path),'x64'),/清单路径|个人立绘/,path);
+});
+
+test('all lightweight outputs use the same browser reader license list',()=>{
+    const keys=lite=>licenseFiles(lite).map(([name])=>name);
+    const bundled=notices();
+    assert.deepEqual(keys(true),[...keys(false),'@noble/hashes']);
+    for(const name of keys(true))assert(bundled.includes(name+'\n\n'));
+    assert.match(bundled,/Apache License/);
+});

@@ -31,24 +31,32 @@ export function emptySimulation():Simulation{
     return {clock:0,layers:[],controllers:new Map(),pose:emptyPose()};
 }
 
-interface Step {
+interface HostContext {
     target:Target;
     context:ScriptContext;
     previous:Simulation;
     clock:number;
-    action:string;
     equipment?:Equipment;
     game?:GameInput;
+}
+interface Step extends HostContext {
+    action:string;
     takeoff?:number;
     landed?:boolean;
     gui?:{base:string;hover:string;focus:string;fade:string};
     seek?:boolean;
 }
 
-function resolveBuiltin(slot:string,fallback:string,step:Step,prior?:Layer):Choice{
+export function bindMolangHost({context,target,game,equipment,previous,clock}:HostContext){
+    Object.assign(context.inputs,{host:{feedback:context.feedback,targetId:target.id,world:game?.world,functions:target.functions,
+        equipment:equipment??emptyEquipment,bones:skeleton(target),historicalInstructions:historicalInstructions(target.originVersion),
+        previous:previous.pose.bones,random:randomStream(clock)}});
+}
+
+function resolveBuiltin(slot:string,fallback:string,step:Step,aliases:Map<string,string>,prior?:Layer):Choice{
     const {target,action,gui,game,equipment,context}=step;
     const resolve=(key:string)=>Object.hasOwn(target.animations,key)?key:
-        discover(target).aliases.get(key.slice(key.indexOf('/')+1))??key;
+        aliases.get(key.slice(key.indexOf('/')+1))??key;
     const file=(name:string,blend=.1):Choice=>{
         const key=resolve('main/'+name);
         return {key,blend,mode:target.animations[key]?clipMode(target.animations[key]):undefined};
@@ -71,7 +79,7 @@ function resolveBuiltin(slot:string,fallback:string,step:Step,prior?:Layer):Choi
         case 'player.gui_focus':return {key:gui?.focus??''};
         default:
             if(fallback)return {key:resolve(fallback)};
-            if(!gui && game && equipment)return gameplayChoice(slot,target,discover(target).aliases,
+            if(!gui && game && equipment)return gameplayChoice(slot,target,aliases,
                 equipment,game,context.inputs,prior);
             return {key:''};
     }
@@ -154,9 +162,7 @@ export function stepSimulation(step:Step):Simulation{
     worldInputs(context.inputs,step.game?.world,day,step.seek?0:Math.max(0,clock-previous.clock));
     if(step.equipment)context.inputs.set('ysm.armor_value',armorPoints(step.equipment));
     for(const [name,value] of context.overrides)if(/^(query|ctrl|ysm)\./.test(name))context.inputs.set(name,value);
-    Object.assign(context.inputs,{host:{feedback:context.feedback,targetId:target.id,world:step.game?.world,functions:target.functions,equipment:step.equipment??emptyEquipment,bones:skeleton(target),
-        historicalInstructions:historicalInstructions(target.originVersion),
-        previous:previous.pose.bones,random:randomStream(clock)}});
+    bindMolangHost(step);
     const groups=groupLayers(previous.layers),layers:Layer[]=[];
     const mixer=new PoseMixer(target,previous.pose,clock);
     let changed:Map<string,Cursor>|undefined;
@@ -170,13 +176,14 @@ export function stepSimulation(step:Step):Simulation{
         for(const program of handlers.get('player_update')??[])
             execute(program,0,scriptValues(context),true,[+tick]);
     }
-    for(const {name,role,action} of discover(target).ordered){
+    const {ordered,aliases}=discover(target);
+    for(const {name,role,action} of ordered){
         const previousLayers=groups.get(name)??[];
         const old=previous.controllers.get(name);
         const declared=Object.hasOwn(target.controllers??{},name);
         if(context.feedback)context.feedback.scope=name;
         const handler=handlers?.get(name.replace('.','_ctrl_'))?.[0];
-        let choice:Choice|undefined=resolveBuiltin(name,action,step,previousLayers[0]);
+        let choice:Choice|undefined=resolveBuiltin(name,action,step,aliases,previousLayers[0]);
         let builtin=choice.key;
         const plainMain=name==='player.main' && !declared && handler===undefined;
         const landing=plainMain && finishJump(step,previousLayers[0]);
@@ -215,7 +222,7 @@ export function stepSimulation(step:Step):Simulation{
                 if(state>=2 && state<=4){choice=undefined;paused=false}
                 if(state===2 || state===4){
                     const key=commands.animation;
-                    builtin=key?discover(target).aliases.get(key)??key:commands.reset?'':saved?.key??'';
+                    builtin=key?aliases.get(key)??key:commands.reset?'':saved?.key??'';
                     if(!key)commands.mode=saved?.mode;
                     paused=state===4;
                 }else if(state===3){

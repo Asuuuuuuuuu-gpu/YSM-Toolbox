@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {unzipSync} from 'fflate';
 import {check,fixture} from './check-audio.mjs';
-import {withPreview} from './v3-probe.mjs';
+import {withPreview} from './preview.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright-core');
 const body=fixture(process.argv[2]);
 await withPreview(async(call,url)=>{

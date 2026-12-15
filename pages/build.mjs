@@ -1,19 +1,14 @@
-import {readFileSync,writeFileSync,readdirSync,copyFileSync,mkdirSync,mkdtempSync} from 'node:fs';
+import {writeFileSync,copyFileSync,mkdirSync} from 'node:fs';
 import {join} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {options,repo,root,temp,text,version,web} from '../tools/project.mjs';
+import {notices,webAssets} from '../tools/web.mjs';
 
-const root=fileURLToPath(new URL('../',import.meta.url));
-const web=join(root,'vibeview-web');
-const client=join(web,'dist-pages');
-const dir=join(root,'.build-tools','pages');
-mkdirSync(dir,{recursive:true});
-const out=mkdtempSync(join(dir,'site-'));
+const {matrix}=options([],['matrix']);
+const out=temp('pages','site-');
 mkdirSync(join(out,'viewer','assets'),{recursive:true});
 // The public download page stays on the current stable tag during local previews.
-const matrix=process.argv.includes('--matrix');
-const tag=matrix?'v'+JSON.parse(readFileSync(join(web,'package.json'),'utf8')).version:'v0.1.7-r2';
-if(!/^v\d+\.\d+\.\d+(?:-r\d+)?$/.test(tag))throw Error('无效的发行版本');
-const download='https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/'+tag+'/YSMToolbox-'+tag+'-';
+const tag=matrix?'v'+version:'v0.1.7-r2';
+const download='https://github.com/'+repo+'/releases/download/'+tag+'/YSMToolbox-'+tag+'-';
 function option(name,description,suffix){
     const target=download+suffix;
     const links=suffix==='Android-Lite'
@@ -26,20 +21,11 @@ const platforms=matrix?[
     option('Windows 32位兼容版','适用于 32 位 Windows 10 · 支持 YSM v1/v2、源模型目录和 ZIP。','Windows-32bit-Compat'),
     option('Android 轻量版','Android 9 以上 · 需要新版系统 WebView 和 WebGL 2，支持 YSM v1/v2 与源模型 ZIP。','Android-Lite')
 ].join('\n      '):'<p class="upcoming">Windows 32位兼容版、ARM64 兼容版与 Android 轻量版正在适配，测试完成后将在发行页提供。</p>';
-const landing=readFileSync(join(root,'pages','index.html'),'utf8').replaceAll('{{tag}}',tag).replace('{{platforms}}',platforms);
+const landing=text(join(root,'pages','index.html')).replaceAll('{{repo}}',repo).replaceAll('{{tag}}',tag).replace('{{platforms}}',platforms);
 writeFileSync(join(out,'index.html'),landing);
 copyFileSync(join(root,'pages','site.css'),join(out,'site.css'));
 copyFileSync(join(web,'src','mark.svg'),join(out,'mark.svg'));
 writeFileSync(join(out,'.nojekyll'),'');
-const index=readFileSync(join(client,'index.html'),'utf8');
-if(!index.includes('connect-src')||!index.includes('./assets/'))throw Error('请先运行 npm run build:pages');
-writeFileSync(join(out,'viewer','index.html'),index);
-for(const name of readdirSync(join(client,'assets'))){
-    if(!/^[\w-]+\.(js|css|svg)$/.test(name))throw Error('意外资源 '+name);
-    copyFileSync(join(client,'assets',name),join(out,'viewer','assets',name));
-}
-const licenses=['three','fflate','react','react-dom','scheduler','@noble/hashes'].map(name=>
-    name+'\n\n'+readFileSync(join(web,'node_modules',name,'LICENSE'),'utf8'));
-licenses.unshift('YSM Toolbox · Copyright 2026 YSM Toolbox contributors · Apache-2.0\n\n'+readFileSync(join(root,'LICENSE'),'utf8'));
-writeFileSync(join(out,'viewer','licenses.txt'),licenses.join('\n\n'));
+for(const [name,path] of webAssets('pages'))copyFileSync(path,join(out,'viewer',name));
+writeFileSync(join(out,'viewer','licenses.txt'),notices());
 console.log(out);

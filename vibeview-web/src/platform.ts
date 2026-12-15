@@ -1,8 +1,15 @@
-// Defined by Vite at build time. The desktop host and development server
-// can use the local Java service. Static files and the APK never send models.
+// Keep these decisions static so Vite can remove unused service clients.
+// The local browser shares the Java service, but has no WebView bridge.
 declare const __TOOLBOX_PLATFORM__:'local'|'pages'|'android'|'win32';
 export const platform=typeof __TOOLBOX_PLATFORM__==='undefined'?'local':__TOOLBOX_PLATFORM__;
 export const standalone=platform!=='local';
-export const android=platform==='android';
-export const edition=platform==='win32'?'32位兼容版':'轻量版';
-export const supportedModels=edition+'支持含 ysm.json 的 YSM v1、v2、源模型 ZIP'+(android?'':' 和文件夹')+'。YSM v3、MXC 和旧版源目录请使用 Windows 完整版。';
+export const hasModelService=!standalone;
+export const canExport=hasModelService;
+export const hasJolt=hasModelService;
+export const canPickFolder=platform!=='android';
+export const multiSelect=platform!=='android';
+export const modelAccept=hasModelService?'.ysm,.mxc,.zip':'.ysm,.zip,application/zip';
+export const desktopLink=platform==='pages'?'../':undefined;
+export const edition=hasModelService?'':platform==='win32'?'32位兼容版':'轻量版';
+export const supportedModels=hasModelService?'可读取 .ysm、.mxc、.zip，以及含 ysm.json 或 main.json 和 arm.json 的目录。':
+    edition+'支持含 ysm.json 的 YSM v1、v2、源模型 ZIP'+(canPickFolder?' 和文件夹':'')+'。YSM v3、MXC 和旧版源目录请使用 Windows 完整版。';

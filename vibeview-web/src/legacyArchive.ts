@@ -2,9 +2,9 @@
 // archive paths to disk. MD5 here is a format requirement, not authentication.
 import {md5} from '@noble/hashes/legacy.js';
 import {edition} from './platform.ts';
+import {archivePath,maxBytes,maxMembers,memberFile,modelFormat} from './archive.ts';
+import {materialize} from './desktop.ts';
 
-const maxBytes=256*1024*1024;
-const maxMembers=10_000;
 const stride=4*1024*1024;
 const badData=()=>new Error('YSM 文件不完整或内容已损坏，请检查原文件。');
 const utf8=new TextDecoder('utf-8',{fatal:true});
@@ -44,10 +44,7 @@ function memberPath(bytes:Bytes,version:number){
         const text=utf8.decode(bytes);
         name=version===1?text:utf8.decode(Uint8Array.from(atob(text),c=>c.charCodeAt(0)));
     }catch{throw Error('YSM 内文件名编码无效。')}
-    const path=name.replaceAll('\\','/').replace(/^(\.\/)+/,'');
-    if(/[:\x00-\x1f]/.test(path)||path.split('/').some(part=>!part||part==='..'||part==='.'))
-        throw Error('YSM 内文件路径无效。');
-    return path;
+    return archivePath(name,'YSM');
 }
 
 async function expand(payload:Bytes,path:string,remaining:number,lastModified:number){
@@ -68,21 +65,19 @@ async function expand(payload:Bytes,path:string,remaining:number,lastModified:nu
             chunks.push(chunk.value);
         }
     }finally{reader.releaseLock()}
-    return new File(chunks,path.slice(path.lastIndexOf('/')+1),{
-        type:/\.png$/i.test(path)?'image/png':'',lastModified
-    });
+    return memberFile(path,chunks,lastModified);
 }
 
 export async function readLegacyArchive(file:File){
     if(file.size>maxBytes)throw Error('YSM 超过 256 MiB。');
+    // Desktop grants expose a metadata-only File until the first full read.
+    file=await materialize(file);
     const head=new Uint8Array(await file.slice(0,24).arrayBuffer());
-    // Preserve the BOM. v3 may start its summary immediately after YSGP.
-    const marker=new TextDecoder('utf-8',{ignoreBOM:true}).decode(head.subarray(0,10));
-    if(marker.startsWith('\ufeffYSGP2\n\n'))throw Error(edition+'暂不支持 MXC，请用 Windows 完整版打开。');
-    if(marker.startsWith('\ufeffYSGP'))throw Error(edition+'暂不支持 YSM v3，请用 Windows 完整版打开。');
-    if(head.length!==24 || !marker.startsWith('YSGP'))throw badData();
-    const version=new DataView(head.buffer).getUint32(4);
-    if(version!==1 && version!==2)throw Error(edition+'仅支持 YSM v1 和 v2。');
+    const format=modelFormat(head);
+    if(format==='mxc')throw Error(edition+'暂不支持 MXC，请用 Windows 完整版打开。');
+    if(format==='ysm-v3')throw Error(edition+'暂不支持 YSM v3，请用 Windows 完整版打开。');
+    if(head.length!==24 || !format)throw badData();
+    const version=format==='ysm-v1'?1:2;
     // Check the whole archive before decoding. The second pass reuses the same
     // window on small files. Only a single large AES member needs a larger read.
     let cursor=24,start=24;

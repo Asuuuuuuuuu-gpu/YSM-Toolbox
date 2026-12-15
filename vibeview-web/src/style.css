@@ -66,5 +66,11 @@ summary { cursor:pointer; color:var(--sub) }
 .export-dialog h3::before {
   content:""; width:3px; height:.9em; background:var(--signal); display:inline-block; flex:none;
 }
-.library-head button,.batch-tools button,.pager button,.export-open { display:flex; align-items:center; justify-content:center; gap:7px; font-size:13px; white-space:nowrap; background:var(--panel); color:var(--sub); padding:6px 11px; border:1px solid var(--line) }
-.library-head button .icon,.export-open .icon { width:16px; height:16px }
+.library-head button,.batch-tools button,.pager button,.export-open,.model-refresh { display:flex; align-items:center; justify-content:center; gap:7px; font-size:13px; white-space:nowrap; background:var(--panel); color:var(--sub); padding:6px 11px; border:1px solid var(--line) }
+.library-head button .icon,.export-open .icon,.model-refresh .icon { width:16px; height:16px }
+:is(.library-refresh,.model-refresh) span { min-width:4em }
+:is(.library-refresh,.model-refresh)[aria-busy=true] { cursor:progress }
+@media(prefers-reduced-motion:no-preference){
+  button[aria-busy=true] .icon { animation:scanning .9s linear infinite }
+}
+@keyframes scanning { to { transform:rotate(1turn) } }

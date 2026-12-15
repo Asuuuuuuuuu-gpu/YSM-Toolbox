@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {mkdirSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {resolve,join} from 'node:path';
-import {withPreview} from './v3-probe.mjs';
+import {withPreview} from './preview.mjs';
 
 const {chromium}=createRequire(import.meta.url)('playwright-core');
 const [out,model]=process.argv.slice(2);
@@ -150,11 +150,27 @@ await withPreview(async(_call,url)=>{
         await toggle('疾跑',false);
         console.log('按住下蹲、锁定潜行、疾跑和系统取消触控通过');
 
+        await toggle('匍匐',true);
+        await expectMotion('climbing');
+        await start();
+        await move(0,-.45);
+        const crawl=await expectMotion('climb',0,0,1);
+        assert(crawl>0 && crawl<full);
+        await shot('touch-crawl');
+        await touch('touchEnd');
+        await expectMotion('climbing');
+        await toggle('匍匐',false);
+        await expectMotion('idle');
+        console.log('匍匐静止、推杆移动、松手保持与再次点击退出通过');
+
         await page.getByRole('button',{name:'切换明暗主题'}).tap();
         for(const [name,ascend,descend,rest,moving] of [
             ['飞行','上升','下降','fly','fly'],['游泳','上浮','下潜','swim_stand','swim']
         ]){
-            await toggle(name,true);
+            if(name==='飞行'){
+                await action('飞行').tap();
+                await pad.getByRole('button',{name:'创造',pressed:true}).waitFor();
+            }else await toggle(name,true);
             await expectMotion(rest);
             await hold(ascend);
             await expectMotion(rest,0,1);
@@ -168,15 +184,25 @@ await withPreview(async(_call,url)=>{
             await shot('touch-'+moving+'-dark');
             await touch('touchCancel');
             await expectMotion(rest);
-            await toggle(name,false);
+            if(name==='飞行'){
+                await action('创造').tap();
+                await expectMotion('elytra_fly',0,-1,1);
+                await hold('上升');
+                await expectMotion('elytra_fly',0,1,1);
+                await touch('touchEnd');
+                await shot('touch-elytra');
+                await action('鞘翅').tap();
+                await pad.getByRole('button',{name:'飞行',pressed:false}).waitFor();
+            }else await toggle(name,false);
             await expectMotion('idle');
         }
-        console.log('飞行、游泳、双指升降和返回地面通过');
+        console.log('创造飞行、鞘翅飞行、游泳、双指升降和返回地面通过');
 
         // A non-primary finger must switch modes without releasing the stick.
         const secondFinger=async name=>touch('touchStart',point(0,-.45),{...await center(action(name)),id:2});
         await toggle('潜行',true);
-        for(const [name,from,to,rest] of [['飞行','sneak','fly','fly'],['游泳','fly','swim','swim_stand'],['停止移动','swim','idle','idle']]){
+        for(const [name,from,to,rest] of [['飞行','sneak','fly','fly'],['游泳','fly','swim','swim_stand'],
+            ['匍匐','swim','climb','climbing'],['停止移动','climb','idle','idle']]){
             await start();
             await move(0,-.45);
             await expectMotion(from,0,0,1);

@@ -4,7 +4,7 @@
 
 - Windows ARM64 兼容版使用 ARM64 WebView2 静态加载器，复用 x64 版的 Java 服务和模型原生库。Windows 32位兼容版使用 x86 WebView2 静态加载器。
 - 网页、Android 和 Windows 32位兼容版共用 React、React DOM、Scheduler、Three.js、fflate 和 [@noble/hashes 2.0.1](https://github.com/paulmillr/noble-hashes)（MIT，用于 YSM v1/v2 的 MD5 校验），不分发桌面模型服务、Jolt 或 JRE。许可在网页 `viewer/licenses.txt`、APK 内 `assets/licenses.txt` 和 Windows 包的 `licenses/`。
-- Android 界面使用系统 WebView 和文件选择器。构建使用 [Android 构建工具](https://android.googlesource.com/platform/tools/base/) 的 AAPT2 8.7.3、[D8 / R8](https://r8.googlesource.com/r8/) 8.7.18、[apksig](https://android.googlesource.com/platform/tools/apksig/) 8.7.3 和 [Robolectric android-all](https://repo.maven.apache.org/maven2/org/robolectric/android-all/9-robolectric-4913185-2/) 的 API 28 编译接口。工具与编译接口只在构建机使用。下载地址和 SHA-256 见 `android/build.ps1`。
+- Android 界面使用系统 WebView 和文件选择器。构建使用 [Android 构建工具](https://android.googlesource.com/platform/tools/base/) 的 AAPT2 8.7.3、[D8 / R8](https://r8.googlesource.com/r8/) 8.7.18、[apksig](https://android.googlesource.com/platform/tools/apksig/) 8.7.3 和 [Robolectric android-all](https://repo.maven.apache.org/maven2/org/robolectric/android-all/9-robolectric-4913185-2/) 的 API 28 编译接口。工具与编译接口只在构建机使用。下载地址和 SHA-256 见 `android/build.mjs`。
 
 项目与上游独立维护。各组件沿用自己的版权和许可。查阅全文时，请同时保留包内的 `licenses/`、`runtime/legal/`、各 JAR 的 `META-INF/` 和 YSM JAR 根目录的 `LICENSE`、`NOTICE.md`、`licenses/`。下列清单不能替代这些原文。
 
@@ -12,7 +12,7 @@
 
 | 项目 | 使用范围、版本与变动 | 许可与归属 |
 | --- | --- | --- |
-| [Yes Steve Model](https://github.com/YesSteveModel/YesSteveModel) | `3.0-snap2-forge+mc1.20.1`。使用模型解析器、媒体处理、Molang 编译、旧格式导入、MXC 写入与校验。公开版由 `desktop/prepare-runtime.ps1` 裁剪上游 JAR，处理范围见下文 | YS Group、TartaricAcid、TomatoPuddin、AryochiL 及贡献者。上游代码 Apache-2.0，内嵌组件另列 |
+| [Yes Steve Model](https://github.com/YesSteveModel/YesSteveModel) | `3.0-snap2-forge+mc1.20.1`。使用模型解析器、媒体处理、Molang 编译、旧格式导入、MXC 写入与校验。公开版由 `desktop/runtime.mjs` 裁剪上游 JAR，处理范围见下文 | YS Group、TartaricAcid、TomatoPuddin、AryochiL 及贡献者。上游代码 Apache-2.0，内嵌组件另列 |
 | [YesSteveModel-Native](https://github.com/YesSteveModel/YesSteveModel-Native) | Windows `ysm.dll` 取自上述 JAR 的 `META-INF/native/ysm.dll`，SHA-256 一致。容器、媒体与底层缓冲区接口来自这份构建。历史封装算法移植到 `vibeview-core/src/main/java/vibeview/core/v3/` 的 `V3Envelope.java`、`V3Hash.java` | Apache-2.0。见 `licenses/YesSteveModel-Native.txt`、Java 源码头和上游原生库声明 |
 | [Yes Steve Model 物理分支](https://github.com/YesSteveModel/YesSteveModel/tree/967b8cd089b8c5e9b80975d2995fb9b3903f5d57) | `967b8cd`。从物理配置解析、简单规格展开、绑定姿势、校验及编译代码生成 `ysm-jolt-physics.jar`。适配独立环境下的骨骼输入和 QuickBuffers 包名，移除游戏资源创建入口 | Apache-2.0，`licenses/YesSteveModel.txt` 及物理 JAR 内 `META-INF/LICENSE-YesSteveModel.txt` |
 | [YesSteveModel-Native 物理分支](https://github.com/YesSteveModel/YesSteveModel-Native/tree/f8947a263be820384f9520fc3bdebb7190b90af6) | `f8947a2`。取物理模块、规格解码器及依赖补丁。改用独立 JNI 接口和异常边界，编入 `toolbox-physics.dll` | Apache-2.0，`licenses/YesSteveModel-Native.txt` |
@@ -35,7 +35,7 @@
 | `lib/ysm-jolt-physics.jar` | `4886b623fad5bbce97c1ad48a85a8e0e5393df91a8af8fcbd53a937596b985b2` |
 | `native/toolbox-physics.dll` | `7062f0859c92ea00a7d3918f063bf4eccdd97f212e07099910320fdb56e0b28b` |
 
-这四个值对应 `desktop/restore-dependencies.ps1`。修改源码或重建物理库后，产物摘要可能不同。其余逐文件摘要可查包内 `SHA256SUMS.txt`。
+Node.js 打包工具用 fflate 重新压缩 `ysm-3.0-snap2.jar`，v0.1.8 开发包中该文件的 SHA-256 为 `1502570a0d2332b424e94485c07320b57bed41639841b08e5a91fcc851201503`。解压后 3,926 个文件与上表版本逐项相同。`desktop/restore-dependencies.mjs` 接受这两个已验证的摘要。修改源码或重建物理库后，产物摘要可能不同。其余逐文件摘要可查包内 `SHA256SUMS.txt`。
 
 ## 2. 页面、窗口与 Java 运行时
 
@@ -118,7 +118,7 @@ This software is based in part on the work of the Independent JPEG Group.
 | [Protocol Buffers](https://github.com/protocolbuffers/protobuf)、[QuickBuffers](https://github.com/HebiRobotics/QuickBuffers) | protoc 3.21.12，BSD-3-Clause。上游定制 protoc-gen-quickbuf 1.4.1-ysm，Apache-2.0。根据两份上游协议生成 Java 物理消息 |
 | [CMake](https://cmake.org/)、[Ninja](https://ninja-build.org/)、[Conan](https://conan.io/) | CMake 为 BSD-3-Clause，Ninja 为 Apache-2.0，Conan 为 MIT。编译物理模块时可复用 Conan 中的 mimalloc。主 `ysm.dll` 直接取自已发布的模组 |
 | [Visual Studio C++](https://visualstudio.microsoft.com/)、[Windows SDK](https://developer.microsoft.com/windows/downloads/windows-sdk/) | 微软工具链和 SDK 条款。使用 MSVC、Windows 资源编译器、链接器、C++/WinRT、系统图形和窗口接口 |
-| [PowerShell](https://github.com/PowerShell/PowerShell)、[Git](https://git-scm.com/)、[curl](https://curl.se/)、tar | PowerShell 7.2+，MIT。Git 为 GPL-2.0。curl 使用 curl license。tar 由系统提供。用于归档上游、准备依赖、打包及检查摘要 |
+| [Git](https://git-scm.com/)、[curl](https://curl.se/)、tar | Git 为 GPL-2.0。curl 使用 curl license。tar 由系统提供。用于归档上游、准备依赖、打包及检查摘要 |
 | [Playwright](https://github.com/microsoft/playwright) 与 [Microsoft Edge](https://www.microsoft.com/edge) | 回归环境使用 playwright-core 1.65.2，Apache-2.0。Edge 由测试机提供，用于 WebGL、布局和多点触控模拟 |
 | [NSIS 3.13](https://nsis.sourceforge.io/) | Windows 安装向导和卸载器。官方[便携工具包](https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip) 的 SHA-256 为 `ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8`。分组件使用 zlib/libpng、bzip2 及 CPL 1.0 等条款，见 `licenses/NSIS.txt` |
 

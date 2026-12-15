@@ -39,6 +39,11 @@ export function overlay<T extends Map<string,number>>(values:T,variables:Readonl
 export function copyInputs(values:Inputs){
     return Object.assign(new Map(values),{host:values.host,objects:values.objects});
 }
+export function sameValues<T extends Datum>(a:ReadonlyMap<string,T>,b:ReadonlyMap<string,T>){
+    if(a.size!==b.size)return false;
+    for(const [name,value] of a)if(b.get(name)!==value)return false;
+    return true;
+}
 
 // Each evaluation owns a stream. Repainting the same sampled pose must
 // not roll a new idle animation or consume another player's random state.
@@ -95,7 +100,7 @@ export function itemQuery(state:Inputs,name:string,args:string[]){
     if(!Object.hasOwn(slots,slot))return;
     const item=state.host?.equipment?.items[slot];
     const id=itemId(item),empty=id==='minecraft:air';
-    const hasTag=(s:string)=>!!item && !empty && item.tags.split(/[,，\s]+/).some(tag=>tag && resource(tag.replace(/^#/,''))===resource(s));
+    const hasTag=(s:string)=>!empty && words(item?.tags).some(tag=>resource(tag.replace(/^#/,''))===resource(s));
     if(name==='ysm.equipped_enchantment_level'){
         if(empty)return 0;
         const levels=new Map(words(item?.enchants).map(s=>{

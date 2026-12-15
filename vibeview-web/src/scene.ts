@@ -1,6 +1,8 @@
 import type {Tint} from './feedback';
 import {aliases,type PoseFrame} from './pose';
 import {JoltSession,type JoltStatus} from './jolt';
+import {hasJolt} from './platform';
+import {previewAssets} from './modelDefaults';
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {mixBoneSamples,sampleLayers,type BonePose,type Layer} from './layers';
@@ -10,6 +12,9 @@ import type {Bone,Bundle,Clip,Target} from './types';
 import type {Motion,Point} from './physics';
 
 const rad=Math.PI/180;
+const fitDirection=new T.Vector3(.16,.12,-1).normalize();
+const fitRight=new T.Vector3().crossVectors(T.Object3D.DEFAULT_UP,fitDirection).normalize();
+const fitUp=new T.Vector3().crossVectors(fitDirection,fitRight);
 const newPose=():BonePose=>({rotation:[0,0,0],position:[0,0,0],scale:[1,1,1]});
 function previewMaterial(parameters: T.MeshBasicMaterialParameters) {
     const material = new T.MeshBasicMaterial(parameters);
@@ -110,6 +115,9 @@ export class Viewport {
             }`
     }));
     private autoFrame=true;
+    private fitDistance=0;
+    private poseDistance=0;
+    private corner=new T.Vector3();
     private availableWidth=1;
     private availableHeight=1;
     showGrid(visible:boolean){this.grid.visible=visible}
@@ -123,6 +131,7 @@ export class Viewport {
     private gridSpan = 5;
     private rig?:JoltSession;
     startJolt(config:NonNullable<Target['physics']>,report:(status:JoltStatus)=>void,game:boolean){
+        if(!hasJolt)return;
         const session=this.rig=new JoltSession(this.model,this.nodes,this.bones,config,report,game);
         return ()=>{
             session.dispose();
@@ -134,6 +143,8 @@ export class Viewport {
     private physics = false;
     private travel?:Point;
     private travelScale=1;
+    private prone=false;
+    private poseLift=0;
     private grab?: {id:number; x:number; y:number; start:T.Vector3; right:T.Vector3; up:T.Vector3};
     private pointerGoal?:Point;
 
@@ -202,8 +213,10 @@ export class Viewport {
         this.setMotion();
     }
 
-    setMotion(motion?:Motion,travel?:Point) {
+    setMotion(motion?:Motion,travel?:Point,prone=false) {
         this.travel=travel;
+        this.prone=prone;
+        if(!travel)this.poseLift=0;
         if(motion)this.model.position.fromArray(motion.position);
         else if(travel)this.model.position.fromArray(travel).multiplyScalar(this.travelScale);
         else this.model.position.set(0,0,0);
@@ -238,7 +251,12 @@ export class Viewport {
         canvas.addEventListener('pointercancel',this.releaseGrab);
         canvas.addEventListener('lostpointercapture',this.releaseGrab);
         window.addEventListener('blur',this.releaseGrab);
-        this.controls.addEventListener('start',()=>{this.autoFrame=false});
+        // A click to focus the keyboard also starts OrbitControls. Only a
+        // change during a gesture should turn off automatic framing.
+        let navigating=false;
+        this.controls.addEventListener('start',()=>{navigating=true});
+        this.controls.addEventListener('change',()=>{if(navigating)this.autoFrame=false});
+        this.controls.addEventListener('end',()=>{navigating=false});
         const resize=()=>{
             if(!host.clientWidth||!host.clientHeight)return;
             this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -260,20 +278,21 @@ export class Viewport {
         resize();
         this.resize = new ResizeObserver(resize);
         this.resize.observe(host);
-        this.renderer.setAnimationLoop(() => {
+        let previousTime=0;
+        this.renderer.setAnimationLoop(time => {
             if(!this.grab)this.controls.update();
-            this.updateClipPlanes();
+            this.updateClipPlanes((time-previousTime)/1000);
+            previousTime=time;
             this.renderer.render(this.scene, this.camera);
         });
     }
 
     static async thumbnail(target:Target,skin:string|undefined,layers:Layer[],values:ReadonlyMap<string,number>,signal:AbortSignal) {
-        const bones=target.geometry.main??Object.values(target.geometry)[0];
+        const {bones,texture}=previewAssets(target,skin);
         if(!bones?.length)throw Error('玩家模型缺少可渲染的几何');
         const view=new Viewport();
         try{
-            const texture=(skin&&target.textures[skin])||Object.values(target.textures)[0];
-            await view.texture(texture??'');
+            await view.texture(texture);
             signal.throwIfAborted();
             view.setGeometry(bones,target.forceCulling);
             view.poseLayers(layers,0,0,values);
@@ -466,8 +485,19 @@ export class Viewport {
         this.refreshBounds();
     }
 
-    private refreshBounds() {
+    private refreshBounds(fitting=false) {
         this.model.updateMatrixWorld(true);
+        // A refit while lying down must still leave room to stand up. Only
+        // use the bind matrices for measurement, never for the rendered pose.
+        if(fitting && this.prone){
+            this.model.traverse(object=>{
+                if(object===this.model)return;
+                const {angles,base}=object.userData;
+                if(base)object.matrixWorld.makeRotationFromEuler(angles).setPosition(base);
+                else object.matrixWorld.copy(object.matrix);
+                object.matrixWorld.premultiply(object.parent!.matrixWorld);
+            });
+        }
         this.bounds.makeEmpty();
         this.model.traverseVisible(object => {
             if (object instanceof T.Mesh && object.geometry.boundingBox) {
@@ -475,16 +505,44 @@ export class Viewport {
             }
         });
         if (this.bounds.isEmpty()) return;
+        // A prone clip can rotate around a pivot below the standing feet.
+        // Ground the visible geometry without changing Molang or Jolt coordinates.
+        let correction=0;
+        if(!fitting && this.travel && (this.prone||this.poseLift) && Number.isFinite(this.ground)){
+            const base=this.travel[1]*this.travelScale;
+            const applied=this.model.position.y-base;
+            // Correct the pose itself, preserving the independent hover and dive offsets.
+            const required=Math.max(0,this.ground-this.bounds.min.y+this.model.position.y);
+            this.poseLift=this.prone?required:Math.min(this.poseLift,required);
+            this.model.position.y=base+this.poseLift;
+            correction=this.poseLift-applied;
+            this.bounds.min.y+=correction;
+            this.bounds.max.y+=correction;
+        }
         this.bounds.getCenter(this.center);
         this.bounds.getSize(this.size);
         this.radius = Math.max(this.size.length() * .5, .01);
+        if(!fitting && this.prone && this.autoFrame)
+            this.poseDistance=this.frameDistance(this.controls.target,Math.tan(this.camera.fov*rad/2)*.94,correction);
         // Keep the reference floor stable during a jump. Lower it if an animation moves below it.
         const floor=this.physics || this.travel ? this.ground : Math.min(this.ground,this.bounds.min.y);
         this.grid.position.y = floor - this.gridSpan * .001;
     }
 
-    private updateClipPlanes() {
+    // A trailing accessory may swing beyond the standing frame during a dive.
+    // Keep the largest necessary distance for this pose to avoid zooming on
+    // every flap. No panning or change to the travel scale or manual camera.
+    private reservePoseSpace(dt:number) {
+        const distance=this.camera.position.distanceTo(this.controls.target);
+        if(!this.prone && distance<=this.fitDistance*1.0001)return;
+        const next=this.prone?Math.max(distance,this.poseDistance):T.MathUtils.damp(distance,this.fitDistance,10,dt);
+        if(Number.isFinite(next) && Math.abs(next-distance)>1e-8)
+            this.camera.position.addScaledVector(this.cameraDirection,distance-next);
+    }
+
+    private updateClipPlanes(dt:number) {
         this.camera.getWorldDirection(this.cameraDirection);
+        if(this.autoFrame && this.travel && this.fitDistance && !this.bounds.isEmpty())this.reservePoseSpace(dt);
         const depth = this.cameraDirection.dot(this.center) - this.cameraDirection.dot(this.camera.position);
         const near = Math.max(this.radius * .003, depth - this.radius * 1.1);
         const far = Math.max(near * 2, depth + this.radius * 1.1 + this.gridSpan);
@@ -514,9 +572,9 @@ export class Viewport {
         // Measure a player at rest, even when resizing or refitting mid-jump.
         // The camera and the grid must not follow the spring.
         if(this.travel)this.model.position.set(0,0,0);
-        this.refreshBounds();
+        this.refreshBounds(true);
         if (this.bounds.isEmpty()){
-            if(this.travel)this.setMotion(undefined,this.travel);
+            if(this.travel)this.setMotion(undefined,this.travel,this.prone);
             return;
         }
         this.ground = this.bounds.min.y;
@@ -524,15 +582,30 @@ export class Viewport {
         this.grid.material.uniforms.count.value=this.gridSpan/2**Math.round(Math.log2(this.gridSpan/32));
         this.grid.scale.setScalar(this.gridSpan);
         this.grid.position.set(this.center.x, this.ground - this.gridSpan * .001, this.center.z);
-        // Fit each visible mesh in camera space. The bounding sphere also
-        // contains long, empty diagonals around arms and distant accessories.
-        const direction=new T.Vector3(.16,.12,-1).normalize();
-        const right=new T.Vector3().crossVectors(this.camera.up,direction).normalize();
-        const up=new T.Vector3().crossVectors(direction,right);
-        const halfHeight=Math.tan(T.MathUtils.degToRad(this.camera.fov / 2))*(this.travel ? .705 : .80);
+        // Keep space for forward travel and accessories that lag behind an
+        // ascent or descent, without chasing the moving model with the camera.
+        const halfHeight=Math.tan(this.camera.fov*rad/2)*(this.travel ? .65 : .80);
+        const distance=this.frameDistance(this.center,halfHeight);
+        this.travelScale=Math.min(this.size.y,1.4*distance*halfHeight*this.camera.aspect*this.availableWidth);
+        this.controls.target.copy(this.center);
+        if(this.travel){
+            this.controls.target.y+=this.travelScale*.05;
+            this.setMotion(undefined,this.travel,this.prone);
+            this.refreshBounds();
+        }
+        this.fitDistance=distance;
+        this.camera.position.copy(this.controls.target).addScaledVector(fitDirection,distance);
+        this.controls.minDistance = this.radius * .04;
+        this.controls.maxDistance = distance * 12;
+        this.controls.update();
+    }
+
+    // Measure individual meshes in view space. A single world-space box
+    // includes the empty diagonals between the player and distant accessories.
+    private frameDistance(center:T.Vector3,halfHeight:number,correction=0){
         const fy=halfHeight*this.availableHeight;
         const fx=halfHeight*this.camera.aspect*this.availableWidth;
-        const p=new T.Vector3();
+        const p=this.corner;
         let distance=this.radius*.1;
         this.model.traverseVisible(object=>{
             if(!(object instanceof T.Mesh))return;
@@ -540,22 +613,13 @@ export class Viewport {
             if(!box)return;
             for(let i=0;i<8;i++){
                 p.set(i&1?box.max.x:box.min.x,i&2?box.max.y:box.min.y,i&4?box.max.z:box.min.z)
-                    .applyMatrix4(object.matrixWorld).sub(this.center);
-                const framed=Math.max(Math.abs(p.dot(right))/fx,Math.abs(p.dot(up))/fy);
-                distance=Math.max(distance,p.dot(direction)+framed+this.radius*.015);
+                    .applyMatrix4(object.matrixWorld).sub(center);
+                p.y+=correction;
+                const framed=Math.max(Math.abs(p.dot(fitRight))/fx,Math.abs(p.dot(fitUp))/fy);
+                distance=Math.max(distance,p.dot(fitDirection)+framed+this.radius*.015);
             }
         });
-        this.travelScale=Math.min(this.size.y,1.4*distance*fx);
-        this.controls.target.copy(this.center);
-        if(this.travel){
-            this.controls.target.y+=this.travelScale*.05;
-            this.setMotion(undefined,this.travel);
-            this.refreshBounds();
-        }
-        this.camera.position.copy(this.controls.target).addScaledVector(direction,distance);
-        this.controls.minDistance = this.radius * .04;
-        this.controls.maxDistance = distance * 12;
-        this.controls.update();
+        return distance;
     }
 
     async texture(url: string) {

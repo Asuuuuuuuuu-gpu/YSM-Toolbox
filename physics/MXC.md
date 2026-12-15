@@ -29,10 +29,10 @@ $sample = Join-Path $env:USERPROFILE 'Downloads\homewool_phys.zip'
 
 ## 独立上游对照
 
-[对照脚本](reference/check.ps1) 用于检查新旧 schema 的桥接方式。需先完成上面的构建。工作区须有同级上游 Git 仓库、[物理模块准备脚本](prepare.ps1) 缓存的 protoc 3.21.12、Gradle 缓存的 JetBrains annotations、Git 与 tar。此项复验离线运行。
+[对照脚本](reference/check.mjs) 用于检查新旧 schema 的桥接方式。需先完成上面的构建。工作区须有同级上游 Git 仓库、[物理模块准备脚本](prepare.mjs) 缓存的 protoc 3.21.12、Gradle 缓存的 JetBrains annotations、Git 与 tar。此项复验离线运行。
 
 ```powershell
-.\physics\reference\check.ps1 -Sample $sample
+node .\physics\reference\check.mjs --sample $sample
 ```
 
 脚本从固定提交提取 `RawModelAssembler`、`RawModelDiagnostic`、`PlayerModelFiles` 和协议文件，生成包含 `physics` 的 `ModelDataProto`。其余依赖沿用工具箱的 snap2 库和同版本 Jolt 解析模块。独立 Java 进程加载这四个上游类，直接编译同一份模型，并读取工具箱导出的 MXC。对照代码及生成类位于 `vibeview-core/build/mxc-reference`，不会进入应用的运行类路径。构建过程不切换上游分支，样例及成品的临时副本会在检查后释放。

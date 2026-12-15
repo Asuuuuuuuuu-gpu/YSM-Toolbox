@@ -8,7 +8,8 @@ import type {Surroundings} from './gameplay';
 import {hasPlaybackScripts} from './expression';
 import {EquipmentPanel} from './EquipmentPanel';
 import {copyInputs} from './molangHost';
-import {useCallback,useEffect,useMemo,useReducer,useRef,useState} from 'react';
+import {useCallback,useEffect,useLayoutEffect,useMemo,useReducer,useRef,useState} from 'react';
+import {RefreshButton,type RefreshProps} from './RefreshButton';
 import {animate} from './clock';
 import {scenarios,type Scenario} from './playback';
 import {initialRuntime,runtime} from './runtime';
@@ -16,7 +17,8 @@ import {leaf} from './controller';
 import {visible} from './layers';
 import {VariablePanel} from './VariablePanel';
 import {ExportDialog} from './ExportDialog';
-import {standalone} from './platform';
+import {canExport,hasJolt} from './platform';
+import {geometryKey,initialTarget,skinKey} from './modelDefaults';
 import {shapeColors,type JoltStatus} from './jolt';
 import {Viewport} from './scene';
 import {Icon} from './icons';
@@ -30,7 +32,7 @@ function displayNumber(value:number,precision:number){
     return (Math.abs(value)<.5*10**-precision?0:value).toFixed(precision);
 }
 
-interface Props {
+interface Props extends RefreshProps {
     modelPath:string;
     presets:Record<string,Record<string,number>>;
     storePreset:(key:string,values?:Record<string,number>)=>void;
@@ -41,7 +43,7 @@ interface Props {
     navigate:(id:number)=>void;
 }
 
-export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,presets,storePreset}:Props){
+export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,presets,storePreset,...refresh}:Props){
     const host=useRef<HTMLDivElement>(null),view=useRef<Viewport|null>(null);
     const camera=useRef<ReturnType<Viewport['cameraState']>>(undefined);
     const [status,setStatus]=useState('');
@@ -54,10 +56,8 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
         if(item instanceof HTMLDetailsElement)item.open=true;
         item.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'});
     }
-    const first=bundle.targets.find(t=>t.id==='player')??bundle.targets[0];
-    const firstGeo=(t:Target)=>t.geometry.main?'main':Object.keys(t.geometry)[0];
-    const firstSkin=(t:Target)=>bundle.defaultTexture && t.textures[bundle.defaultTexture]?bundle.defaultTexture:Object.keys(t.textures)[0]??'';
-    const [geo,setGeo]=useState(()=>firstGeo(first)),[skin,setSkin]=useState(()=>firstSkin(first));
+    const first=initialTarget(bundle);
+    const [geo,setGeo]=useState(()=>geometryKey(first)),[skin,setSkin]=useState(()=>skinKey(first,bundle.defaultTexture));
     const [exporting,setExporting]=useState(false);
     const [contrast,setContrast]=useState(false);
     const [wide,setWide]=useState(false);
@@ -75,12 +75,13 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
     const seekLimit=duration || Math.max(clip?.timeline?.at(-1)?.time??0,clip?.soundEffects?.at(-1)?.time??0);
     const parallelCount=layers.filter(layer=>layer.role==='after' || layer.role==='before').length;
     const overlayCount=layers.length-mainLayers.length-parallelCount;
-    const physics=mode!=='viewer' && geo==='main' && current?.id==='player'?current.physics:undefined;
+    const physics=hasJolt && mode!=='viewer' && geo==='main' && current?.id==='player'?current.physics:undefined;
     const [jolt,setJolt]=useState<JoltStatus>({});
     const [wire,setWire]=useState(false);
     const [grid,setGrid]=useState(true);
     const [restart,setRestart]=useState(0);
     const travel=mode==='game' && current?.id==='player'?state.travel.offset:undefined;
+    const prone=!!travel && (state.driver.medium==='crawl'||state.driver.medium==='glide'||state.driver.medium==='water');
     const moving=travel && (state.driver.jumped!==undefined || state.travel.tether!==rest || state.velocity.some(Boolean));
     const canPlay=!!motion || state.driver.manual || !!moving || (!!physics && !physics.error) || layers.length>0 || controllers.size>0
         || (simulating && hasPlaybackScripts(current?.functions));
@@ -104,9 +105,20 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
         dispatch({type:'physics'});
     }
     function selectTarget(t:Target){
-        setGeo(firstGeo(t));setSkin(firstSkin(t));
+        setGeo(geometryKey(t));setSkin(skinKey(t,bundle.defaultTexture));
         dispatch({type:'target',target:t});
     }
+    const loaded=useRef(bundle);
+    useLayoutEffect(()=>{
+        if(loaded.current===bundle)return;
+        loaded.current=bundle;
+        const target=bundle.targets.find(t=>t.id===current?.id)??initialTarget(bundle);
+        if(view.current)camera.current=view.current.cameraState();
+        setGeo(prev=>Object.hasOwn(target.geometry,prev)?prev:geometryKey(target));
+        setSkin(prev=>skinKey(target,target.textures[prev]?prev:bundle.defaultTexture));
+        setStatus('');
+        dispatch({type:'reload',target});
+    },[bundle,current?.id]);
     useEffect(()=>{
         if(!active)return;
         try{view.current=new Viewport(host.current!)}catch(e){setStatus('无法启动 WebGL：'+e)}
@@ -132,13 +144,13 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
     useEffect(()=>{view.current?.texture(texture??'').catch(e=>setStatus('贴图加载失败：'+e))},[active,texture]);
     useEffect(()=>{
         view.current?.applyEffects(state.feedback.tints,mode==='game'?light:15);
-        view.current?.setMotion(motion,travel);
+        view.current?.setMotion(motion,travel,prone);
         if(simulating)view.current?.poseFrame(pose,age,worldToModel(state.position,values.get('query.body_y_rotation')));
         else{
             const poseValues=Object.assign(copyInputs(values).set('query.life_time',age),{responses:dynamics});
             view.current?.poseLayers(layers,poseTime,age,poseValues);
         }
-    },[active,state.feedback,state.position,light,layers,poseTime,age,pose,bones,values,dynamics,motion,travel,mode,restart,simulating]);
+    },[active,state.feedback,state.position,light,layers,poseTime,age,pose,bones,values,dynamics,motion,travel,prone,mode,restart,simulating]);
     useEffect(()=>{view.current?.refitIfAutomatic()},[mode]);
     useEffect(()=>{if(!bones||!view.current)return;
         view.current.fit();
@@ -170,13 +182,16 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
               onChange={()=>switchMode(key)}/><Icon name={key==='viewer'?'cube':key==='game'?'game':'activity'}/>{modes[key]}
           </label>)}
         </div>
-        {!standalone&&<button className="export-open" disabled={!bundle.source} onClick={()=>setExporting(true)}
-            title={bundle.source?'导出当前模型':'请打开模型源文件夹或 ZIP 后导出'}><Icon name="download"/>游戏外导出</button>}
+        <div className="viewer-actions">
+          <RefreshButton kind="model" {...refresh}/>
+          {canExport&&<button className="export-open" disabled={!bundle.source||refresh.refreshing} onClick={()=>setExporting(true)}
+              aria-label="游戏外导出" title={bundle.source?'导出当前模型':'请打开模型源文件夹或 ZIP 后导出'}><Icon name="download"/><span>游戏外导出</span></button>}
+        </div>
       </div>
       <div className="workspace" data-wide={wide}><section className="stage" data-mode={mode} data-contrast={contrast}>
         <Backdrop/>
         <div className="canvas" ref={host}/>
-        {mode==='game' && current?.id==='player' && <GameControls wheel={bundle.wheel} state={state}
+        {mode==='game' && current?.id==='player' && <GameControls key={refresh.revision} wheel={bundle.wheel} state={state}
             active={active&&!exporting} dispatch={dispatch}/>}
         <div className="viewport-actions" role="group" aria-label="视口工具">
             <button type="button" title="切换视口底色" aria-label="对比背景" aria-pressed={contrast} onClick={()=>setContrast(!contrast)}><Icon name="contrast"/></button>
@@ -201,7 +216,7 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
         {bundle.warnings?.map((warning,i)=><p key={i} className="stats" role="status">{warning}</p>)}
         <div className="resource-body" hidden={!resourcesOpen}>
         {(bundle.packedAudio||Object.keys(bundle.sounds??{}).length>0)&&
-            <SoundPanel key={'sound-'+current?.id} bundle={bundle} state={state} active={active}/>}
+            <SoundPanel key={'sound-'+current?.id+'-'+refresh.revision} bundle={bundle} state={state} active={active}/>}
         <div className="resource-fields">
         <label>渲染目标<select disabled={!current} value={current?.id??''} onChange={e=>selectTarget(bundle!.targets.find(t=>t.id===e.target.value)!)}>{bundle.targets.map(t=>
             <option value={t.id} key={t.id} title={t.matches?.join(', ')||t.id}>{t.matches?.length?
@@ -248,6 +263,8 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
                 {parallelCount>0 && ` · ${parallelCount} 个并行动作`}
                 {overlayCount>0 && ` · ${overlayCount} 个叠加动作`}
                 {!layers.length && '，显示静态姿势'}</p>
+            {current?.id==='player' && session.scene==='elytra_fly' && !state.equipment.items.chest &&
+                <p className="stats">飞行期间临时装备鞘翅</p>}
             {current?.id==='player'&&<button type="button" className="hit-trigger" onClick={()=>dispatch({type:'hurt'})}>模拟受击
                 {!!values.get('query.hurt_time')&&<small>{values.get('query.hurt_time')} 刻</small>}</button>}
             <details className="action-tracks">
@@ -269,8 +286,8 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
         {mode==='game'&&<WorldPanel key={'world-'+current?.id} kind={current?.kind} world={state.game.world} change={changeWorld}/>}
         {mode==='game'&&<label>预览光照 · {light}<input type="range" min={0} max={15} value={light} onChange={e=>setLight(Number(e.target.value))}/></label>}
         </section>
-        {current&&<DiagnosticsPanel key={'diag-'+current.id} target={current} state={state}/>}
-        {current&&<VariablePanel key={current.id} target={current} clips={activeClips} wheel={current.id==='player'?bundle.wheel:undefined}
+        {current&&<DiagnosticsPanel key={'diag-'+current.id+'-'+refresh.revision} target={current} state={state}/>}
+        {current&&<VariablePanel key={current.id+'-'+refresh.revision} target={current} clips={activeClips} wheel={current.id==='player'?bundle.wheel:undefined}
             preset={presets[presetKey]} save={values=>storePreset(presetKey,values)} restore={values=>dispatch({type:'preset',values})} scene={simulating?session.scene:null}
             values={values} overrides={overrides} variables={variables} controllers={controllers} onEdit={editVariable}/>}
       </aside></div>
@@ -285,6 +302,6 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
         <select aria-label="播放速度" value={speed} onChange={e=>dispatch({type:'speed',speed:+e.target.value})}>{[.1,.25,.5,1,1.5,2].map(v=><option key={v} value={v}>{v}×</option>)}</select>
         <label className="check"><input type="checkbox" checked={loop} disabled={!duration||!clip||simulating} onChange={e=>dispatch({type:'loop',loop:e.target.checked})}/>循环</label>
       </footer>}
-      {!standalone&&exporting&&bundle.source&&<ExportDialog bundle={bundle} source={bundle.source} onClose={()=>setExporting(false)}/>}
+      {canExport&&exporting&&bundle.source&&<ExportDialog bundle={bundle} source={bundle.source} onClose={()=>setExporting(false)}/>}
     </>
 }

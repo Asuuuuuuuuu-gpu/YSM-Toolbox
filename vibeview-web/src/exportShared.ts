@@ -1,0 +1,74 @@
+import {useEffect,useRef,useState,type SyntheticEvent} from 'react';
+import {choose,release,type DesktopGrant} from './desktop';
+import {inspectExport} from './exportCompatibility';
+import {packageSource} from './exportModel';
+import {initialRuntime,runtime} from './runtime';
+import {Viewport} from './scene';
+import type {Bundle,ModelSource} from './types';
+
+export function useExportDialog(close:()=>void,cancelText:string,
+    picker?:{selected:()=>void;error:(message:string)=>void}){
+    const [status,setStatus]=useState('');
+    const ref=useRef<HTMLDialogElement>(null);
+    const request=useRef<AbortController|null>(null);
+    const [pending,setPending]=useState(false);
+    const [location,setLocation]=useState<DesktopGrant>();
+    useEffect(()=>{
+        const dialog=ref.current!;
+        dialog.showModal();
+        return ()=>{request.current?.abort();dialog.close()};
+    },[]);
+    useEffect(()=>()=>release(location),[location]);
+
+    async function pick(){
+        try{
+            const [grant]=await choose('choose.output')??[];
+            if(!grant)return;
+            if(!ref.current){release(grant);return}
+            setLocation(grant);
+            picker?.selected();
+            return grant;
+        }catch(e){(picker?.error??setStatus)(String(e))}
+    }
+    function dismiss(){
+        if(!request.current)return close();
+        request.current.abort();
+        setStatus(cancelText);
+    }
+    async function run(work:(signal:AbortSignal)=>Promise<void>,onError=(error:unknown)=>setStatus(String(error))){
+        if(request.current)return;
+        const controller=request.current=new AbortController();
+        setPending(true);
+        try{await work(controller.signal)}
+        catch(e){if(!controller.signal.aborted)onError(e)}
+        finally{request.current=null;setPending(false)}
+    }
+    const dialog={ref,onCancel(event:SyntheticEvent){event.preventDefault();dismiss()}};
+    return {dialog,dismiss,location,pick,pending,run,status,setStatus};
+}
+
+export async function inspectSource(source:ModelSource,signal:AbortSignal){
+    return inspectExport(await packageSource(source,undefined,signal),signal);
+}
+
+export async function thumbnail(bundle:Bundle,signal:AbortSignal) {
+    const target=bundle.targets.find(target=>target.id==='player');
+    if(!target)throw Error('找不到玩家模型');
+    const loaded=runtime(initialRuntime,{type:'target',target});
+    const idle=runtime(loaded,{type:'simulate',scene:'idle',available:true});
+    return Viewport.thumbnail(target,bundle.defaultTexture,idle.layers,idle.values,signal);
+}
+
+export function download(blob:Blob,name:string) {
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(blob);
+    link.download=name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+}
+
+export function size(bytes:number) {
+    return bytes<1024*1024?Math.ceil(bytes/1024)+' KiB':(bytes/1024/1024).toFixed(2)+' MiB';
+}

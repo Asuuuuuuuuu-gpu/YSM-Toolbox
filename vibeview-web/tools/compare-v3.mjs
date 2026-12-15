@@ -146,7 +146,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
     let result=game;
     if(candidate){
         const checked=candidate==='--check-export'
-            ?await (await import('./v3-probe.mjs')).probe(files,file):undefined;
+            ?await (await import('./preview.mjs')).probe(files,file):undefined;
         const local=checked?readHeader(checked.bytes):headerOf(candidate);
         result={game,toolbox:compare(files,local),...compareHeaders(original,local),
             ...(checked?comparePreviews(checked.game,checked.local):{})};

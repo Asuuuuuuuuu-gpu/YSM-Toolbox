@@ -12,8 +12,8 @@ export const scenarios = {
     jump:     {label:'跳跃', speed:0, vertical:5, grounded:false},
     swim_stand:{label:'水中待机', speed:0, vertical:0, grounded:false},
     swim:     {label:'游泳', speed:2, vertical:0, grounded:false},
-    fly:      {label:'飞行', speed:5, vertical:0, grounded:false},
-    elytra_fly:{label:'鞘翅滑翔', speed:12, vertical:-2, grounded:false},
+    fly:      {label:'创造飞行', speed:5, vertical:0, grounded:false},
+    elytra_fly:{label:'鞘翅飞行', speed:12, vertical:-2, grounded:false},
     ladder_up:{label:'向上攀爬', speed:0, vertical:2, grounded:false},
     ladder_stillness:{label:'梯上停留', speed:0, vertical:0, grounded:false},
     ladder_down:{label:'向下攀爬', speed:0, vertical:-2, grounded:false},
@@ -111,7 +111,7 @@ export function environment(scene:Scenario|null, overrides:ReadonlyMap<string,nu
         }
         for(const [key,n] of Object.entries({
             is_in_water_or_rain:values.get('query.is_in_water')!,is_riding:0,is_sleeping:+(scene==='sleep'),is_first_person:0,
-            is_jumping:+(!preset.grounded && scene!=='fly' && !values.get('query.is_in_water')),
+            is_jumping:+(!preset.grounded && scene!=='fly' && scene!=='elytra_fly' && !values.get('query.is_in_water')),
             is_alive:+(scene!=='death'),hurt_time:0,is_dead:+(scene==='death'),is_on_fire:0,head_x_rotation:0,head_y_rotation:0,body_x_rotation:0,
             modified_distance_moved:0,time_stamp:0,time_of_day:.25,delta_time:0,
         }))values.set('query.'+key,n);

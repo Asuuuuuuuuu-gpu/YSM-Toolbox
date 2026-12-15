@@ -36,12 +36,13 @@ tasks.register('checkPreviewExpression', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vibeview.core.PreviewExpressionCheck'
 }
+def physicsSample = providers.gradleProperty('physicsSample').orNull
 tasks.register('checkModelExport', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vibeview.core.ModelExportCheck'
     args file(providers.gradleProperty('nativeLib').getOrElse('native/ysm.dll'))
-    if (project.hasProperty('physicsSample')) args file(project.property('physicsSample')), file('native/toolbox-physics.dll')
+    if (physicsSample) args file(physicsSample), file('native/toolbox-physics.dll')
 }
 tasks.register('physicsClasspath', Sync) {
     from configurations.compileClasspath
@@ -53,7 +54,14 @@ tasks.register('checkJolt', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'vibeview.core.JoltWorldCheck'
     args file('native/toolbox-physics.dll')
-    if (project.hasProperty('physicsSample')) args file(project.property('physicsSample'))
+    if (physicsSample) args file(physicsSample)
+    def trace = providers.gradleProperty('physicsTrace').orNull
+    if (trace) {
+        if (!physicsSample) throw new GradleException('physicsTrace requires physicsSample')
+        def output = file(trace)
+        args output
+        doFirst { output.parentFile.mkdirs() }
+    }
 }
 tasks.register('checkDesktopFiles', JavaExec) {
     dependsOn testClasses

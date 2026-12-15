@@ -1,6 +1,6 @@
 // Optional local test with a player that supplies a 0.75 s main/jump.
 // Measure the rendered silhouette in the WebGL canvas, independent of the UI.
-import {withPreview} from './v3-probe.mjs';
+import {withPreview} from './preview.mjs';
 import {createRequire} from 'node:module';
 import {resolve,join} from 'node:path';
 import {mkdirSync} from 'node:fs';
@@ -68,8 +68,8 @@ await withPreview(async(_call,url)=>{
                 let r;
                 for(let i=0;i<count;i++)r=await tick();
                 console.log(index,name,r.name,r.clip,r.left,r.right,r.top,r.bottom);
-                assert(r.left>0 && r.left<r.right && r.right<r.w-2 && r.top>0 && r.top<r.bottom && r.bottom<r.h-2,name+' 模型超出视口或未渲染');
                 await page.screenshot({path:join(out,index+'-'+name+'.png')});
+                assert(r.left>0 && r.left<r.right && r.right<r.w-2 && r.top>0 && r.top<r.bottom && r.bottom<r.h-2,name+' 模型超出视口或未渲染');
                 return r;
             };
             const origin=await sample('idle',14);
@@ -103,6 +103,81 @@ await withPreview(async(_call,url)=>{
             assert(center(walk)<center(origin)-15 && center(run)<center(walk)-5 && center(fly)<center(run)-5);
             assert(Math.abs(center(fly)-center(held))<15,'持续按键时未停在有限距离内');
             assert(Math.abs(center(returned)-center(origin))<15,'松开后未回到起点');
+            const scene=page.getByLabel('模拟场景');
+            const check=async name=>{
+                await tick();
+                assert.equal(await scene.inputValue(),name);
+            };
+            const refit=async name=>{
+                await page.getByRole('button',{name:'适应视图'}).press('Enter');
+                await sample(name+'-refit',12);
+            };
+            const stayVisible=async(count,name)=>{
+                for(let i=0;i<count;i++){
+                    const p=await tick();
+                    assert(p.bottom<p.h-2 && p.top>0 && p.left>0 && p.right<p.w-2 && p.right>p.left,name+'时碰到边缘，第 '+i+' 帧');
+                }
+            };
+            for(const [key,still,moving] of [['f','fly','fly'],['v','swim_stand','swim'],['c','climbing','climb']]){
+                await page.keyboard.down(key);
+                await page.keyboard.down(key); // OS repeat should not toggle it off.
+                await page.keyboard.up(key);
+                await check(still);
+                if(key==='f'){
+                    const hover=await sample('hover',30);
+                    assert(hover.bottom<origin.bottom-10,'静止飞行没有离地');
+                    assert.equal(await page.locator('.travel-speed output').nth(1).innerText(),'0.00');
+                }
+                await page.keyboard.down('w');
+                await check(moving);
+                if(key==='c'){
+                    await stayVisible(35,'匍匐移动');
+                    await sample('crawl-forward',1);
+                }
+                if(key==='v'){
+                    await sample('swim',20);
+                    await refit('swim');
+                }
+                await page.keyboard.up('w');
+                await check(still);
+                if(key==='c'){
+                    await sample('crawl',10);
+                    await refit('crawl');
+                }
+                if(key==='f'){
+                    await page.keyboard.press('f');
+                    await check('elytra_fly');
+                    await sample('elytra',21);
+                    await page.keyboard.down('Shift');
+                    await stayVisible(26,'鞘翅下降');
+                    await sample('elytra-dive',1);
+                    await page.keyboard.up('Shift');
+                    await refit('elytra');
+                    await page.keyboard.down('a');
+                    await check('elytra_fly');
+                    await page.keyboard.up('a');
+                    await check('elytra_fly');
+                }
+                await page.keyboard.press(key);
+                await check('idle');
+                await sample(key==='c'?'stand':key==='f'?'land':'shore',24);
+            }
+            await scene.focus();
+            await page.keyboard.press('c');
+            await check('idle');
+            await scene.blur();
+            await page.keyboard.press('Control+c');
+            await check('idle');
+            // WebView2 can deliver the correct letter without a physical scan code.
+            for(const [key,expected] of [['f','fly'],['F','elytra_fly'],['f','idle'],['c','climbing'],['c','idle']]){
+                await page.evaluate(key=>{
+                    for(const type of ['keydown','keyup']){
+                        window.dispatchEvent(new KeyboardEvent(type,{key,code:'',cancelable:true}));
+                    }
+                },key);
+                await check(expected);
+            }
+            console.log('F 三档循环、V / C 切换、缺失键码、长按去重、松手保持和输入焦点隔离通过');
             assert.deepEqual(errors,[]);
             await page.close();
         }

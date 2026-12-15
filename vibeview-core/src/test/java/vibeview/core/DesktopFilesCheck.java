@@ -149,6 +149,11 @@ public final class DesktopFilesCheck {
         return readEncoded(id, encoded(path));
     }
 
+    private HttpRequest scanAt(String id, String path) {
+        return HttpRequest.newBuilder(post("scan", id), (key, value) -> true)
+            .header("X-YSM-Path", encoded(path)).build();
+    }
+
     private HttpRequest readEncoded(String id, String path) {
         return request("/api/desktop/read").header("Origin", origin).header("X-YSM-Grant", id)
             .header("X-YSM-Path", path).POST(noBody()).build();
@@ -249,6 +254,14 @@ public final class DesktopFilesCheck {
         if (lines.size() != 4) throw new AssertionError("Folders omitted or not skipped: " + lines);
         var row = lines.stream().map(it -> it.getAsJsonArray())
             .filter(it -> it.get(0).getAsString().equals(RELATIVE)).findFirst().orElseThrow();
+        for (var path : List.of("作者/子目录", RELATIVE)) {
+            var refreshed = text(scanAt(folderId, path)).lines().map(JsonParser::parseString).toList();
+            if (!refreshed.equals(List.of(row))) throw new AssertionError("Scoped refresh " + refreshed);
+        }
+        expect(scanAt(folderId, "../verified.mxc"), 400);
+        expect(scanAt(folderId, ".git"), 403);
+        expect(scanAt(modelId, "desktop.mxc"), 403);
+        expect(scanAt(folderId, "missing.zip"), 404);
         if (row.get(1).getAsLong() != SAMPLE.length || row.get(2).getAsLong() != Files.getLastModifiedTime(file).toMillis())
             throw new AssertionError("Incorrect streamed metadata");
         var stale = HttpRequest.newBuilder(read(folderId, RELATIVE), (k, v) -> true)
@@ -294,16 +307,17 @@ public final class DesktopFilesCheck {
             // A junction does not require the Windows symlink privilege. It
             // also exercises the case where isDirectory() and isOther() are true.
             if (!System.getProperty("os.name").startsWith("Windows")) throw denied;
-            var shell = Path.of(System.getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-            var setup = new ProcessBuilder(shell.toString(), "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
-                "-Command", "New-Item -ItemType Junction -Path $env:YSM_TEST_LINK -Target $env:YSM_TEST_DIR -ErrorAction Stop | Out-Null");
-            setup.environment().put("YSM_TEST_LINK", link.toString());
-            setup.environment().put("YSM_TEST_DIR", outside.toString());
+            var shell = Path.of(System.getenv("SystemRoot"), "System32", "cmd.exe");
+            // Both arguments are fixed fixture names. Keep the temp path out of cmd's expansion rules.
+            var setup = new ProcessBuilder(shell.toString(), "/d", "/c", "mklink", "/J",
+                link.getFileName().toString(), folder.relativize(outside).toString()).directory(folder.toFile());
             setup.environment().remove(SESSION);
-            if (setup.inheritIO().start().waitFor() != 0) throw new AssertionError("Test junction unavailable");
+            setup.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.INHERIT);
+            if (setup.start().waitFor() != 0) throw new AssertionError("Test junction unavailable");
         }
         try {
             expect(read(folderId, "链接/verified.mxc"), 403);
+            expect(scanAt(folderId, "链接"), 403);
             expect(read(oldFolder, "verified.mxc"), 403);
             expect(post("scan", oldFolder), 403);
             expect(saveRequest(oldOutput, "escaped.mxc", true), 422);

@@ -7,7 +7,7 @@ main[data-theme=day] {
   --plate:#f7f8fa; --plate-edge:#c9d2dd; --back:#dde6f0; --back-edge:#afc3d8;
   --primary:linear-gradient(125deg,#213a56,#152639 96%); --primary-edge:transparent;
 }
-:is(.entry,.library-head button,.export-open,footer>button,button.accent,
+:is(.entry,.library-head button,.model-refresh,.export-open,footer>button,button.accent,
     .export-buttons>button,:where(.wheel-pane:not(.open)) .wheel-launch,:where(.art-help) .art-reload,.touch-pad button) {
   --shape:polygon(0 0,calc(100% - var(--cut,7px)) 0,100% var(--cut,7px),100% 100%,0 100%);
   --face:var(--plate); --edge:var(--plate-edge);

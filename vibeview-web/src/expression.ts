@@ -2,7 +2,7 @@ import {notify,soundCommand,tintBone,tintCalls} from './feedback.ts';
 import {isEntity,lookupSubject,subjectValue,worldCalls,worldQuery} from './world.ts';
 import type {Relation} from './gameplay';
 import {sampleDynamics,type Dynamics} from './dynamics.ts';
-import {boneQuery,itemCalls,itemQuery,type Inputs,type Datum,type Variables} from './molangHost.ts';
+import {boneQuery,itemCalls,itemQuery,sameValues,type Inputs,type Datum,type Variables} from './molangHost.ts';
 import {parseProgram,type Expr,type Program} from './molangParser.ts';
 import {perlinNoise} from './perlin.ts';
 import type {Clip,ModelFunctions,Value} from './types';
@@ -102,11 +102,7 @@ function numeric(v:Result){
 function equal(a:Result,b:Result){
     if(isEntity(a) && isEntity(b))return a.id===b.id && a.entity===b.entity;
     if(typeof a==='string' && typeof b==='string')return a===b;
-    if(a instanceof Map && b instanceof Map){
-        if(a.size!==b.size)return false;
-        for(const [name,value] of a)if(b.get(name)!==value)return false;
-        return true;
-    }
+    if(a instanceof Map && b instanceof Map)return sameValues(a,b);
     if(Array.isArray(a) && Array.isArray(b))return a.length===b.length && a.every((v,i)=>v===b[i]);
     if(typeof a!=='number' && typeof b!=='number' && (typeof a==='object' || typeof b==='object'))return false;
     return numeric(a)===numeric(b);

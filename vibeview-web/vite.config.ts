@@ -15,6 +15,12 @@ export default defineConfig(({mode})=>{
                 'http-equiv':'Content-Security-Policy',
                 content:"default-src 'self'; object-src 'none'; connect-src 'none'; img-src 'self' blob: data:; media-src blob: data:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'"
             }}];
+        },generateBundle(_,bundle){
+            if(!standalone)return;
+            for(const file of Object.values(bundle)){
+                if(file.type==='chunk' && file.code.includes('/api/'))
+                    this.error('独立版包含本机服务接口，请检查 '+file.fileName);
+            }
         }},{name:'local-portraits',configureServer(server){
             server.middlewares.use('/portraits/index.json',async (_req,res)=>{
                 const files=await readdir(join(server.config.publicDir,'portraits'),{withFileTypes:true}).catch(()=>[]);

@@ -1,6 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {soundFiles} from '../src/audio.ts';
+import {packedSounds,soundFiles} from '../src/audio.ts';
+
+test('packed sound data is fetched only on demand, with the original bytes and abort signal',async t=>{
+    const body=new Blob(['model']);
+    const {signal}=new AbortController();
+    const routes=[];
+    t.mock.method(globalThis,'fetch',async(url,options)=>{
+        routes.push(url);
+        assert.equal(options.body,body);
+        assert.equal(options.signal,signal);
+        assert.equal(options.redirect,'error');
+        const data=new FormData();
+        data.set('index','[["bell"]]');
+        data.set('0',new File(['OggS'],'test.ogg',{type:'audio/ogg'}));
+        return new Response(data);
+    });
+    assert.equal(packedSounds(body,0,true),undefined);
+    const source=packedSounds(body,1,true),packed=packedSounds(body,1,false);
+    assert.equal(routes.length,0);
+    assert.equal((await source.load(signal)).bell.type,'audio/ogg');
+    assert.equal(await (await packed.load(signal)).bell.text(),'OggS');
+    assert.deepEqual(routes,['/api/audio/source','/api/audio']);
+});
 import {clipSounds} from '../src/timeline.ts';
 import {feedback} from '../src/feedback.ts';
 import {runtime,initialRuntime} from '../src/runtime.ts';

@@ -1,0 +1,5 @@
+{
+  "project": "YSM Toolbox · Copyright 2026 YSM Toolbox contributors · Apache-2.0",
+  "common": ["three", "fflate", "react", "react-dom", "scheduler"],
+  "standalone": ["@noble/hashes"]
+}

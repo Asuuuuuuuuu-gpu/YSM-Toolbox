@@ -1,5 +1,5 @@
 // Optional browser pass. Supply a screenshot directory, a page group and test models.
-import {withPreview} from './v3-probe.mjs';
+import {withPreview} from './preview.mjs';
 import {createRequire} from 'node:module';
 import {join,resolve} from 'node:path';
 import {mkdirSync} from 'node:fs';
@@ -145,6 +145,7 @@ await withPreview(async(_call,url)=>{
             console.log(name,bounds);
             assert.deepEqual(bounds,[],name+' 布局或命中测试失败');
         }
+        await page.addInitScript(()=>{window.showOpenFilePicker=window.showDirectoryPicker=undefined});
         await page.goto(url);
         await button('选择文件夹').waitFor();
         if(['home','all'].includes(group)){

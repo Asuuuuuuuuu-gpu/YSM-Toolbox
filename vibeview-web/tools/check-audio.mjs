@@ -6,7 +6,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {join,resolve} from 'node:path';
 import {strToU8,zipSync} from 'fflate';
 import {soundFiles} from '../src/audio.ts';
-import {withPreview} from './v3-probe.mjs';
+import {pixel,withPreview} from './preview.mjs';
 
 export function fixture(path=fileURLToPath(new URL('../../../YesSteveModel/src/verification/test/resources/audio-fixtures/',import.meta.url))){
     const json=value=>strToU8(JSON.stringify(value));
@@ -21,7 +21,7 @@ export function fixture(path=fileURLToPath(new URL('../../../YesSteveModel/src/v
         },files:{player:{model:{main:'test.json',arm:'test.json'},texture:['test.png'],
             animation:{main:'anim.json'},animation_controllers:['ctrl.json']}}}),
         'model/test.json':geometry,
-        'model/test.png':Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64'),
+        'model/test.png':pixel,
         'model/anim.json':json({animations:{idle:{animation_length:3,loop:true,bones:{root:{position:[0,0,0]}},
             timeline:{'0':['v.ready ? {','v.hit=1;','};']},
             sound_effects:{'0':{effect:'bell'},'0.25':[{effect:'alias'},{effect:'nested/提示'}]}}}}),

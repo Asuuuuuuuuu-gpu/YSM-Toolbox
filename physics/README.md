@@ -14,7 +14,8 @@ npm.cmd --prefix vibeview-web test
 npm.cmd --prefix vibeview-web run build
 node physics/test-browser.cjs "$sample"
 # 可选。每次在 physics/build 中生成独立的逐帧 CSV
-.\physics\trace.ps1 -Sample $sample
+$trace = Join-Path $PWD "physics\build\jolt-$(Get-Date -Format yyyyMMdd-HHmmss).csv"
+.\vibeview-core\gradlew.bat -p vibeview-core checkJolt "-PphysicsSample=$sample" "-PphysicsTrace=$trace"
 ```
 
 - `checkJolt` 检查三轴平移、长距离复位、缩放、显隐、碰撞、距离约束、不同会话的独立性和异常恢复。传入 `-PphysicsSample` 后，使用真实 ZIP 对比 JSON 与编译态的物理规格，再按同一条轨迹运行 30、60、120 FPS 及调试快照重放。详细口径和数据见[物理轨迹验证](VALIDATION.md)。
@@ -23,7 +24,7 @@ node physics/test-browser.cjs "$sample"
 
 ## 从固定上游版本重建
 
-在 `VibeView` 同级目录放置 [YesSteveModel](https://github.com/YesSteveModel/YesSteveModel) 和 [YesSteveModel-Native](https://github.com/YesSteveModel/YesSteveModel-Native) 两个仓库，确保本地拥有下表的提交。可用 `git fetch origin experimental/jolt` 获取分支。准备脚本按提交归档源码，不切换上游工作区。需要 Git、tar、curl、PowerShell、JDK 17、带 x64 C++ 工具链的 Visual Studio、CMake 和 Ninja。首次准备依赖需要联网。
+在 `VibeView` 同级目录放置 [YesSteveModel](https://github.com/YesSteveModel/YesSteveModel) 和 [YesSteveModel-Native](https://github.com/YesSteveModel/YesSteveModel-Native) 两个仓库，确保本地拥有下表的提交。可用 `git fetch origin experimental/jolt` 获取分支。准备脚本按提交归档源码，不切换上游工作区。需要 Git、tar、curl、Node.js、JDK 17、带 x64 C++ 工具链的 Visual Studio、CMake 和 Ninja。首次准备依赖需要联网。
 
 | 来源 | 版本 | 用途 |
 | --- | --- | --- |
@@ -37,12 +38,12 @@ node physics/test-browser.cjs "$sample"
 关闭正在使用 DLL 的本地服务后运行以下命令。
 
 ```powershell
-.\physics\prepare.ps1
+node .\physics\prepare.mjs
 .\physics\build-native.cmd
 .\vibeview-core\gradlew.bat -p vibeview-core check installDist
 ```
 
-`prepare.ps1` 验证依赖提交、补丁合并结果和 protoc 校验和。物理相关生成文件放在 `native-cache`。适配层把游戏的 GeoBone 输入替换为相同顺序的绑定姿势骨骼，移除游戏端资源创建入口，复用现有 Quickbuf 包名。`CMakeLists.txt` 对上游规格解码器替换异常返回方式，JNI 在边界捕获错误。第三方许可保存在 [licenses](licenses/)。
+`node physics/prepare.mjs` 验证依赖提交、补丁合并结果和 protoc 校验和。可用 `--offline --check` 离线重建并逐项对照物理 JAR 和许可证，保留原有文件。临时编译目录位于 `.build-tools/physics`，C++ 构建输入保存在 `native-cache`。适配层把游戏的 GeoBone 输入替换为相同顺序的绑定姿势骨骼，移除游戏端资源创建入口，复用现有 Quickbuf 包名。`CMakeLists.txt` 对上游规格解码器替换异常返回方式，JNI 在边界捕获错误。第三方许可保存在 [licenses](licenses/)。
 
 ## 数据流与诊断
 

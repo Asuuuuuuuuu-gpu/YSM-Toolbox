@@ -1,13 +1,13 @@
-import {pageSize as defaultPageSize,pageSizes} from './library.ts';
-import {standalone} from './platform.ts';
+import {pageSize as defaultPageSize,pageSizes,orders,type Order} from './library.ts';
+import {hasModelService} from './platform.ts';
 
 export interface DesktopGrant {id:string;type:'choose.model'|'choose.folder'|'choose.output';path:string;name:string}
 interface WebView {
     postMessage(data:{id:string;type:string;data:object}):void;
     addEventListener(name:'message',handler:(event:MessageEvent)=>void):void;
 }
-const bridge=standalone?undefined:(globalThis as typeof globalThis & {chrome?:{webview?:WebView}}).chrome?.webview;
-export const desktop=!!bridge;
+const bridge=hasModelService?(globalThis as typeof globalThis & {chrome?:{webview?:WebView}}).chrome?.webview:undefined;
+export const desktop=hasModelService && !!bridge;
 let seq=0;
 const callbacks=new Map<string,{success:(data:any)=>void;reject:(e:Error)=>void}>();
 bridge?.addEventListener('message',e=>{
@@ -32,9 +32,8 @@ export function choose(type:DesktopGrant['type']|'reopen.folder',path?:string){
     return invoke<DesktopGrant[]|null>(type,path?{path}:{});
 }
 export function release(grant?:DesktopGrant){
-    if(grant)void fetch('/api/desktop/release',{method:'POST',headers:{'X-YSM-Grant':grant.id}}).catch(()=>{});
+    if(hasModelService && grant)void fetch('/api/desktop/release',{method:'POST',headers:{'X-YSM-Grant':grant.id}}).catch(()=>{});
 }
-export type Order='path'|'reverse'|'newest'|'size'|'kind';
 export interface Preferences {
     theme:'day'|'night';pageSize:number;order:Order;recent:string[];
     presets:Record<string,Record<string,number>>;
@@ -51,7 +50,7 @@ export function preferences(raw:(Partial<Preferences>&{libraryLayout?:number})|u
     const legacyDefault=saved===8 && !raw?.libraryLayout;
     const pageSize=saved!==undefined && pageSizes.includes(saved) && !legacyDefault?saved:defaultPageSize;
     return {theme:raw?.theme==='night'?'night':'day',pageSize,
-        order:raw?.order&&['path','reverse','newest','size','kind'].includes(raw.order)?raw.order:'path',recent,presets};
+        order:typeof raw?.order==='string'&&Object.hasOwn(orders,raw.order)?raw.order:'path',recent,presets};
 }
 export function modelPath(path:string,grant?:DesktopGrant){
     if(!grant)return 'web/'+path;
@@ -95,18 +94,21 @@ class DiskFile extends File {
         }});
         if(!response.ok)throw Error((await response.text()).slice(0,320)||'读取本机文件失败');
         const buffer=await response.arrayBuffer();
-        if(buffer.byteLength!==this.byteCount)throw Error('文件已变化，请刷新所在目录 · '+this.name);
+        if(buffer.byteLength!==this.byteCount)throw Error('文件已变化，请刷新模型或列表 · '+this.name);
         return buffer;
     }
     override arrayBuffer(){return this.fetchBytes()}
     override async text(){return new TextDecoder().decode(await this.fetchBytes())}
 }
 export async function materialize<T extends Blob>(file:T,signal?:AbortSignal):Promise<T|File>{
-    if(!(file instanceof DiskFile))return file;
+    if(!hasModelService || !(file instanceof DiskFile))return file;
     return new File([await file.fetchBytes(signal)],file.name,{type:file.type,lastModified:file.lastModified});
 }
-export async function scanDesktop(grant:DesktopGrant,signal:AbortSignal,progress:(count:number)=>void){
-    const response=await fetch('/api/desktop/scan',{method:'POST',headers:{'X-YSM-Grant':grant.id},signal});
+export async function scanDesktop(grant:DesktopGrant,signal:AbortSignal,progress:(count:number)=>void,relative?:string){
+    if(!hasModelService)throw Error('当前环境没有桌面模型服务');
+    const headers:Record<string,string>={'X-YSM-Grant':grant.id};
+    if(relative)headers['X-YSM-Path']=encodeURIComponent(relative);
+    const response=await fetch('/api/desktop/scan',{method:'POST',headers,signal});
     if(!response.ok || !response.body)throw Error((await response.text()).slice(0,320)||'无法列出目录');
     const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
     const files=new Map<string,File>();

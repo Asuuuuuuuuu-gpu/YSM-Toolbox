@@ -71,8 +71,8 @@
 .movement-pad { position:absolute; left:20px; bottom:15px; z-index:2; user-select:none; max-width:calc(100% - 40px); font:11px/1.45 var(--display); color:var(--sub); text-shadow:0 0 4px var(--ground); pointer-events:none }
 .movement-pad button { display:inline-flex; gap:4px; align-items:center; padding:0; min-width:0; height:21px; background:none; border:0; font:inherit; text-shadow:inherit; pointer-events:auto; touch-action:none }
 .movement-pad :is(button:hover,button[aria-pressed=true]) { color:var(--signal) }
-.movement-pad kbd { display:inline-flex; align-items:center; justify-content:center; font:600 10.5px var(--mono); color:var(--ink); vertical-align:middle; min-width:14px; padding:0 2px; height:15px; background:color-mix(in srgb,var(--panel) 70%,transparent); box-shadow:0 0 0 1px color-mix(in srgb,var(--sub) 15%,transparent) }
-.movement-pad button[aria-pressed=true] kbd { background:var(--accent); color:white; text-shadow:none }
+.movement-pad kbd { display:inline-flex; align-items:center; justify-content:center; font:600 10.5px var(--mono); color:var(--ink); vertical-align:middle; min-width:15px; padding:0 2px; height:16px; background:var(--panel); border:1px solid var(--line); box-shadow:0 1px var(--line) }
+.movement-pad button[aria-pressed=true] kbd { border-color:var(--accent); background:var(--accent); color:white; text-shadow:none }
 .movement-status,.movement-keys,.movement-modes,.directions,.travel-speed { display:flex; align-items:center; column-gap:12px; flex-wrap:wrap }
 .movement-status { margin-bottom:2px }
 .movement-title { color:var(--signal) }
