@@ -102,14 +102,19 @@ await withPreview(async(_call,url)=>{
             await button('打开模型所在文件夹').click();
             const vanilla=page.getByRole('checkbox',{name:'启用原版光照'});
             assert(!await vanilla.isChecked());
-            // Sample the untextured-looking white cube, independent of UI theme.
-            const checkLight=lit=>page.waitForFunction(lit=>{
-                const canvas=document.querySelector('.canvas canvas');
-                if(!canvas)return false;
-                const gl=canvas.getContext('webgl2'),pixel=new Uint8Array(4);
-                gl.readPixels(canvas.width>>1,canvas.height>>1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
-                return pixel[3]===255 && (lit?pixel[0]>100&&pixel[0]<242:pixel[0]>250);
-            },lit);
+            // The static viewport no longer redraws continuously and WebGL
+            // may discard its drawing buffer. Read the displayed pixels.
+            const checkLight=async lit=>{
+                const stage=page.locator('.canvas canvas');
+                await stage.waitFor();
+                const pixel=await page.evaluate(async image=>{
+                    const bmp=await createImageBitmap(await (await fetch('data:image/png;base64,'+image)).blob());
+                    const ctx=new OffscreenCanvas(1,1).getContext('2d');
+                    ctx.drawImage(bmp,bmp.width>>1,bmp.height>>1,1,1,0,0,1,1);
+                    return [...ctx.getImageData(0,0,1,1).data];
+                },(await stage.screenshot({animations:'disabled'})).toString('base64'));
+                assert(pixel[3]===255 && (lit?pixel[0]>100&&pixel[0]<242:pixel[0]>250),'原版光照 '+lit+' 取色异常 '+pixel);
+            };
             await checkLight(false);
             await vanilla.check();
             await checkLight(true);
@@ -130,9 +135,9 @@ await withPreview(async(_call,url)=>{
             const frame=await canvas.boundingBox();
             const cx=frame.x+frame.width/2,cy=frame.y+frame.height/2;
             await page.mouse.move(cx,cy);
-            await page.mouse.down();
+            await page.mouse.down({button:'right'});
             await page.mouse.move(cx+100,cy+24,{steps:12});
-            await page.mouse.up();
+            await page.mouse.up({button:'right'});
             // Measure only the black fixture. Background decoration and a
             // fraction of a pixel of orbit damping should not fail the test.
             const view=async()=>page.evaluate(async image=>{

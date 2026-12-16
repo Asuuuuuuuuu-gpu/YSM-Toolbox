@@ -1,7 +1,7 @@
 import {Euler,Quaternion} from 'three';
 import {blendProgress} from './controller.ts';
 import {layerElapsed,localTime,mixTracks,type BonePose,type Layer,type Track} from './layers.ts';
-import type {Bone,Target} from './types';
+import type {Bone,Target,Tracks} from './types';
 
 const radians=Math.PI/180;
 const channels=['rotation','position','scale'] as const;
@@ -10,6 +10,12 @@ const axes=7;
 
 const rest=[0,0,0];
 const skeletons=new WeakMap<Target,Map<string,Bone>>();
+const trackEntries=new WeakMap<Record<string,Tracks>,[string,Tracks][]>();
+function entries(bones:Record<string,Tracks>){
+    let list=trackEntries.get(bones);
+    if(!list)trackEntries.set(bones,list=Object.entries(bones));
+    return list;
+}
 export function skeleton(target:Target){
     const cached=skeletons.get(target);
     if(cached)return cached;
@@ -91,8 +97,11 @@ export class PoseMixer {
         const progress=beginning?blendProgress(track.blend,remaining,track.points):1;
         const sources=previous.sources.get(track)??previous.bones;
         if(beginning)frame.sources.set(track,sources);
-        const queue:Bones=new Map();
-        const ending=new Map<string,number[]>();
+        // A lone full-weight layer is already the complete queue. Keep its
+        // cached samples immutable when combining it with later slots.
+        const single=layers.length===1 && first.endingAt===undefined && (first.weight??1)===1;
+        let queue:Bones=new Map();
+        const ending=layers.some(l=>l.endingAt!==undefined)?new Map<string,number[]>():undefined;
         for(const layer of layers){
             const player=layer.track!;
             const elapsed=layerElapsed(layer,0,clock);
@@ -111,7 +120,7 @@ export class PoseMixer {
                 samples=prior;
             }else{
                 samples=new Map();
-                for(const [name,tracks] of Object.entries(layer.clip.bones)){
+                for(const [name,tracks] of entries(layer.clip.bones)){
                     // AnimationPlayer binds by exact pooled name. An absent
                     // accessory such as "neck" must never animate "AllHead".
                     if(this.skeleton.size && !this.skeleton.has(name))continue;
@@ -128,18 +137,19 @@ export class PoseMixer {
                 }
             }
             if(cache)frame.samples.set(player,samples);
+            if(single){queue=samples;continue}
             for(const [name,pose] of samples){
                 const target=boneAt(queue,name);
                 // A scale track disables the ending transition on this bone.
                 const tail=ended?(pose.mask&(axes<<6)?Number(clock>layer.endingAt!):
                     Math.min(1,(clock-layer.endingAt!)/releaseSeconds)):0;
                 const w=layer.controller?weight*(1-tail):weight;
-                let tails=ending.get(name);
-                if(!tails)ending.set(name,tails=[1,1,1]);
+                let tails=ending?.get(name);
+                if(ending && !tails)ending.set(name,tails=[1,1,1]);
                 for(let i=0;i<3;i++){
                     const key=channels[i],scale=i===2;
                     if(!(pose.mask&(axes<<(i*3))))continue;
-                    tails[i]=Math.min(tails[i],tail);
+                    if(tails)tails[i]=Math.min(tails[i],tail);
                     for(let axis=0;axis<3;axis++){
                         const bit=1<<(i*3+axis);
                         if(!(pose.mask&bit))continue;
@@ -153,7 +163,7 @@ export class PoseMixer {
         }
         for(const [name,input] of queue){
             const output=boneAt(frame.bones,name),from=sources.get(name)??bind;
-            const tails=ending.get(name)!;
+            const tails=ending?.get(name);
             for(let i=0;i<3;i++){
                 const key=channels[i],bits=input.mask&(axes<<(3*i));
                 if(!bits)continue;
@@ -164,7 +174,7 @@ export class PoseMixer {
                     const src=rotation && from.beforeAdd?from.beforeAdd:from[key];
                     value=interpolate(src,value,progress,initial);
                 }
-                if(tails[i]>0)value=interpolate(value,output[key],tails[i],initial);
+                if(tails && tails[i]>0)value=interpolate(value,output[key],tails[i],initial);
                 if(additive)output.beforeAdd??=output.rotation.slice();
                 else if(rotation)output.beforeAdd=undefined;
                 for(let axis=0;axis<3;axis++){

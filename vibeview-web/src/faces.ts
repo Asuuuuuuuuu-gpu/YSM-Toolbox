@@ -59,35 +59,46 @@ export function inspectTexture(image: HTMLImageElement): InspectTexture | undefi
     };
 }
 
-/**
- * Complete cubes have a closed six-quad surface and consistent winding.
- * An inward shell already has reversed indices. Its front-facing triangles
- * are the far side of the shell as seen from outside.
- */
+// The native baker checks each of the six face normals against the
+// cube's center. A reversed surface takes the shell path even if the
+// other five faces have the usual winding. Flat sheets stay separate.
 export function cubeWinding(cube: Cube): 'outward' | 'inward' | 'open' {
-    if (cube.pi.length !== 24 || new Set(cube.pi).size !== 8) return 'open';
-    const edges = new Map<string, number>();
-    const center = new Vector3();
-    for (const index of new Set(cube.pi)) center.add(new Vector3().fromArray(cube.pos, 3 * index));
-    center.multiplyScalar(1 / 8);
-    let outward = true, inward = true;
-    for (let face = 0; face < cube.pi.length; face += 4) {
-        const ids = cube.pi.slice(face, face + 4);
-        if (new Set(ids).size !== 4) return 'open';
-        for (let i = 0; i < 4; i++) {
-            const a = ids[i], b = ids[(i + 1) % 4];
-            const key = a < b ? a + '/' + b : b + '/' + a;
-            edges.set(key, (edges.get(key) ?? 0) + 1);
-        }
-        const [a, b, c, d] = ids.map(i => new Vector3().fromArray(cube.pos, 3 * i));
-        const normal = b.clone().sub(a).cross(c.clone().sub(a));
-        const relativeCenter = a.clone().add(b).add(c).add(d).multiplyScalar(.25).sub(center);
-        const facing = normal.dot(relativeCenter);
-        outward &&= facing > 0;
-        inward &&= facing < 0;
+    const {pi,pos}=cube;
+    if(pi.length!==24)return 'open';
+    const center=new Vector3(),a=new Vector3(),b=new Vector3(),c=new Vector3(),face=new Vector3();
+    for(const index of pi)center.add(a.fromArray(pos,3*index));
+    center.multiplyScalar(1/24);
+    let closed=true;
+    for(let i=0;i<24;i+=4){
+        a.fromArray(pos,3*pi[i]);
+        b.fromArray(pos,3*pi[i+1]);
+        c.fromArray(pos,3*pi[i+2]);
+        face.fromArray(pos,3*pi[i+3]).add(a).add(b).add(c).multiplyScalar(.25).sub(center);
+        const normal=b.sub(a).cross(c.sub(a));
+        const facing=normal.dot(face);
+        // Ignore round-off on rotated, zero-thickness rectangles.
+        if(face.lengthSq()>1e-12 && facing < -1e-12*normal.length())return 'inward';
+        if(!(facing>0))closed=false;
     }
-    if (edges.size !== 12 || [...edges.values()].some(n => n !== 2)) return 'open';
-    return outward ? 'outward' : inward ? 'inward' : 'open';
+    return closed?'outward':'open';
+}
+
+// A collapsed side of a zero-thickness box has no rasterizable triangles.
+// Keep both broad faces, which may have different UVs on the front and back.
+export function collapsedQuad({pi,pos}:Cube,offset:number){
+    const same=(a:number,b:number)=>pos[a]===pos[b] && pos[a+1]===pos[b+1] && pos[a+2]===pos[b+2];
+    const a=pi[offset]*3,b=pi[offset+1]*3,c=pi[offset+2]*3,d=pi[offset+3]*3;
+    return (same(a,b)&&same(c,d)) || (same(a,d)&&same(b,c));
+}
+
+export function cubeSurface(cube:Cube,textures:readonly FaceTexture[],force:boolean){
+    const winding=cubeWinding(cube);
+    const solid=textures.length===6 && textures.every(face=>face.alpha==='opaque');
+    return {
+        shell:winding==='inward',
+        cull:winding==='inward' || solid || (force && textures.length===6),
+        join:solid && winding==='outward',
+    };
 }
 
 export interface JoinedFace {

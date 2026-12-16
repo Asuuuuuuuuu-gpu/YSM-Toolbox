@@ -7,13 +7,15 @@ import {openPhysics} from '@toolbox/physics';
 import {previewAssets} from './modelDefaults';
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {axisPosition,mouseActions,type Axis} from './cameraAxes';
 import type {BonePose} from './layers';
-import {cubeWinding, fullUv, inspectTexture, sharedInteriorFaces,
+import {collapsedQuad, cubeSurface, fullUv, inspectTexture, sharedInteriorFaces,
     type FaceTexture, type InspectTexture, type JoinedFace} from './faces';
 import type {Bone,Bundle,Target} from './types';
 import type {Motion,Point} from './physics';
 import {isHead,pointerAngles,type HeadAngles} from './look';
 import {SpeedLines} from './speedLines';
+import {RigidBatches} from './rigidBatch';
 
 const rad=Math.PI/180;
 const fitDirection=new T.Vector3(.16,.12,-1).normalize();
@@ -92,6 +94,7 @@ export class Viewport {
     readonly scene = new T.Scene();
     readonly controls: OrbitControls;
     private model = new T.Group();
+    private readonly batches=new RigidBatches();
     private nodes = new Map<string, T.Group>();
     private heads:T.Group[]=[];
     private bones: Bone[] = [];
@@ -99,7 +102,7 @@ export class Viewport {
     private forceCulling = false;
     private map: T.Texture | null = null;
     private readonly lighting={value:false};
-    setVanillaLighting(enabled:boolean){this.lighting.value=enabled}
+    setVanillaLighting(enabled:boolean){this.lighting.value=enabled;this.invalidate()}
     private solidFront = previewMaterial(this.lighting,{side: T.FrontSide});
     private solidDouble = previewMaterial(this.lighting,{side: T.DoubleSide});
     private cutoutFront = previewMaterial(this.lighting,{side: T.FrontSide, alphaTest: .08, alphaToCoverage: true});
@@ -143,7 +146,7 @@ export class Viewport {
     private corner=new T.Vector3();
     private availableWidth=1;
     private availableHeight=1;
-    showGrid(visible:boolean){this.grid.visible=visible}
+    showGrid(visible:boolean){this.grid.visible=visible;this.invalidate()}
     private bounds = new T.Box3();
     private meshBounds = new T.Box3();
     private center = new T.Vector3();
@@ -155,13 +158,17 @@ export class Viewport {
     private rig?:JoltSession;
     startJolt(config:NonNullable<Target['physics']>,report:(status:JoltStatus)=>void,game:boolean){
         if(!hasJolt)return;
-        const session=this.rig=new JoltSession(this.model,this.nodes,this.bones,config,report,game,openPhysics);
+        const session=this.rig=new JoltSession(this.model,this.nodes,this.bones,config,report,game,openPhysics,commit=>{
+            // While playing the next sample composes the last completed step.
+            // A final reply can also arrive after the user presses Pause.
+            if(!this.step){commit();this.refreshBounds()}
+        });
         return ()=>{
             session.dispose();
             if(this.rig===session)this.rig=undefined;
         };
     }
-    showShapes(enabled:boolean){this.rig?.debug(enabled)}
+    showShapes(enabled:boolean){this.rig?.debug(enabled);this.invalidate()}
 
     private physics = false;
     private travel?:Point;
@@ -169,7 +176,7 @@ export class Viewport {
     private streaks?:SpeedLines;
     private prone=false;
     private poseLift=0;
-    private grab?: {id:number; x:number; y:number; start:T.Vector3; right:T.Vector3; up:T.Vector3};
+    private grab?: {id:number; x:number; y:number; width:number; height:number; start:T.Vector3; right:T.Vector3; up:T.Vector3};
     private pointerGoal?:Point;
 
     takeDragGoal() {
@@ -179,21 +186,26 @@ export class Viewport {
     }
 
     private beginGrab=(event:PointerEvent)=>{
+        if(event.pointerType!=='touch')this.controls.mouseButtons=mouseActions(event);
         if(!this.physics || !event.isPrimary || event.button!==0 || this.grab || this.bounds.isEmpty())return;
         const canvas=this.renderer.domElement;
         const rect=canvas.getBoundingClientRect();
         if(!rect.width || !rect.height)return;
-        const point=new T.Vector2((event.clientX-rect.left)*2/rect.width-1,1-(event.clientY-rect.top)*2/rect.height);
-        const ray=new T.Raycaster();
-        this.camera.updateMatrixWorld();
-        ray.setFromCamera(point,this.camera);
-        if(!ray.ray.intersectsBox(this.bounds))return;
+        // A mouse has a dedicated orbit button. On touch, keep one-finger
+        // orbit on the background and grab only over the player.
+        if(event.pointerType==='touch'){
+            const point=new T.Vector2((event.clientX-rect.left)*2/rect.width-1,1-(event.clientY-rect.top)*2/rect.height);
+            const ray=new T.Raycaster();
+            this.camera.updateMatrixWorld();
+            ray.setFromCamera(point,this.camera);
+            if(!ray.ray.intersectsBox(this.bounds))return;
+        }
         event.stopImmediatePropagation();
         event.preventDefault();
         // Project CSS pixels onto a plane through the model facing the camera.
         const depth=this.center.clone().sub(this.camera.position).dot(this.camera.getWorldDirection(new T.Vector3()));
         const unit=2*depth*Math.tan(T.MathUtils.degToRad(this.camera.fov/2))/rect.height;
-        this.grab={id:event.pointerId,x:event.clientX,y:event.clientY,start:this.model.position.clone(),
+        this.grab={id:event.pointerId,x:event.clientX,y:event.clientY,width:rect.width,height:rect.height,start:this.model.position.clone(),
             right:new T.Vector3(unit,0,0).applyQuaternion(this.camera.quaternion),
             up:new T.Vector3(0,unit,0).applyQuaternion(this.camera.quaternion)};
         this.pointerGoal=this.model.position.toArray();
@@ -205,15 +217,14 @@ export class Viewport {
     private moveGrab=(event:PointerEvent)=>{
         const grab=this.grab;
         if(!grab || grab.id!==event.pointerId)return;
-        const canvas=this.renderer.domElement;
         const point=grab.start.clone()
             .addScaledVector(grab.right,event.clientX-grab.x)
             .addScaledVector(grab.up,grab.y-event.clientY);
         // Keep a captured pointer outside the viewport from pulling the model out of reach.
         const center=this.center.clone().sub(this.model.position).add(point).project(this.camera);
         const limit=(coordinate:number)=>T.MathUtils.clamp(coordinate,-.84,.84)-coordinate;
-        point.addScaledVector(grab.right,limit(center.x)*canvas.clientWidth/2);
-        point.addScaledVector(grab.up,limit(center.y)*canvas.clientHeight/2);
+        point.addScaledVector(grab.right,limit(center.x)*grab.width/2);
+        point.addScaledVector(grab.up,limit(center.y)*grab.height/2);
         this.pointerGoal=point.toArray();
     };
 
@@ -246,6 +257,37 @@ export class Viewport {
         else this.model.position.set(0,0,0);
     }
 
+    // One clock samples the model and paints that same pose. An idle view
+    // only wakes on input, size/asset changes or the last physics reply.
+    private step?:(delta:number)=>void;
+    private scheduled?:number;
+    private lastTime=0;
+    private invalidate=()=>{
+        if(!this.resize || this.scheduled!==undefined || document.hidden)return;
+        this.scheduled=requestAnimationFrame(this.draw);
+    };
+    private draw=(time:number)=>{
+        const dt=Math.max(0,(time-this.lastTime)/1000);
+        this.lastTime=time;
+        if(dt>0)this.step?.(dt);
+        this.updateClipPlanes(dt);
+        this.renderer.render(this.scene,this.camera);
+        this.scheduled=undefined;
+        if(this.step)this.invalidate();
+    };
+    private visibility=()=>{
+        if(this.scheduled!==undefined)cancelAnimationFrame(this.scheduled);
+        this.scheduled=undefined;
+        this.lastTime=performance.now();
+        this.invalidate();
+    };
+    play(step:(delta:number)=>void){
+        this.lastTime=performance.now();
+        this.step=step;
+        this.invalidate();
+        return ()=>{if(this.step===step)this.step=undefined};
+    }
+
     constructor(host?: HTMLElement,card=false) {
         const renderer=()=>new T.WebGLRenderer({antialias:true,alpha:true,reversedDepthBuffer:true});
         this.renderer=card?(Viewport.catalogRenderer??=renderer()):renderer();
@@ -261,10 +303,15 @@ export class Viewport {
         this.renderer.setOpaqueSort((a,b)=>a.groupOrder-b.groupOrder || a.renderOrder-b.renderOrder ||
             a.material.id-b.material.id || a.id-b.id);
         this.controls = new OrbitControls(this.camera, this.cardCanvas??this.renderer.domElement);
-        this.controls.enableDamping = true;
+        // Direct tracking keeps a previous pan from drifting into the next
+        // rotation, a new axis view or a freshly captured physics gesture.
+        this.controls.enableDamping = false;
         this.grid.scale.setScalar(this.gridSpan);
         this.grid.material.forceSinglePass=true;
         this.scene.add(this.model, this.grid);
+        // At this point Three has updated the complete hierarchy, including
+        // the latest Jolt deltas and the catalog camera's display transform.
+        this.scene.onBeforeRender=(_renderer,_scene,camera)=>this.batches.update(camera);
         this.camera.position.set(1.3, 1.3, -3);
         this.controls.target.set(0, .8, 0);
         if (!host) return;
@@ -279,7 +326,10 @@ export class Viewport {
         // change during a gesture should turn off automatic framing.
         let navigating=false;
         this.controls.addEventListener('start',()=>{navigating=true});
-        this.controls.addEventListener('change',()=>{if(navigating)this.autoFrame=false});
+        this.controls.addEventListener('change',()=>{
+            if(navigating)this.autoFrame=false;
+            this.invalidate();
+        });
         this.controls.addEventListener('end',()=>{navigating=false});
         const resize=()=>{
             if(!host.clientWidth||!host.clientHeight)return;
@@ -298,17 +348,13 @@ export class Viewport {
             if(right||bottom!==top)this.camera.setViewOffset(w,h,right/2,(bottom-top)/2,w,h);
             else this.camera.clearViewOffset();
             if(this.autoFrame)this.fit();
+            this.invalidate();
         };
-        resize();
         this.resize = new ResizeObserver(resize);
+        resize();
         this.resize.observe(host);
-        let previousTime=0;
-        this.renderer.setAnimationLoop(time => {
-            if(!this.grab)this.controls.update();
-            this.updateClipPlanes((time-previousTime)/1000);
-            previousTime=time;
-            this.renderer.render(this.scene, this.camera);
-        });
+        canvas.addEventListener('webglcontextrestored',this.invalidate);
+        document.addEventListener('visibilitychange',this.visibility);
     }
 
     static async thumbnail(target:Target,skin:string|undefined,frame:{pose:PoseFrame;tints:ReadonlyMap<string,Tint>},
@@ -378,6 +424,7 @@ export class Viewport {
         this.tints=tints;
         const brightness=(level:number)=>.06+.94*(level/15)**2;
         if(relight)for(const material of this.materials)material.color.setScalar(brightness(light));
+        if(!this.tinted.size && !tints.size)return;
         for(const name of new Set([...this.tinted,...tints.keys()])){
             const node=this.nodes.get(name),style=tints.get(name);
             if(!node)continue;
@@ -409,6 +456,7 @@ export class Viewport {
     }
 
     private clearMeshes() {
+        this.batches.clear();
         for (const node of this.nodes.values()) {
             for (const child of [...node.children]) {
                 if (child instanceof T.Mesh) {
@@ -421,6 +469,14 @@ export class Viewport {
     }
 
     setGeometry(bones: Bone[], forceCulling = false) {
+        if(this.bones===bones){
+            if(this.forceCulling===forceCulling)return;
+            // A culling preview must not detach the live physics skeleton.
+            this.forceCulling=forceCulling;
+            this.clearMeshes();
+            this.buildMeshes();
+            return;
+        }
         this.releaseGrab();
         this.clearMeshes();
         this.model.clear();
@@ -445,6 +501,7 @@ export class Viewport {
     }
 
     private buildMeshes() {
+        const groups=new Map(this.materials.map(material=>[material,[] as T.Mesh[]]));
         const pivot = new T.Vector3();
         const uninspected: FaceTexture = {alpha: this.map ? 'mixed' : 'opaque', bounds: fullUv};
         for (const bone of this.bones) {
@@ -455,21 +512,19 @@ export class Viewport {
             const faces: PreviewFace[] = [];
             const opaqueClosedFaces: PreviewFace[] = [];
             for (const cube of bone.cubes) {
-                const winding = cubeWinding(cube);
                 const textures: FaceTexture[] = [];
                 for (let i = 0; i < cube.pi.length; i += 4) {
                     textures.push(this.inspect?.(cube, i) ?? uninspected);
                 }
-                const opaqueClosed = winding === 'outward' && textures.every(face => face.alpha === 'opaque');
-                const cull = opaqueClosed || (this.forceCulling && winding === 'outward');
+                const {shell:inverted,cull,join}=cubeSurface(cube,textures,this.forceCulling);
                 for (const [i, texture] of textures.entries()) {
-                    if (texture.alpha === 'empty') continue;
-                    const buffer = winding === 'inward' ? shell
+                    if (texture.alpha === 'empty' || collapsedQuad(cube,i*4)) continue;
+                    const buffer = inverted ? shell
                         : texture.alpha === 'opaque' ? (cull ? solidFront : solidDouble)
                         : cull ? cutoutFront : cutoutDouble;
                     const face = {cube, offset: i * 4, texture, buffer};
                     faces.push(face);
-                    if (opaqueClosed) opaqueClosedFaces.push(face);
+                    if (join) opaqueClosedFaces.push(face);
                 }
             }
             const interior = sharedInteriorFaces(opaqueClosedFaces, pivot);
@@ -483,14 +538,17 @@ export class Viewport {
                     mesh.userData.baseMaterial=material;
                     if (material === this.shell) mesh.renderOrder = 1;
                     node.add(mesh);
+                    groups.get(material)!.push(mesh);
                 }
             }
         }
+        this.batches.build(this.scene,groups,this.renderer.capabilities.maxTextureSize);
         this.applyEffects(this.tints,this.light);
-        this.refreshBounds();
+        if(!this.cardCanvas)this.refreshBounds();
     }
 
     private refreshBounds(fitting=false) {
+        this.invalidate();
         this.model.updateMatrixWorld(true);
         // A refit while lying down must still leave room to stand up. Only
         // use the bind matrices for measurement, never for the rendered pose.
@@ -589,6 +647,13 @@ export class Viewport {
         this.autoFrame=false;
         camera.position.setFromSpherical(offset).add(controls.target);
         controls.update();
+    }
+
+    alignAxis(axis:Axis) {
+        if(this.grab || !this.controls.enabled)return;
+        this.autoFrame=false;
+        this.camera.position.copy(axisPosition(axis,this.camera.position,this.controls.target));
+        this.controls.update();
     }
 
     cameraState() {
@@ -712,22 +777,28 @@ export class Viewport {
             node.rotation.y+=head.yaw*rad;
         }
         this.rig?.sample(clock,position);
-        this.refreshBounds();
+        // Cards have a fixed catalog camera, no floor, picking or auto-fit.
+        if(!this.cardCanvas)this.refreshBounds();
     }
 
     dispose() {
+        if(this.scheduled!==undefined)cancelAnimationFrame(this.scheduled);
+        this.step=undefined;
+        document.removeEventListener('visibilitychange',this.visibility);
         this.rig?.dispose();
         this.streaks?.dispose();
         this.textureVersion++;
         this.releaseGrab();
         window.removeEventListener('blur',this.releaseGrab);
         const canvas=this.renderer.domElement;
+        canvas.removeEventListener('webglcontextrestored',this.invalidate);
         canvas.removeEventListener('pointerdown',this.beginGrab,true);
         canvas.removeEventListener('pointermove',this.moveGrab);
         canvas.removeEventListener('pointerup',this.releaseGrab);
         canvas.removeEventListener('pointercancel',this.releaseGrab);
         canvas.removeEventListener('lostpointercapture',this.releaseGrab);
         this.resize?.disconnect();
+        this.resize=undefined;
         this.controls.dispose();
         this.clearMeshes();
         this.grid.geometry.dispose();
@@ -746,7 +817,6 @@ export class Viewport {
             }
             return;
         }
-        this.renderer.setAnimationLoop(null);
         this.renderer.dispose();
         this.renderer.domElement.remove();
     }

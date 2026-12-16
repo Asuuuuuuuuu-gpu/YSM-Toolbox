@@ -7,11 +7,10 @@ import {WorldPanel} from './WorldPanel';
 import type {Surroundings} from './gameplay';
 import {hasPlaybackScripts} from './expression';
 import {EquipmentPanel} from './EquipmentPanel';
-import {useCallback,useEffect,useLayoutEffect,useMemo,useReducer,useRef,useState} from 'react';
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {RefreshButton,type RefreshProps} from './RefreshButton';
-import {animate} from './clock';
 import {scenarios,type Scenario} from './playback';
-import {initialRuntime,runtime} from './runtime';
+import {initialRuntime,runtime,type Runtime} from './runtime';
 import {leaf} from './controller';
 import {visible} from './layers';
 import {VariablePanel} from './VariablePanel';
@@ -67,10 +66,17 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
     const [exporting,setExporting]=useState(false);
     const [contrast,setContrast]=useState(false);
     const [wide,setWide]=useState(false);
-    const [state,dispatch]=useReducer(runtime,first,target=>runtime(initialRuntime,{type:'target',target}));
-    const {session,layers,values,overrides,variables,controllers,mainTime,duration,pose,motion,dynamics}=state;
+    // The viewport consumes every sample. Inspector snapshots can update at
+    // a lower rate without delaying input, control transitions or sound cues.
+    const [state,publish]=useState(()=>runtime(initialRuntime,{type:'target',target:first}));
+    const live=useRef(state);
+    const dispatch=useCallback((event:Parameters<typeof runtime>[1])=>{
+        live.current=runtime(live.current,event);
+        publish(live.current);
+    },[]);
+    const {session,layers,values,overrides,variables,controllers,mainTime,duration,motion,dynamics}=state;
     const [light,setLight]=useState(15);
-    const {action,time,age,playing,speed,loop}=session;
+    const {action,time,playing,speed,loop}=session;
     const simulating=session.mode==='simulation';
     const mode:Mode=motion?'physics':simulating?'game':'viewer';
     const current=state.target;
@@ -87,10 +93,11 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
     const [jolt,setJolt]=useState<JoltStatus>({});
     const [wire,setWire]=useState(false);
     const [grid,setGrid]=useState(true);
+    const [forceCulling,setForceCulling]=useState(false);
+    const cull=forceCulling || !!current?.forceCulling;
     const [speedLines,setSpeedLines]=useState(()=>!matchMedia('(prefers-reduced-motion:reduce)').matches);
     const [restart,setRestart]=useState(0);
     const travel=mode==='game' && current?.id==='player'?state.travel.offset:undefined;
-    const prone=!!travel && (state.driver.medium==='crawl'||state.driver.medium==='glide'||state.driver.medium==='water');
     const moving=travel && (state.driver.jumped!==undefined || state.travel.tether!==rest || state.velocity.some(Boolean));
     const canPlay=!!motion || (simulating && (state.follow || state.look!==centerLook)) || state.driver.manual || !!moving || (!!physics && !physics.error) || layers.length>0 || controllers.size>0
         || (simulating && hasPlaybackScripts(current?.functions));
@@ -143,8 +150,8 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
     const pointer=usePointerLook(view,active && player && state.follow && playing && !exporting);
     useEffect(()=>{view.current?.enablePhysics(mode==='physics')},[active,mode]);
     useEffect(()=>{
-        if(bones)try{view.current?.setGeometry(bones,current?.forceCulling)}catch(e){setStatus('几何读取失败：'+e)}
-    },[active,bones,current?.forceCulling]);
+        if(bones)try{view.current?.setGeometry(bones,cull)}catch(e){setStatus('几何读取失败：'+e)}
+    },[active,bones,cull]);
     useEffect(()=>{
         setJolt({error:physics?.error});
         if(active && bones && physics && !physics.error)return view.current?.startJolt(physics,setJolt,mode==='game');
@@ -153,14 +160,27 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
     useEffect(()=>{view.current?.setVanillaLighting(vanillaLighting)},[active,vanillaLighting]);
     useEffect(()=>{view.current?.showShapes(wire)},[active,bones,physics,mode,restart,wire]);
     useEffect(()=>{view.current?.texture(texture??'').catch(e=>setStatus('贴图加载失败：'+e))},[active,texture]);
-    useEffect(()=>{
-        view.current?.applyEffects(state.feedback.tints,mode==='game'?light:15);
-        view.current?.setMotion(motion,travel,prone);
+    const presented=useRef<Runtime>(undefined);
+    const present=useCallback((frame:Runtime)=>{
+        const viewport=view.current;
+        if(!viewport)return;
+        const {values,session,driver}=frame;
+        const travel=mode==='game' && frame.target?.id==='player'?frame.travel.offset:undefined;
+        const prone=!!travel && (driver.medium==='crawl'||driver.medium==='glide'||driver.medium==='water');
         const bodyYaw=values.get('query.body_y_rotation');
-        view.current?.poseFrame(pose,age,simulating?worldToModel(state.position,bodyYaw):undefined,
-            player?{yaw,pitch}:undefined);
-        view.current?.showMovement(age,player && mode==='game' && playing && speedLines?worldToModel(state.velocity,bodyYaw):undefined);
-    },[active,state.feedback,state.position,state.velocity,light,age,playing,speedLines,pose,bones,values,motion,travel,prone,mode,restart,simulating,player,yaw,pitch]);
+        viewport.applyEffects(frame.feedback.tints,mode==='game'?light:15);
+        viewport.setMotion(frame.motion,travel,prone);
+        viewport.poseFrame(frame.pose,session.age,simulating?worldToModel(frame.position,bodyYaw):undefined,
+            player?{yaw:values.get('ysm.head_yaw')??0,pitch:values.get('ysm.head_pitch')??0}:undefined);
+        viewport.showMovement(session.age,player && mode==='game' && session.playing && speedLines?
+            worldToModel(frame.velocity,bodyYaw):undefined);
+        presented.current=frame;
+    },[mode,simulating,player,light,speedLines]);
+    useEffect(()=>{presented.current=undefined},[active,bones,present,restart]);
+    useEffect(()=>{
+        // A delayed React commit must never rewind the solver to an older pose.
+        if(active && presented.current!==live.current)present(live.current);
+    },[active,state,present,bones,restart]);
     useEffect(()=>{view.current?.refitIfAutomatic()},[mode]);
     useEffect(()=>{if(!bones||!view.current)return;
         view.current.fit();
@@ -169,12 +189,27 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
     // across those changes so takeoff and landing don't each lose a frame.
     const manualDuration=simulating?0:duration;
     useEffect(()=>{
-        if(!active||!playing||!canPlay)return;
-        return animate(delta=>{
-            if(mode==='physics')dispatch({type:'motion',delta,goal:view.current?.takeDragGoal(),look:pointer.current});
-            else dispatch({type:'tick',delta,duration:manualDuration,look:pointer.current});
+        const viewport=view.current;
+        if(!active||!playing||!canPlay||!viewport)return;
+        let remaining=0;
+        return viewport.play(delta=>{
+            const previous=live.current;
+            if(!previous.session.playing || previous.target!==current || !!previous.motion!==(mode==='physics') ||
+                (previous.session.mode==='simulation')!==simulating)return;
+            const frame=runtime(previous,mode==='physics'?
+                {type:'motion',delta,goal:viewport.takeDragGoal(),look:pointer.current}:
+                {type:'tick',delta,duration:manualDuration,look:pointer.current});
+            live.current=frame;
+            present(frame);
+            remaining-=delta;
+            const atEnd=frame.duration>0 && frame.session.time===frame.duration && previous.session.time!==frame.duration;
+            if(remaining<=0 || atEnd || !frame.session.playing || frame.session.action!==previous.session.action ||
+                frame.session.scene!==previous.session.scene || frame.feedback.sounds.length){
+                publish(frame);
+                remaining=1/24;
+            }
         });
-    },[active,playing,canPlay,manualDuration,mode]);
+    },[active,playing,canPlay,manualDuration,mode,simulating,current,present,pointer]);
     const opts=(list:string[])=>list.map(k=><option key={k} value={k}>{k}</option>);
     const actionOptions=useMemo(()=>Object.keys(current?.animations??{}).sort().map(k=>
         <option key={k} value={k}>{k}</option>),[current]);
@@ -200,7 +235,7 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
       </div>
       <div className="workspace" data-wide={wide}><section className="stage" data-mode={mode} data-contrast={contrast}>
         <Backdrop/>
-        <div className="canvas" ref={host}/>
+        <div className="canvas" ref={host} aria-label={motion?'左键拖动模型 · 右键旋转 · 滚轮缩放':'左键平移 · 右键旋转 · 滚轮缩放'}/>
         <CameraBall view={view}/>
         {mode==='game' && current?.id==='player' && <GameControls key={refresh.revision} wheel={bundle.wheel} state={state}
             active={active&&!exporting} dispatch={dispatch}/>}
@@ -228,6 +263,11 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
             <button type="button" onClick={reveal} title="打开模型所在文件夹" aria-label="打开模型所在文件夹"><Icon name="folder"/>所在文件夹</button>
             <label className="check" title="模拟 Minecraft 原版实体的双向光照，只影响模型预览">
                 <input type="checkbox" checked={vanillaLighting} onChange={e=>changeLighting(e.target.checked)}/>启用原版光照
+            </label>
+            <label className="check" title={current?.forceCulling?'模型已声明 all_cutout，强制剔除完整方块的背面':
+                '默认自动剔除不透明方块背面。勾选后，含透明贴图的完整方块也会剔除背面。仅影响预览。'}>
+                <input type="checkbox" checked={cull} disabled={!!current?.forceCulling}
+                    onChange={e=>setForceCulling(e.target.checked)}/>强制面剔除
             </label>
         </div>
         {bundle.warnings?.map((warning,i)=><p key={i} className="stats" role="status">{warning}</p>)}
@@ -275,7 +315,7 @@ export function Viewer({bundle,active,sourceName,origin,navigate,modelPath,prese
                 <p>正在创建物理世界…</p>}
         </section>}
         {motion&&<section className="physics-panel">
-            <p>按住模型平移，松手后观察回弹。拖动左下角旋转球或空白处调整视角。下方速度使用游戏世界坐标。</p>
+            <p>按住左键晃动模型，松手观察回弹。按住右键拖动或使用左下角旋转球调整视角。触屏可在空白处滑动旋转。下方速度使用游戏世界坐标。</p>
             {dynamics.size>0?<details>
                 <summary>Molang 响应（{dynamics.size}）</summary>
                 <dl>{Array.from(dynamics,([key,response])=><div key={key}>

@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Vector3} from 'three';
+import {MOUSE,Quaternion,Vector3} from 'three';
+import {axisPoints,axisPosition,mouseActions} from '../src/cameraAxes.ts';
 import {advanceLook,centerLook,isHead,pointerAngles} from '../src/look.ts';
 import {initialRuntime,runtime} from '../src/runtime.ts';
 import {SpeedLines} from '../src/speedLines.ts';
@@ -82,6 +83,36 @@ test('manual overrides win over tracking, refresh resets the pointer, pause neve
     assert.equal(follow(vehicle),vehicle);
 });
 
+test('orbit and pan remain on the same buttons while holding movement modifiers',()=>{
+    for(let bits=0;bits<8;bits++){
+        const {LEFT,RIGHT,MIDDLE}=mouseActions({shiftKey:!!(bits&1),ctrlKey:!!(bits&2),metaKey:!!(bits&4)});
+        const [pan,orbit]=bits?[RIGHT,LEFT]:[LEFT,RIGHT];
+        assert.equal(pan,MOUSE.PAN);
+        assert.equal(orbit,MOUSE.ROTATE);
+        assert.equal(MIDDLE,MOUSE.DOLLY);
+    }
+});
+
+test('axis selection retains a panned target and zoom, flips and stays accessible edge on',()=>{
+    const target=new Vector3(1,2,-3),start=new Vector3(-1,4,5),d=start.distanceTo(target);
+    for(const [i,key] of ['X','Y','Z'].entries()){
+        const positive=axisPosition(key,start,target);
+        close(positive.clone().sub(target).getComponent(i),d);
+        const negative=axisPosition(key,positive,target);
+        close(negative.clone().sub(target).getComponent(i),-d);
+        close(axisPosition(key,negative,target).distanceTo(positive),0);
+        close(negative.distanceTo(target),d);
+    }
+    assert.deepEqual(target.toArray(),[1,2,-3]);
+    for(let i=0;i<360;i++){
+        const q=new Quaternion().setFromAxisAngle(new Vector3(0,1,0),i*Math.PI/180);
+        const points=axisPoints(q);
+        for(const p of points)for(const other of points){
+            if(p!==other)assert(Math.hypot(p.x-other.x,p.y-other.y)>27.99);
+        }
+    }
+});
+
 test('movement streaks trail the player on all axes, taper, scale with speed and stop at rest',()=>{
     const streaks=new SpeedLines();
     const center=new Vector3(1,3,2),camera=new Vector3(0,0,1);
@@ -90,10 +121,12 @@ test('movement streaks trail the player on all axes, taper, scale with speed and
     update([0,0,0]);assert(!streaks.mesh.visible);
     update([1,0,0]);
     const slow=geometry.drawRange.count;
+    assert.equal(slow,4*3);
     for(const v of [[6,0,0],[0,6,0],[0,0,-6],[-4,3,1]]){
         update(v);
         assert(streaks.mesh.visible);
         assert(geometry.drawRange.count>slow);
+        assert(geometry.drawRange.count<=8*3);
         assert.deepEqual(streaks.mesh.position,center);
         const {position,color}=geometry.attributes;
         for(let j=0;j<geometry.drawRange.count;j+=3){
@@ -102,8 +135,9 @@ test('movement streaks trail the player on all axes, taper, scale with speed and
             const tail=new Vector3().fromBufferAttribute(position,j+2);
             assert(tail.sub(head).dot(new Vector3(...v))<0);
             assert.equal(color.getW(j+2),0);
-            assert(color.getW(j)>=0 && color.getW(j)<.75);
+            assert(color.getW(j)>=0 && color.getW(j)<=1);
         }
+        assert(Math.max(...Array.from({length:geometry.drawRange.count/3},(_,j)=>color.getW(j*3)))>.75);
     }
     update([0,0,0]);assert(!streaks.mesh.visible);
     streaks.dispose();

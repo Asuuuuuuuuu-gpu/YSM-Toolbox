@@ -53,8 +53,7 @@ export function Home({folder,file,recent,reopen,forget,active,revision}:HomeProp
                     <Entry type="folder" open={folder}/>
                     <Entry type="cube" open={file}/>
                 </div>
-                {edition?<p className="lite-note">文件仅在本机处理
-                    {desktopLink&&<a href={desktopLink}>查看桌面版</a>}</p>:
+                {edition?<p className="lite-note">{desktopLink?<a href={desktopLink}>查看桌面版</a>:'文件仅在本机处理'}</p>:
                     <p className="drop-hint"><Icon name="upload"/>或将文件夹或模型拖入窗口</p>}
                 {recent.length>0&&<div className="recent-folders">
                     <h2><Icon name="history"/>最近的目录</h2>

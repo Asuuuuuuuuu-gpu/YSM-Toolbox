@@ -102,7 +102,7 @@ export function sampleLayers(layers:Layer[],time:number,parallelTime:number,stat
 }
 
 // Read an absent sample as the pose entering this layer. A defined zero is a real sample.
-function sample(frames:Frame[],axis:number,time:number,state:State,weight:number,
+function sample(frames:Frame[],lo:number,axis:number,time:number,state:State,weight:number,
     neutral:number,fallback:number) {
     function value(frame:Frame,post:boolean) {
         const values=post && frame.post.length ? frame.post : frame.pre.length ? frame.pre : frame.post;
@@ -110,8 +110,6 @@ function sample(frames:Frame[],axis:number,time:number,state:State,weight:number
         const n=evaluateNumber(raw,time,state);
         return n===undefined?undefined:neutral+(n-neutral)*weight;
     }
-    let lo=0,hi=frames.length;
-    while(lo<hi){const mid=(lo+hi)>>>1;if(frames[mid].time<=time)lo=mid+1;else hi=mid}
     const i=Math.max(0,lo-1),a=frames[i],b=frames[lo];
     if(time<a.time)return value(a,false);
     const left=value(a,true);
@@ -134,11 +132,15 @@ export function mixTracks(pose:BonePose,tracks:Tracks,time:number,state:State,we
         const channel=channels[index];
         const frames=tracks[channel];
         if(!frames?.length)continue;
+        // The three axes share the same keyframe interval. Expressions still
+        // run independently and in their original order for each component.
+        let lo=0,hi=frames.length;
+        while(lo<hi){const mid=(lo+hi)>>>1;if(frames[mid].time<=time)lo=mid+1;else hi=mid}
         const out=pose[channel],neutral=channel==='scale'?1:0;
         for(let axis=0;axis<3;axis++){
             const bit=1<<(index*3+axis);
             const accumulate=(coveredAxes&bit)!==0 || (role==='after' && channel==='rotation');
-            const value=sample(frames,axis,time,state,weight,neutral,accumulate?neutral:out[axis]);
+            const value=sample(frames,lo,axis,time,state,weight,neutral,accumulate?neutral:out[axis]);
             if(value===undefined)continue;
             if(!accumulate)out[axis]=value;
             else if(channel==='scale')out[axis]*=value;

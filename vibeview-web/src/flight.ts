@@ -117,9 +117,14 @@ export function animatePlanes(host:HTMLElement,stream:ReturnType<typeof createSt
         });
     }
     function tick(now:number){
-        if(last)stream.advance(Math.min(now-last,100)/1000);
-        last=now;
-        draw();
+        // These slow decorative planes only need 30 Hz. On a high refresh
+        // monitor mutating every SVG polygon at display rate forces layout
+        // even when the user has paused the model.
+        if(!last || now-last>=1000/30-.5){
+            if(last)stream.advance(Math.min(now-last,100)/1000);
+            last=now;
+            draw();
+        }
         frame=requestAnimationFrame(tick);
     }
     function sync(){

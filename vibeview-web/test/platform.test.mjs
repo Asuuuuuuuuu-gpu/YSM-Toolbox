@@ -26,6 +26,21 @@ test('platforms distinguish the local Java service from WebView and picker suppo
     }
 });
 
+test('standalone web mounts link back to downloads, never to a sibling site',async t=>{
+    const location=globalThis.location;
+    t.after(()=>{
+        if(location===undefined)delete globalThis.location;
+        else globalThis.location=location;
+        delete globalThis.__TOOLBOX_PLATFORM__;
+    });
+    globalThis.__TOOLBOX_PLATFORM__='pages';
+    for(const path of ['/YSM-Toolbox/viewer/','/YSM-Toolbox/viewer/index.html','/tools/','/']){
+        globalThis.location=new URL(path+'?v=1#start','https://example.org');
+        const p=await import('../src/platform.ts?mount='+encodeURIComponent(path));
+        assert.equal(p.desktopLink,path.includes('/viewer/')?'../':'https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/#downloads');
+    }
+});
+
 test('shipping builds use exactly the same decoder and compiler in every host',async t=>{
     const previous=globalThis.Worker;
     globalThis.Worker??=(await import('node:worker_threads')).Worker;

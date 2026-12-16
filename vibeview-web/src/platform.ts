@@ -18,6 +18,10 @@ export const portableJolt=typeof __TOOLBOX_JOLT__!=='undefined' && __TOOLBOX_JOL
 export const hasJolt=portableJolt || hasModelService;
 export const useDocumentTree=platform==='android';
 export const modelAccept='.ysm,.mxc,.zip,.7z,application/zip,application/x-7z-compressed';
-export const desktopLink=platform==='pages'?'../':undefined;
+// A standalone copy of the viewer may have no download page in its parent.
+export const desktopLink=platform==='pages'
+    ? typeof location==='undefined' || /\/viewer\/(?:index\.html)?$/i.test(location.pathname)
+        ? '../' : 'https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/#downloads'
+    : undefined;
 export const edition=platform==='android'?'安卓版':platform==='pages'?'网页版':'';
 export const supportedModels='可读取 .ysm、.mxc、.zip、.7z、模型包和源模型目录。旧版源模型需同时包含 main.json 和 arm.json。';

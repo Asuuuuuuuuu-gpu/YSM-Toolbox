@@ -1,4 +1,4 @@
-# YSM 工具箱 v0.1.8 所用项目与第三方声明
+# YSM 工具箱 v0.1.9 所用项目与第三方声明
 
 本文列出各端使用的组件。`lib/`、`native/`、`web/`、`runtime/` 和 `licenses/` 均相对 Windows 安装目录或便携包根目录。用户无需另行安装构建工具。
 
@@ -53,7 +53,7 @@
 | `lib/ysm-jolt-physics.jar` | `4886b623fad5bbce97c1ad48a85a8e0e5393df91a8af8fcbd53a937596b985b2` |
 | `native/toolbox-physics.dll` | `7062f0859c92ea00a7d3918f063bf4eccdd97f212e07099910320fdb56e0b28b` |
 
-Node.js 打包工具用 fflate 重新压缩 `ysm-3.0-snap2.jar`，v0.1.8 开发包中该文件的 SHA-256 为 `1502570a0d2332b424e94485c07320b57bed41639841b08e5a91fcc851201503`。解压后 3,926 个文件与上表版本逐项相同。`desktop/restore-dependencies.mjs` 接受这两个已验证的摘要。修改源码或重建物理库后，产物摘要可能不同。其余逐文件摘要可查包内 `SHA256SUMS.txt`。
+Node.js 打包工具用 fflate 重新压缩 `ysm-3.0-snap2.jar`，v0.1.9 桌面包中该文件的 SHA-256 为 `1502570a0d2332b424e94485c07320b57bed41639841b08e5a91fcc851201503`。解压后 3,926 个文件与上表版本逐项相同。`desktop/restore-dependencies.mjs` 接受这两个已验证的摘要。修改源码或重建物理库后，产物摘要可能不同。其余逐文件摘要可查包内 `SHA256SUMS.txt`。
 
 ## 2. 页面、窗口与 Java 运行时
 
@@ -143,7 +143,7 @@ This software is based in part on the work of the Independent JPEG Group.
 
 ### 仅由前端工具和类型声明引入的包
 
-完整依赖树、各平台可选二进制包和完整性校验记录在 `vibeview-web/package-lock.json`。下列版本按 v0.1.8 的锁文件列出。相同版本的 esbuild 和 Rollup 平台包归入对应项目。
+完整依赖树、各平台可选二进制包和完整性校验记录在 `vibeview-web/package-lock.json`。下列版本按 v0.1.9 的锁文件列出。相同版本的 esbuild 和 Rollup 平台包归入对应项目。
 
 | 分组 | 锁定版本 |
 | --- | --- |

@@ -1,14 +1,13 @@
 import {BufferAttribute,BufferGeometry,DoubleSide,DynamicDrawUsage,Mesh,MeshBasicMaterial,Vector3} from 'three';
 import type {Point} from './physics';
 
-const count=16;
-const streams=Array.from({length:count},(_,i)=>({
-    lateral:((i*7%17)/17-.5)*.62,
-    vertical:((i*11+3)%17/17-.5)*.86,
-    phase:i*.618034%1,
-    rate:.85+(i*13%11)/30,
-    size:.68+(i*7%13)/24,
-}));
+// Keep the first four clear of the torso even when travelling straight
+// towards the camera. Opposite phases leave a readable pair at low speed.
+const streams=[
+    [-.28,.24,.04,1], [.26,-.12,.54,.85], [-.24,-.31,.78,.92], [.31,.33,.28,.81],
+    [.23,-.39,.12,.75], [-.34,.02,.62,1.07], [.35,.1,.87,.9], [-.21,.41,.37,.84],
+];
+const count=streams.length;
 
 // A single, reusable set of tapered strokes in the player's coordinate system.
 // They are outside the skeleton and never enter camera fitting, picking or Jolt.
@@ -16,7 +15,7 @@ export class SpeedLines {
     private positions=new BufferAttribute(new Float32Array(count*9),3).setUsage(DynamicDrawUsage);
     private colors=new BufferAttribute(new Float32Array(count*12),4).setUsage(DynamicDrawUsage);
     readonly mesh=new Mesh(new BufferGeometry(),new MeshBasicMaterial({
-        color:0x529bdb,vertexColors:true,transparent:true,depthWrite:false,side:DoubleSide,toneMapped:false,
+        color:0x3086ef,vertexColors:true,transparent:true,depthWrite:false,side:DoubleSide,toneMapped:false,
     }));
     private direction=new Vector3();
     private side=new Vector3();
@@ -37,7 +36,7 @@ export class SpeedLines {
         mesh.visible=speed>.1 && Number.isFinite(speed) && height>0;
         if(!mesh.visible)return;
         const strength=Math.min(1,speed/9);
-        const n=Math.round(6+10*strength);
+        const n=Math.round(4+4*strength);
         mesh.position.copy(center);
         mesh.scale.setScalar(height);
         mesh.geometry.setDrawRange(0,3*n);
@@ -48,16 +47,16 @@ export class SpeedLines {
         up.crossVectors(direction,side);
         // Spread the ends a little when looking straight down the direction
         // of travel so the strokes remain legible head-on.
-        const fan=.27*Math.abs(view.dot(direction))**3;
+        const fan=.50*Math.abs(view.dot(direction))**3;
         for(let i=0;i<n;i++){
-            const {lateral,vertical,phase,rate,size}=streams[i];
-            const t=(phase+clock*rate*(1.15+strength*1.6))%1;
-            const opacity=(.24+.46*strength)*Math.sin(Math.PI*t);
-            start.copy(direction).multiplyScalar(.04-t*(.32+strength*.23))
+            const [lateral,vertical,phase,size]=streams[i];
+            const t=(phase+clock*(1.15+strength*1.6))%1;
+            const opacity=(.76+.22*strength)*Math.sqrt(Math.sin(Math.PI*t));
+            start.copy(direction).multiplyScalar(-.02-t*(.32+strength*.23))
                 .addScaledVector(side,lateral).addScaledVector(up,vertical);
-            end.copy(start).addScaledVector(direction,-size*(.095+.2*strength))
+            end.copy(start).addScaledVector(direction,-size*(.14+.22*strength))
                 .addScaledVector(side,fan*lateral).addScaledVector(up,fan*vertical);
-            width.subVectors(end,start).cross(view).setLength(.0018+.001*strength);
+            width.subVectors(end,start).cross(view).setLength(.0036+.0016*strength);
             const j=i*3;
             this.positions.setXYZ(j,start.x-width.x,start.y-width.y,start.z-width.z);
             this.positions.setXYZ(j+1,start.x+width.x,start.y+width.y,start.z+width.z);

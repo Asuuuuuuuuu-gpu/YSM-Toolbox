@@ -2,21 +2,22 @@
 
 在电脑或手机上打开 **Yes Steve Model（YSM）** 模型，看动作、试物理、调参数，也能把自己做的模型打包。无需启动 Minecraft，模型文件在本机处理。
 
-**[打开网页版](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/viewer/)**　·　[下载 Windows 安装包](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.7-r2/YSMToolbox-v0.1.7-r2-Windows-x64-Setup.exe)　·　[免安装 ZIP](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.7-r2/YSMToolbox-v0.1.7-r2-Windows-x64.zip)　·　[项目主页](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/)
+**[打开网页版](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/viewer/)**　·　[下载 v0.1.9](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/tag/v0.1.9)　·　[使用手册](GUIDE.md)　·　[项目主页](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/)
 
 ## 先选一个版本
 
-| 想怎么用 | 建议 |
-| --- | --- |
-| 直接试用，或用手机看模型 | **网页版 v0.1.8**。打开上面的链接，使用支持 WebGL 2 和 WebAssembly 的新版浏览器 |
-| 在 Windows 10 / 11 x64 上离线使用 | **稳定版 v0.1.7-r2**。安装包和便携包都已包含 Java，需要 WebView2。[查看发行说明与校验值](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/tag/v0.1.7-r2) |
-| 需要新版的模型包、标签刷新或视角跟随 | 先用网页版。新版 Windows x64、Windows 11 ARM64 和 Android 应用仍在测试，见[各平台说明](docs/跨平台发布.md) |
+| 平台 | 入口 | 运行要求 |
+| --- | --- | --- |
+| 网页 | [直接打开](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/viewer/) | 支持 WebGL 2 和 WebAssembly 的新版浏览器 |
+| Windows x64 | [安装包](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.9/YSMToolbox-v0.1.9-Windows-x64-Setup.exe) · [便携 ZIP](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.9/YSMToolbox-v0.1.9-Windows-x64.zip) | Windows 10 或 11，需 WebView2 |
+| Windows ARM64 | [安装包](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.9/YSMToolbox-v0.1.9-Windows-arm64-Setup.exe) · [便携 ZIP](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.9/YSMToolbox-v0.1.9-Windows-arm64.zip) | Windows 11 ARM64，界面为 ARM64，模型服务依赖系统的 x64 仿真 |
+| Android | [下载 APK](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.9/YSMToolbox-v0.1.9-Android.apk) | Android 9 及以上，需较新的系统 WebView |
 
-下面介绍 v0.1.8 的用法。已发布的 Windows 稳定版与网页版有些差别。
+各端都能读取 YSM v1、v2、v3 和 MXC，也能从源模型导出这四种格式。Windows 版自带 Java。下载前可查看[各平台说明](docs/跨平台发布.md)和[发行说明与校验值](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/tag/v0.1.9)。
 
 ## 第一次打开模型
 
-1. **打开文件。** 一个模型选「选择模型」，一整个模型库选「选择文件夹」。电脑上还可以直接拖进窗口。支持 `.ysm`、`.mxc`、ZIP、普通未加密 7Z 和模型源目录。
+1. **打开文件。** 单个模型选「打开模型」或「选择模型」，整个模型库选「选择文件夹」。电脑上还可以直接拖进窗口。支持 `.ysm`、`.mxc`、ZIP、普通未加密 7Z 和模型源目录。
 2. **找到模型。** 总览默认每页 10 项，电脑上排成 5 列 2 行。可以搜索、排序、翻页。模型提供了选模动画时，悬停或点击卡片就能看到相应动作。
 3. **试一个动作。** 点卡片打开独立标签。初次打开时保持静态，方便检查模型。在「动画点播」选中动作后按「播放」，也可以直接切换到「游戏模式」看待机效果。
 
@@ -32,16 +33,17 @@
 
 | 模式 | 适合做什么 | 常用操作 |
 | --- | --- | --- |
-| 阅览 | 检查贴图、骨骼和某一帧的姿势 | 拖动旋转，滚轮缩放，右键平移。暂停后拖时间轴。模型占满画面时可拖左下角旋转球，双击恢复取景 |
+| 阅览 | 检查贴图、骨骼和某一帧的姿势 | 暂停后拖动时间轴，切换皮肤和几何，检查单帧细节 |
 | 游戏 | 看走路、跳跃、飞行、表情和换装 | 打开八方向动画轮盘，按模型配置切换动作、开关和滑条。装备、状态效果、环境和变量都能调 |
 | 物理 | 看头发、饰品和衣摆的惯性 | 按住模型晃动后松开。模型带有 Jolt 配置时可以显示碰撞体，观察物理骨骼 |
 
+- **视角**　按住右键旋转，滚轮缩放。左键在阅览、游戏模式下平移，在物理模式下晃动模型。点左下角的 `X`、`Y` 或 `Z` 沿该轴观察，再点同一轴查看背面。拖动旋转球可自由转动，双击圆环空白处恢复取景。
 - **键盘**　`WASD` 移动，空格跳跃，`Shift` 潜行，`Ctrl` 或 `R` 切换疾跑。每按一次 `F`，在创造飞行、鞘翅飞行和地面间切换。`V` 游泳，`C` 匍匐，`G` 直接回到地面。
 - **触屏**　左手推摇杆，右手跳跃或下蹲。飞行和游泳时使用上升、下降键。小按钮可切换动作状态。
 - **视线和音效**　游戏与物理模式都可以让角色跟随指针转头，游戏模式可单独开关速度线。模型音效默认关闭，在「模型资源」里开启。
 - **反复调试**　在编辑器里保存，回到工具箱按 `F5`。详情页刷新当前模型，总览页刷新列表。没有持续读取权限时会提示重新选择文件。未手动设置的变量由模型自身逻辑决定。
 
-**定位文件和检查明暗**　右键总览卡片选「打开模型所在文件夹」，或点详情侧栏的「所在文件夹」。Windows 会打开资源管理器，压缩包中的模型会定位到最外层的压缩包。网页和安卓使用系统允许的文件入口，详见[文件定位](GUIDE.md#打开模型所在文件夹)。勾选「启用原版光照」可近似查看 Minecraft 实体的面明暗，关闭后方便核对贴图原色。
+**定位文件和检查明暗**　右键总览卡片选「打开模型所在文件夹」，或点详情侧栏的「所在文件夹」。Windows 会打开资源管理器，压缩包中的模型会定位到最外层的压缩包。网页和安卓使用系统允许的文件入口，详见[文件定位](GUIDE.md#打开模型所在文件夹)。勾选「启用原版光照」可近似查看 Minecraft 实体的面明暗，关闭后方便核对贴图原色。工具箱默认按模型和贴图选择面剔除方式。想对比背面是否可见，可以在「模型资源」试用「强制面剔除」。
 
 ## 管理模型库
 

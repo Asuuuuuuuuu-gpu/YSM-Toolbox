@@ -34,6 +34,9 @@ await withPreview(async(_call,url)=>{
             await page.getByRole('radio',{name:'游戏模式'}).check();
             await page.locator('.movement-pad').waitFor();
             await page.getByRole('button',{name:'地面网格'}).click();
+            // The high-contrast streaks also pass the alpha threshold.
+            // Only measure geometry when determining the player's center.
+            await page.getByRole('checkbox',{name:'速度线'}).uncheck();
             await page.mouse.click(100,230);
             await delay(700);
             await page.clock.pauseAt(new Date(t+120000));

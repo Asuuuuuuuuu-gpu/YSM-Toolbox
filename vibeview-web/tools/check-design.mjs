@@ -234,7 +234,8 @@ await withPreview(async(_call,url)=>{
                 },sign,{timeout:4000});
                 assert.deepEqual(await page.locator('.motion-readout output').allTextContents(),['0.00','0.00','0.00']);
             }
-            await ball.hover();
+            // A projected axis can be directly over the center of the ring.
+            await page.getByRole('group',{name:'视角控制'}).hover();
             await page.waitForFunction(()=>Array.from(document.querySelectorAll('.look-angles span')).every(el=>el.textContent.includes(' 0.0°')));
             await follow.uncheck();
             console.log('旋转球、快速转头和回正与 XYZ 平移隔离通过');

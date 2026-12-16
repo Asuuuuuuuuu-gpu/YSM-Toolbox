@@ -88,7 +88,8 @@ export function MovementPad({driver,scene,velocity,active,wheelOpen,dispatch}:Pr
     useEffect(()=>{
         if(!enabled)return;
         let ctrlTap='';
-        const resetKeys=()=>{ctrlTap='';clear()};
+        const cancelTap=()=>{ctrlTap=''};
+        const resetKeys=()=>{cancelTap();clear()};
         const down=(e:KeyboardEvent)=>{
             const code=shortcutCode(e);
             if(ctrlTap && code!==ctrlTap)ctrlTap='';
@@ -126,6 +127,7 @@ export function MovementPad({driver,scene,velocity,active,wheelOpen,dispatch}:Pr
         const focus=(event:FocusEvent)=>{if(editing(event.target))resetKeys()};
         window.addEventListener('keydown',down);
         window.addEventListener('keyup',up);
+        window.addEventListener('pointerdown',cancelTap,true);
         window.addEventListener('blur',resetKeys);
         if(touch)window.addEventListener('resize',resetKeys);
         document.addEventListener('visibilitychange',resetKeys);
@@ -133,6 +135,7 @@ export function MovementPad({driver,scene,velocity,active,wheelOpen,dispatch}:Pr
         return ()=>{
             window.removeEventListener('keydown',down);
             window.removeEventListener('keyup',up);
+            window.removeEventListener('pointerdown',cancelTap,true);
             window.removeEventListener('blur',resetKeys);
             window.removeEventListener('resize',resetKeys);
             document.removeEventListener('visibilitychange',resetKeys);

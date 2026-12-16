@@ -6,11 +6,11 @@ import {JoltSession} from '../src/jolt.ts';
 
 const info={names:['root'],dynamic:[0],bodies:1,joints:0,distances:0,unanchored:[]};
 const frame=debug=>new Float32Array([0,0,0,0,0,0,1,...(debug?[1,1,0,0,0,0,0,0,0,0,1]:[])]);
-function create(open,game=false){
+function create(open,game=false,onResult){
     const node=new Group(),model=new Group(),reports=[];
     node.userData.base=new Vector3();
     const bone={name:'root',parent:'',pivot:[0,0,0],rotation:[0,0,0],cubes:[]};
-    const session=new JoltSession(model,new Map([['root',node]]),[bone],{json:'{}'},s=>reports.push(s),game,open);
+    const session=new JoltSession(model,new Map([['root',node]]),[bone],{json:'{}'},s=>reports.push(s),game,open,onResult);
     return {node,model,session,reports};
 }
 
@@ -54,6 +54,28 @@ test('paused games keep the latest debug shapes, reset on edits and discard pend
     frames[2].resolve(stale);
     await tick();
     assert.equal(node.position.x,0);
+});
+
+test('playback consumes the latest delta once and a late paused reply restores the authored pose',async()=>{
+    let paused=false;
+    const result=frame(false);
+    result[0]=2;
+    const {node,session}=create(async()=>({...info,close:async()=>{},step:async()=>result.slice()}),false,
+        commit=>{if(paused)commit()});
+    await tick();
+    assert.equal(node.position.x,0);
+    node.position.x=1;
+    session.sample(.02);
+    assert.equal(node.position.x,3);
+    result[0]=5;
+    await tick();
+    node.position.x=4;
+    session.sample(.04);
+    assert.equal(node.position.x,6);
+    paused=true;
+    await tick();
+    assert.equal(node.position.x,9);
+    session.dispose();
 });
 
 test('invalid samples recover without restarting, malformed replies close the world',async()=>{
