@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="在本机预览 YSM 模型，调试动画、Molang 与物理。在浏览器中打开和导出 .ysm、.mxc，或下载 Windows 版。">
+  <meta name="description" content="在本机预览 YSM 模型，调试动画、Molang 与物理。在浏览器中打开和导出 .ysm、.mxc，或下载 Windows 版、安卓版。">
   <title>YSM 工具箱 · 模型预览与调试</title>
   <link rel="icon" href="mark.svg">
   <link rel="stylesheet" href="site.css">
@@ -18,14 +18,14 @@
   <main>
     <section class="hero">
       <div>
-        <div class="label"><i></i> YSM TOOLBOX <span>/</span> 网页版 v0.1.8</div>
+        <div class="label"><i></i> YSM TOOLBOX <span>/</span> 网页版 v0.1.9</div>
         <h1>YSM 工具箱</h1>
         <p>打开模型，预览动作和选模动画。<br>在本机模拟游戏操作，调试变量与物理效果。</p>
         <div class="actions">
-          <a class="primary" href="https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.7-r2/YSMToolbox-v0.1.7-r2-Windows-x64-Setup.exe">下载 Windows 版 <span>↓</span></a>
+          <a class="primary" href="#downloads">下载工具箱 <span>↓</span></a>
           <a href="viewer/">打开网页版 <span>↗</span></a>
         </div>
-        <small>支持 .ysm、.mxc、ZIP、7Z 和模型文件夹。文件留在本机。</small>
+        <small>支持 .ysm、.mxc、ZIP、7Z 和模型文件夹。</small>
       </div>
       <svg class="blueprint" aria-hidden="true" viewBox="0 0 450 370" fill="none">
         <defs>
@@ -52,19 +52,20 @@
       </svg>
     </section>
     <section id="downloads">
-      <div class="section-head"><h2>选择版本</h2><a href="https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/tag/v0.1.7-r2">发行说明与校验值 ↗</a></div>
+      <div class="section-head"><h2>选择版本</h2><a href="https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/tag/v0.1.9">发行说明与校验值 ↗</a></div>
       <div class="option">
         <h3>Windows x64</h3>
-        <p>v0.1.7-r2 · Windows 10 / 11，可离线使用，支持模型预览、导出和物理测试。</p>
-        <div><a href="https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.7-r2/YSMToolbox-v0.1.7-r2-Windows-x64-Setup.exe">安装包 ↓</a>
-          <a href="https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.7-r2/YSMToolbox-v0.1.7-r2-Windows-x64.zip">便携 ZIP ↓</a></div>
+        <p>v0.1.9 · Windows 10 / 11，可离线使用，支持模型预览、导出和物理测试。</p>
+        <div><a href="https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.9/YSMToolbox-v0.1.9-Windows-x64-Setup.exe">安装包 ↓</a>
+          <a href="https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.9/YSMToolbox-v0.1.9-Windows-x64.zip">便携 ZIP ↓</a></div>
       </div>
       <div class="option">
         <h3>网页版</h3>
-        <p>v0.1.8 · 在现代浏览器中预览模型、模拟动作与物理，从源模型导出 YSM v1 至 v3 和 MXC。</p>
+        <p>v0.1.9 · 在现代浏览器中预览模型、模拟动作与物理，从源模型导出 YSM v1 至 v3 和 MXC。</p>
         <div><a href="viewer/">在线打开 ↗</a></div>
       </div>
-      <p class="upcoming">Windows ARM64 和 Android 版正在测试。可先在浏览器中使用。</p>
+      <div class="option"><h3>Windows ARM64</h3><p>Windows 11 ARM64 · 界面为 ARM64，模型服务通过系统的 x64 仿真运行。</p><div><a href="https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.9/YSMToolbox-v0.1.9-Windows-arm64-Setup.exe">安装包 ↓</a><a href="https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.9/YSMToolbox-v0.1.9-Windows-arm64.zip">便携 ZIP ↓</a></div></div>
+      <div class="option"><h3>Android</h3><p>Android 9 及以上 · 需要较新的系统 WebView，支持模型文件夹、预览、物理和导出。</p><div><a href="https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.1.9/YSMToolbox-v0.1.9-Android.apk">下载 APK ↓</a></div></div>
     </section>
   </main>
   <footer><span>YSM 工具箱 · 独立社区工具</span><a href="https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/blob/main/LICENSE">Apache-2.0</a><a href="https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/blob/main/THIRD_PARTY.md">第三方项目</a><a href="viewer/licenses.txt">网页许可</a></footer>
