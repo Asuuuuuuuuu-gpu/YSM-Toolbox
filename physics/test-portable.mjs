@@ -76,6 +76,7 @@ function degrees(a,i,b,j){
 function compare({fps,names,poses},actual){
     const stride=7*names.length,identity=[0,0,0,0,0,0,1];
     let peak=0,peakBone,peakTime,rest=0,tail=0,settled=0,max=0,rms=0,first,at;
+    let strict=0,lastSecondMaxDeg=0,lastSecondWorstBone;
     assert.equal(actual.length,poses.length);
     for(let i=0;i<poses.length;i+=7){
         const tick=Math.floor(i/stride),time=tick/fps,name=names[i%stride/7];
@@ -88,10 +89,16 @@ function compare({fps,names,poses},actual){
         if(time>=70/60 && time<1.5)rest=Math.max(rest,a);
         if(time>=1.5 && time<2.5 && a>peak){peak=a;peakBone=name;peakTime=time}
         if(time>=4.5 && time<5)tail=Math.max(tail,a);
-        if(time>=2.5 && degrees(actual,i,actual,i-stride*(fps/10))>1)settled=(tick+1)/fps-2.5;
+        if(time>=2.5){
+            const change=degrees(actual,i,actual,i-stride*(fps/10));
+            if(change>1)settled=(tick+1)/fps-2.5;
+            if(change>.25)strict=(tick+1)/fps-2.5;
+            if(time>14 && change>lastSecondMaxDeg){lastSecondMaxDeg=change;lastSecondWorstBone=name}
+        }
     }
     rms=Math.sqrt(rms/(poses.length/7));
-    console.log(JSON.stringify({fps,rms,max,at,first,rest,peak,peakBone,peakTime,tail,settled}));
+    console.log(JSON.stringify({fps,rms,max,at,first,rest,peak,peakBone,peakTime,tail,settled,
+        settle025s:strict>12?'unsettled':strict,lastSecondMaxDeg,lastSecondWorstBone}));
     assert(peak>rest+2 && tail<peak-2 && settled<12,'Missing drag response or recovery');
     assert(rms<3,'Excessive rotation drift against native reference');
 }

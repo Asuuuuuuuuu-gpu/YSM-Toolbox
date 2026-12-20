@@ -3,6 +3,32 @@ import assert from 'node:assert/strict';
 import {BoxGeometry,Group,Mesh,MeshBasicMaterial,PerspectiveCamera,Scene,Vector3} from 'three';
 import {collapsedQuad,cubeSurface,sharedInteriorFaces} from '../src/faces.ts';
 import {RigidBatches} from '../src/rigidBatch.ts';
+import {boneParents} from '../src/boneHierarchy.ts';
+
+test('an empty parent always starts a root, even if a descendant has no name',()=>{
+    const root={name:'body',parent:''};
+    const child={name:'face',parent:'body'};
+    const unnamed={name:'',parent:'face'};
+    for(const list of [[root,child,unnamed],[unnamed,child,root]]){
+        const parents=boneParents(list);
+        assert.equal(parents.size,3);
+        assert.equal(parents.get(root.name),undefined);
+        assert.equal(parents.get(child.name),root);
+        assert.equal(parents.get(unnamed.name),child);
+    }
+    assert.equal(boneParents([{name:'',parent:''}]).get(''),undefined);
+    assert.equal(boneParents([{name:'part',parent:'absent'}]).get('part'),undefined);
+});
+
+test('cycles are rejected before mounting meshes, regardless of bone order',()=>{
+    const root={name:'outer',parent:''};
+    assert.throws(()=>boneParents([{name:'a',parent:'a'}]),/父级循环/);
+    assert.throws(()=>boneParents([root,{name:'c',parent:'a'},{name:'a',parent:'b'},{name:'b',parent:'a'}]),/父级循环/);
+    const chain=Array.from({length:12000},(_,i)=>({name:String(i),parent:i?String(i-1):'outer'}));
+    const parents=boneParents([root,...chain.reverse()]);
+    assert.equal(parents.get('11999').name,'11998');
+    assert.equal(parents.get('0'),root);
+});
 
 function cube(width=1,offset=0){
     return {
@@ -55,6 +81,17 @@ test('batch visibility follows the bone hierarchy, camera, script effects and mi
     update(70);
     assert.equal(batch.geometry.getAttribute('rigidSlot').getX(64*24),64);
     assert(nodes.every(mesh=>!mesh.layers.test(camera.layers)));
+    // A cached source can become detached. The renderer must only consider
+    // meshes reached from the scene, even if the detached graph is invalid.
+    const branch=nodes[0].parent;
+    branch.removeFromParent();
+    const detached=new Group();
+    detached.add(branch);
+    branch.add(detached);
+    update(69);
+    branch.remove(detached);
+    scene.add(branch);
+    update(70);
     nodes[1].parent.visible=false;
     nodes[2].parent.scale.x=-1;
     nodes[3].material=material.clone();

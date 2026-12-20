@@ -100,7 +100,7 @@ export function projectPlane(t:number,f:Flight,w:number,h:number){
     return points;
 }
 
-export function animatePlanes(host:HTMLElement,stream:ReturnType<typeof createStream>){
+export function animatePlanes(host:HTMLElement,stream:ReturnType<typeof createStream>,reduceMotion=false){
     const planes=host.querySelectorAll('polygon');
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
     let frame=0,last=0,w=0,h=0;
@@ -134,7 +134,7 @@ export function animatePlanes(host:HTMLElement,stream:ReturnType<typeof createSt
         h=host.clientHeight;
         if(!w||!h||document.hidden)return;
         draw();
-        if(!reduced.matches)frame=requestAnimationFrame(tick);
+        if(!reduced.matches&&!reduceMotion)frame=requestAnimationFrame(tick);
     }
     const observer=new ResizeObserver(sync);
     observer.observe(host);

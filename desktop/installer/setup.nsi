@@ -21,17 +21,19 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "YSM Toolbox contributors"
 !include "MUI2.nsh"
 !include "x64.nsh"
 !include "WinVer.nsh"
-!include "FileFunc.nsh"
-!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_DIR}"
+Var Plan
+Var Expected
+Var Result
+Var Reason
 !define MUI_ICON "${APPICON}"
 !define MUI_UNICON "${APPICON}"
 !define MUI_ABORTWARNING
 !ifdef ARM64_HOST
   !define MUI_WELCOMEPAGE_TITLE "安装 YSM工具箱 v${VERSION} · ARM64 兼容版"
-  !define MUI_WELCOMEPAGE_TEXT "适用于 Windows 11 ARM64。界面使用 ARM64 原生程序，模型服务依赖系统的 x64 仿真。$\r$\n$\r$\n安装位置$\r$\n$INSTDIR$\r$\n$\r$\n请先关闭工具箱。需要 WebView2 和 WebGL 2。"
+  !define MUI_WELCOMEPAGE_TEXT "$Plan$\r$\n$\r$\n安装位置$\r$\n$INSTDIR$\r$\n$\r$\n请先关闭工具箱。需要 WebView2 和 WebGL 2，ARM64 版本的模型服务使用 x64 仿真。"
 !else
 !define MUI_WELCOMEPAGE_TITLE "安装 YSM工具箱 v${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "安装程序将为当前用户安装 YSM工具箱，并在开始菜单中创建快捷方式。$\r$\n$\r$\n安装位置$\r$\n$INSTDIR$\r$\n$\r$\n请先关闭工具箱。运行需要 WebView2 和支持 WebGL 2 的显卡，已包含 Java 运行环境。"
+!define MUI_WELCOMEPAGE_TEXT "$Plan$\r$\n$\r$\n安装位置$\r$\n$INSTDIR$\r$\n$\r$\n请先关闭工具箱。需要 WebView2 和 WebGL 2，ARM64 版本的模型服务使用 x64 仿真。"
 !endif
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
@@ -45,14 +47,28 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "YSM Toolbox contributors"
 !insertmacro MUI_UNPAGE_FINISH
 !insertmacro MUI_LANGUAGE "SimpChinese"
 
-; A directory may have been replaced by a junction between install and uninstall.
-!macro CheckDirectory path
-  ${GetFileAttributes} "${path}" "REPARSE_POINT" $0
-  ${If} $0 = 1
-    MessageBox MB_OK|MB_ICONSTOP "检测到链接目录，为保护原始文件，操作已停止。$\r$\n${path}" /SD IDOK
+!macro RunTransaction operation
+  retry_${operation}:
+    Delete "$PLUGINSDIR\status.ini"
+    ClearErrors
+    ExecWait '"$PLUGINSDIR\InstallFiles.exe" "${operation}" "$INSTDIR" "$Expected"' $Result
+    IfErrors missing_${operation}
+    IfFileExists "$PLUGINSDIR\status.ini" +2
+    Goto missing_${operation}
+    ReadINIStr $Reason "$PLUGINSDIR\status.ini" Result Message
+    StrCmp $Result 0 ready_${operation}
+    StrCmp $Result 4 0 +3
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$Reason" /SD IDCANCEL IDRETRY retry_${operation}
+      Abort
+    StrCmp $Result 2 0 +3
+      MessageBox MB_OK|MB_ICONINFORMATION "$Reason" /SD IDOK
+      Abort
+    MessageBox MB_OK|MB_ICONSTOP "$Reason" /SD IDOK
     Abort
-  ${EndIf}
-  ClearErrors
+  missing_${operation}:
+    MessageBox MB_OK|MB_ICONSTOP "安装助手未能运行。请确认系统支持 .NET Framework 4.5 或更高版本并重新启动安装包。" /SD IDOK
+    Abort
+  ready_${operation}:
 !macroend
 
 Function .onInit
@@ -76,34 +92,20 @@ Function .onInit
     SetShellVarContext current
     SetRegView ${REG_VIEW}
   !endif
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File "${WORK}\InstallFiles.exe"
+  !insertmacro RunTransaction probe
+  ReadINIStr $Plan "$PLUGINSDIR\status.ini" Result Plan
+  ReadINIStr $Expected "$PLUGINSDIR\status.ini" Result Expected
 FunctionEnd
 
 Section "${APP_LABEL}"
-  !include "${WORK}\directories.nsh"
-  IfFileExists "$INSTDIR\Uninstall.exe" occupied
-  !include "${WORK}\check.nsh"
-  Goto ready
-  occupied:
-    MessageBox MB_OK|MB_ICONSTOP "目标目录已有同名文件。请先在 Windows 设置的应用列表中卸载旧版，或将同名文件移到其他目录。$\r$\n$INSTDIR" /SD IDOK
-    Abort
-  ready:
-  SetOverwrite off
-  SetOutPath "$INSTDIR"
-  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  SetOutPath "$PLUGINSDIR\payload"
+  WriteUninstaller "$PLUGINSDIR\payload\Uninstall.exe"
   !include "${WORK}\install.nsh"
-  SetOutPath "$INSTDIR"
-  !ifndef ISOLATED_TEST
-    CreateShortcut "$SMPROGRAMS\${APP_LABEL}.lnk" "$INSTDIR\YSMToolbox.exe"
-    WriteRegStr HKCU "${KEY}" "DisplayName" "${APP_LABEL}"
-    WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
-    WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\YSMToolbox.exe"
-    WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
-    WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-    WriteRegStr HKCU "${KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
-    WriteRegDWORD HKCU "${KEY}" "EstimatedSize" ${SIZE_KIB}
-    WriteRegDWORD HKCU "${KEY}" "NoModify" 1
-    WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
-  !endif
+  SetOutPath "$PLUGINSDIR"
+  !insertmacro RunTransaction install
 SectionEnd
 
 Function un.onInit
@@ -121,19 +123,8 @@ Function un.onInit
 FunctionEnd
 
 Section "Uninstall"
-  !include "${WORK}\directories.nsh"
-  SetOutPath "$TEMP"
-  ClearErrors
-  Delete "$INSTDIR\YSMToolbox.exe"
-  ${If} ${Errors}
-    MessageBox MB_OK|MB_ICONSTOP "无法移除主程序。请关闭 YSM工具箱后再卸载。" /SD IDOK
-    Abort
-  ${EndIf}
-  !include "${WORK}\remove.nsh"
-  !ifndef ISOLATED_TEST
-    Delete "$SMPROGRAMS\${APP_LABEL}.lnk"
-    DeleteRegKey HKCU "${KEY}"
-  !endif
-  Delete "$INSTDIR\Uninstall.exe"
-  RMDir "$INSTDIR"
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File "${WORK}\InstallFiles.exe"
+  !insertmacro RunTransaction uninstall
 SectionEnd

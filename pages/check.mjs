@@ -33,7 +33,7 @@ try{
     assert(html.includes('网页版 v'+version));
     const downloads=await page.locator('a[href*="/releases/download/"]').evaluateAll(a=>[...new Set(a.map(t=>t.href))]);
     const tag=downloads[0]?.split('/download/')[1]?.split('/')[0];
-    assert(tag==='v0.1.9' || tag==='v'+version);
+    assert(tag==='v0.2.1' || tag==='v'+version);
     const names=packageNames(false).assets.map(name=>name.replace('YSMToolbox-v'+version+'-','YSMToolbox-'+tag+'-'));
     assert.deepEqual(downloads.sort(),names.map(n=>'https://github.com/'+repo+'/releases/download/'+tag+'/'+n).sort());
     for(const width of [1440,960,768,390,320]){
@@ -43,7 +43,7 @@ try{
         await page.screenshot({path:join(out,'site-'+width+'.png'),fullPage:true});
     }
     await page.getByRole('link',{name:/打开网页版/}).click();
-    await page.getByText('打开模型',{exact:true}).waitFor({timeout:6000});
+    await page.getByRole('button',{name:'打开模型',exact:true}).waitFor({timeout:6000});
     assert.equal(await page.getByText('文件仅在本机处理').count(),0);
     await page.getByRole('link',{name:'查看桌面版'}).click();
     await page.getByRole('heading',{name:'YSM 工具箱'}).waitFor({timeout:6000});

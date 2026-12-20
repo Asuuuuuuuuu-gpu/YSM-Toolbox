@@ -11,10 +11,10 @@ const args=options(['arch','name','batch','java-home','arm64-toolchain'],['offli
 const {arch='x64',name='YSMToolbox-Windows-'+architectures[arch]}=args;
 assertName(name,arch);
 const stage=args['stage-only'],src=import.meta.dirname;
+const assets=webAssets();
 const dir=join(stage?temp('desktop','测试包 '):packageDir(args.batch),name);
 const zip=dir+'.zip';
 if([dir,zip,zip+'.sha256'].some(existsSync))throw Error('同名发行包已存在，请用 --name 指定新版本名 '+name);
-const assets=webAssets();
 const java=jdk(args['java-home']);
 const lib=join(core,'build/install/vibeview-core/lib');
 for(const path of [join(lib,'vibeview-core.jar'),join(lib,'ysm-jolt-physics.jar'),join(core,'native/ysm.dll'),join(core,'native/toolbox-physics.dll')]){

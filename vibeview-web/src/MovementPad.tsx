@@ -4,19 +4,18 @@ import type {Point} from './physics';
 import {scenarios,type Scenario} from './playback';
 import {useJoystick} from './useJoystick';
 import {shortcutCode} from './shortcuts';
+import {ariaKey,blocked,editing,gameKey,hint,keyLabel,type Action} from './bindings';
+import {usePreferences} from './usePreferences';
 
 const touchLayout=matchMedia('(pointer: coarse), (max-width: 700px)');
 type ModeKey=Exclude<Medium,'glide'>;
-const modes={ground:['G','地面'],water:['V','游泳'],air:['F','飞行'],crawl:['C','匍匐']} satisfies Record<ModeKey,[string,string]>;
+const modes={ground:'地面',water:'游泳',air:'飞行',crawl:'匍匐'} satisfies Record<ModeKey,string>;
 const media=Object.keys(modes) as ModeKey[];
-const keys:Key[]=['KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight','Space'];
-const modesByKey=Object.fromEntries(media.map(mode=>['Key'+modes[mode][0],mode]));
+const movement={KeyW:'forward',KeyA:'left',KeyS:'back',KeyD:'right',Space:'jump',ShiftLeft:'sneak'} as const;
+const keys=Object.keys(movement) as (keyof typeof movement)[];
 interface Props {
     driver:Driver;scene:Scenario;velocity:Point;active:boolean;wheelOpen:boolean;
     dispatch:(event:ControlEvent)=>void;
-}
-function editing(target:EventTarget|null){
-    return target instanceof Element && !!target.closest('input:not([type=radio],[type=checkbox]),select,textarea,[contenteditable=true],dialog,[role=textbox]');
 }
 
 // A second finger may not generate a click while the first is dragging.
@@ -33,6 +32,8 @@ function press(action:()=>void){
 }
 
 export function MovementPad({driver,scene,velocity,active,wheelOpen,dispatch}:Props){
+    const {bindings}=usePreferences().settings;
+    const label=(action:Action)=>keyLabel(bindings[action])||'—';
     const [touch,setTouch]=useState(touchLayout.matches);
     const enabled=active && !(touch && wheelOpen);
     const joystick=useJoystick(dispatch);
@@ -93,39 +94,39 @@ export function MovementPad({driver,scene,velocity,active,wheelOpen,dispatch}:Pr
         const down=(e:KeyboardEvent)=>{
             const code=shortcutCode(e);
             if(ctrlTap && code!==ctrlTap)ctrlTap='';
-            if(e.defaultPrevented||e.isComposing||e.altKey||e.metaKey||editing(e.target))return;
-            if(e.ctrlKey && !code.startsWith('Control'))return;
+            if(blocked(e))return;
             if(code==='Space' && e.target instanceof HTMLElement && e.target.matches('button:focus-visible,input[type=checkbox]:focus-visible'))return;
-            if(code==='Escape'){clear();return}
-            if(code==='ControlLeft'||code==='ControlRight'){
-                if(!e.repeat)ctrlTap=code;
+            const value=gameKey(bindings,e);
+            if(!value)return;
+            if(value===bindings.release){e.preventDefault();clear();return}
+            if(value===bindings.sprint || value===bindings.sprintAlt){
+                if(value==='Control'||value==='Shift'){if(!e.repeat)ctrlTap=code}
+                else{e.preventDefault();if(!e.repeat)toggleSprint()}
                 return;
             }
-            if(code==='KeyR'){
-                if(!e.repeat)toggleSprint();
-                return;
-            }
-            if(Object.hasOwn(modesByKey,code)){
+            const medium=media.find(m=>bindings[m]===value);
+            if(medium){
                 e.preventDefault();
-                if(!e.repeat)changeMedium(modesByKey[code]);
+                if(!e.repeat)changeMedium(medium);
                 return;
             }
-            if(!keys.includes(code as Key))return;
+            const key=keys.find(k=>bindings[movement[k]]===value);
+            if(!key)return;
             e.preventDefault();
             if(e.repeat||held.current.has(code))return;
-            held.current.set(code,code as Key);
+            held.current.set(code,key);
             send();
         };
         const up=(e:KeyboardEvent)=>{
             const code=shortcutCode(e);
             if(code===ctrlTap && ctrlTap){
                 ctrlTap='';
-                if(!editing(e.target) && !e.altKey && !e.metaKey)toggleSprint();
+                if(!blocked(e) && !e.altKey && !e.metaKey)toggleSprint();
             }
             release(code);
         };
         const focus=(event:FocusEvent)=>{if(editing(event.target))resetKeys()};
-        window.addEventListener('keydown',down);
+        document.addEventListener('keydown',down);
         window.addEventListener('keyup',up);
         window.addEventListener('pointerdown',cancelTap,true);
         window.addEventListener('blur',resetKeys);
@@ -133,7 +134,7 @@ export function MovementPad({driver,scene,velocity,active,wheelOpen,dispatch}:Pr
         document.addEventListener('visibilitychange',resetKeys);
         document.addEventListener('focusin',focus);
         return ()=>{
-            window.removeEventListener('keydown',down);
+            document.removeEventListener('keydown',down);
             window.removeEventListener('keyup',up);
             window.removeEventListener('pointerdown',cancelTap,true);
             window.removeEventListener('blur',resetKeys);
@@ -142,7 +143,7 @@ export function MovementPad({driver,scene,velocity,active,wheelOpen,dispatch}:Pr
             document.removeEventListener('focusin',focus);
             clear();
         };
-    },[enabled,touch,dispatch]);
+    },[enabled,touch,dispatch,bindings]);
     const stop=()=>{clear();dispatch({type:'control',reset:true})};
     const releasePointer=(e:PointerEvent)=>release('pointer'+e.pointerId);
     const hold=(key:Key)=>({
@@ -175,11 +176,11 @@ export function MovementPad({driver,scene,velocity,active,wheelOpen,dispatch}:Pr
     const down=water?'下潜':air?'下降':touch?'下蹲':'潜行';
     const modeProps=(key:ModeKey)=>({
         'aria-pressed':key==='air'?air:medium===key,
-        'aria-keyshortcuts':modes[key][0],
-        title:key==='air'?'F · 创造飞行 → 鞘翅飞行 → 地面':undefined
+        'aria-keyshortcuts':ariaKey(bindings[key]),
+        title:hint(key==='air'?'创造飞行 → 鞘翅飞行 → 地面':modes[key],bindings[key])
     });
     const modeLabel=(key:ModeKey)=>{
-        if(key!=='air'||!air)return modes[key][1];
+        if(key!=='air'||!air)return modes[key];
         if(touch)return medium==='glide'?'鞘翅':'创造';
         return medium==='glide'?scenarios.elytra_fly.label:scenarios.fly.label;
     };
@@ -216,8 +217,9 @@ export function MovementPad({driver,scene,velocity,active,wheelOpen,dispatch}:Pr
             </div>
         </section>;
     }
-    const button=(key:Key,label:string,action?:string)=>(
-        <button key={key} type="button" className={'move-'+key} {...hold(key)}><kbd>{label}</kbd>{action}</button>
+    const button=(key:keyof typeof movement,action?:string)=>(
+        <button key={key} type="button" className={'move-'+key} {...hold(key)} title={label(movement[key])}
+            aria-keyshortcuts={ariaKey(bindings[movement[key]])}><kbd>{label(movement[key])}</kbd>{action}</button>
     );
     return <section className="movement-pad" aria-label="移动控制">
         <div className="movement-status">
@@ -231,16 +233,16 @@ export function MovementPad({driver,scene,velocity,active,wheelOpen,dispatch}:Pr
         </div>
         {!folded&&<>
             <div className="movement-keys">
-                <span className="directions">{button('KeyW','W')}{button('KeyA','A')}{button('KeyS','S')}{button('KeyD','D')} 移动</span>
-                {button('Space','空格',up)}
-                {button('ShiftLeft','Shift',down)}
-                <button type="button" className="sprint" title="Ctrl 或 R 切换疾跑" aria-pressed={driver.sprint}
-                    onClick={e=>{e.currentTarget.blur();toggleSprint()}}><kbd>Ctrl</kbd>疾跑</button>
+                <span className="directions">{button('KeyW')}{button('KeyA')}{button('KeyS')}{button('KeyD')} 移动</span>
+                {button('Space',up)}
+                {button('ShiftLeft',down)}
+                <button type="button" className="sprint" title={hint('切换疾跑',[bindings.sprint,bindings.sprintAlt].filter(Boolean).map(keyLabel).join(' 或 '))} aria-pressed={driver.sprint}
+                    onClick={e=>{e.currentTarget.blur();toggleSprint()}}><kbd>{label(bindings.sprint?'sprint':'sprintAlt')}</kbd>疾跑</button>
             </div>
             <div className="movement-modes">
                 {media.map(key=><button key={key} type="button" {...modeProps(key)}
                     onClick={e=>{e.currentTarget.blur();changeMedium(key)}}>
-                    <kbd>{modes[key][0]}</kbd>{modeLabel(key)}
+                    <kbd>{label(key)}</kbd>{modeLabel(key)}
                 </button>)}
                 <button className="stop-movement" type="button" onClick={stop}>停止移动</button>
             </div>

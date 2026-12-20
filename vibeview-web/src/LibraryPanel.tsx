@@ -1,5 +1,11 @@
 import {BatchDialog} from './BatchDialog';
 import {PackDialog} from './PackDialog';
+import {useFeedback} from './FeedbackNotice';
+import {CardRecorder} from './CardRecorder';
+import {CaptureDialog,snapshot,type Snapshot} from './CaptureDialog';
+import {RecordingDialog} from './RecordingDialog';
+import {ariaKey,blocked,hint,keyOf} from './bindings';
+import type {Bundle} from './types';
 import {PackArt} from './PackArt';
 import type {ModelPack} from './modelPack';
 import {canExport,supportedModels} from './platform';
@@ -7,27 +13,32 @@ import {Backdrop} from './Backdrop';
 import type {Preferences} from './desktop';
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {matchesEntry,orders,pageOf,pageSizes,readEntry,workQueue,type Contents,type Entry} from './library';
+import {matchesEntry,orders,pageOf,pageSizes,readFor,workQueue,type Contents,type Entry} from './library';
 import {initialTarget,previewAssets} from './modelDefaults';
 import {animate} from './clock';
 import {CatalogPreview,catalogActions,catalogLabel} from './catalog';
 import {Viewport} from './scene';
 import {Icon} from './icons';
 import {RefreshButton,type RefreshProps} from './RefreshButton';
+import {usePreferences} from './usePreferences';
 
 type Open=(entry:Entry,contents?:Contents)=>void;
-type Context={entry:Entry;x:number;y:number;owner:HTMLElement};
+type Context={entry:Entry;x:number;y:number;owner:HTMLElement;bundle?:Bundle;capture:()=>void;record:()=>void};
 const message=(error:unknown)=>error instanceof Error?error.message:String(error);
 
 interface CardProps {
     menu:(value:Context)=>void;
+    capture?:(value:Snapshot)=>void;
+    record?:(value:Snapshot)=>void;
     markReadOnly:(entry:Entry)=>void;readOnly:boolean;
     batch:boolean;checked:boolean;entry:Entry;number:number;open:Open;queue:ReturnType<typeof workQueue>;
     active:boolean;playing:boolean;selected:boolean;select:()=>void;
 }
 
-function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,active,playing,selected,select,menu}:CardProps){
+function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,active,playing,selected,select,menu,capture,record}:CardProps){
     const host=useRef<HTMLDivElement>(null);
+    const mounted=useRef<Viewport>(undefined);
+    const {settings:{preview,bindings},gpuFallback}=usePreferences();
     const [visible,setVisible]=useState(false);
     const [contents,setContents]=useState<Contents>();
     const bundle=contents && !('entries' in contents)?contents:undefined;
@@ -35,6 +46,7 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
     const pack=group?.pack;
     const [error,setError]=useState('');
     const interaction=useRef({hover:false,focus:false,selected});
+    const leaving=useRef(false);
     // A draw callback captures the entire decoded model. A ref lets cleanup
     // release it immediately without queueing a React update on an unmounted card.
     const draw=useRef<((delta:number)=>void)|undefined>(undefined);
@@ -50,6 +62,7 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
             if(delta===0 && snapshot)return snapshot;
             const input=interaction.current;
             snapshot=preview.sample(delta,input.hover,input.selected||input.focus);
+            leaving.current=!!(snapshot.hover||snapshot.focus)||snapshot.layers.some(layer=>layer.released);
             return snapshot;
         };
     },[target,actions,bundle]);
@@ -70,69 +83,72 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
     },[]);
     useEffect(()=>{
         if(!active || !visible || contents || error)return;
-        let canceled=false;
-        queue(async()=>{
-            if(canceled)return;
-            try{
-                const result=await readEntry(entry);
-                if(canceled)return;
-                setContents(result);
-                if((entry.kind==='ZIP'||entry.kind==='7Z') && ('entries' in result || !result.source))markReadOnly(entry);
-            }catch(reason){if(!canceled)setError(message(reason))}
-        });
-        return ()=>{canceled=true};
-    },[active,visible,entry,contents,error,queue,markReadOnly]);
+        const life=new AbortController();
+        const {signal}=life;
+        // readFor already limits decoding to two jobs. Do not put reads on
+        // the render queue: the first decoded card can draw immediately.
+        readFor(entry,signal).then(result=>{
+            if(signal.aborted)return;
+            setContents(result);
+            if((entry.kind==='ZIP'||entry.kind==='7Z') && ('entries' in result || !result.source))markReadOnly(entry);
+        }).catch(reason=>{if(!signal.aborted)setError(message(reason))});
+        return ()=>life.abort();
+    },[active,visible,entry,contents,error,markReadOnly]);
 
     useEffect(()=>{
         if(!active || !visible || !bundle || !target || !actions || !player || error)return;
-        let canceled=false,view:Viewport|undefined;
+        const life=new AbortController();
+        let view:Viewport|undefined;
         const model=bundle;
         queue(async()=>{
-            if(canceled)return;
-            try{
-                const {bones,texture}=previewAssets(target,model.defaultTexture);
-                if(!bones?.length)throw Error('模型缺少可预览的几何');
-                view=Viewport.card();
-                await view.texture(texture);
-                if(canceled)return;
-                view.setGeometry(bones,target.forceCulling);
-                const viewport=view;
-                const render=viewport.mountCard(host.current!,model.catalog);
-                const step=(delta:number)=>{
-                    if(canceled)return;
-                    const state=player(delta);
-                    viewport.applyEffects(state.tints);
-                    viewport.poseFrame(state.pose);
-                    const canvas=viewport.cardCanvas!;
-                    const action=[actions.base,state.hover,state.focus].filter(Boolean).join(' + ');
-                    if(canvas.dataset.animation!==action)canvas.dataset.animation=action;
-                    render();
-                };
-                step(0);
-                draw.current=step;
-            }catch(reason){if(!canceled)setError(message(reason))}
-        });
+            const {bones,texture}=previewAssets(target,model.defaultTexture);
+            if(!bones?.length)throw Error('模型缺少可预览的几何');
+            view=Viewport.card(preview,gpuFallback);
+            await view.texture(texture);
+            if(life.signal.aborted)return;
+            view.setGeometry(bones,target.forceCulling);
+            const viewport=view;
+            const render=viewport.mountCard(host.current!,model.catalog);
+            const step=(delta:number)=>{
+                if(life.signal.aborted)return;
+                const state=player(delta);
+                viewport.applyEffects(state.tints);
+                viewport.poseFrame(state.pose);
+                const canvas=viewport.cardCanvas!;
+                const action=[actions.base,state.hover,state.focus].filter(Boolean).join(' + ');
+                if(canvas.dataset.animation!==action)canvas.dataset.animation=action;
+                render();
+            };
+            step(0);
+            mounted.current=viewport;
+            draw.current=step;
+        },life.signal).catch(reason=>{if(!life.signal.aborted)setError(message(reason))});
         return ()=>{
-            canceled=true;
+            life.abort();
             draw.current=undefined;
+            mounted.current=undefined;
             view?.dispose();
         };
-    },[active,visible,bundle,error,queue,actions,target,player]);
+    },[active,visible,bundle,error,queue,actions,target,player,preview.gpu,preview.antialias]);
     useEffect(()=>{
-        if(!active || !visible || !playing || !bundle || error)return;
+        if(!active || !visible || !playing || !bundle || error || preview.strategy==='still')return;
         return animate(delta=>{
             try{draw.current?.(delta)}catch(reason){setError(message(reason))}
         },()=>{
             const {hover,focus,selected}=interaction.current;
-            return 1000/(hover||focus||selected?30:15);
-        });
-    },[active,visible,playing,bundle,error]);
+            if(hover||focus||selected)return 1000/preview.activeRate;
+            if(preview.strategy==='interactive'&&!leaving.current)return Infinity;
+            return 1000/preview.rate;
+        },(number*.61803398875)%1);
+    },[active,visible,playing,bundle,error,preview.strategy,preview.rate,preview.activeRate,number]);
     const archive=!!group && !pack;
     const format=archive?entry.kind+' 合集':bundle?.format??entry.kind;
     const art=bundle?.catalog;
     const name=pack?.name||art?.displayName?.trim()||bundle?.name?.trim()||
         (group?entry.label.replace(/\.(zip|7z)$/i,''):entry.label);
     const {text:label,parts}=useMemo(()=>catalogLabel(name),[name]);
+    const screenshot=()=>{if(bundle)capture?.(snapshot(mounted.current,name,bundle))};
+    const studio=()=>{if(bundle)record?.(snapshot(mounted.current,name,bundle))};
     const anim=actions?.base?.slice(actions.base.indexOf('/')+1);
     const disabled=batch && readOnly;
     const details=[number+' · '+label+' · '+format,pack?.description,group&&group.entries.length+' 项',
@@ -144,7 +160,7 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
             const owner=e.currentTarget.querySelector<HTMLElement>('.model-card')!;
             const rect=owner.getBoundingClientRect();
             const atPointer=e.clientX!==0||e.clientY!==0;
-            menu({entry,owner,x:atPointer?e.clientX:rect.left+10,y:atPointer?e.clientY:rect.top+10});
+            menu({entry,bundle,owner,capture:screenshot,record:studio,x:atPointer?e.clientX:rect.left+10,y:atPointer?e.clientY:rect.top+10});
         }}
         onPointerEnter={()=>{interaction.current.hover=true}}
         onPointerLeave={()=>{interaction.current.hover=false}}>
@@ -155,7 +171,7 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
             if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){
                 e.preventDefault();
                 const rect=e.currentTarget.getBoundingClientRect();
-                menu({entry,owner:e.currentTarget,x:rect.left+10,y:rect.top+10});
+                menu({entry,bundle,owner:e.currentTarget,capture:screenshot,record:studio,x:rect.left+10,y:rect.top+10});
             }
         }}
         onFocus={()=>{interaction.current.focus=true}} onBlur={()=>{interaction.current.focus=false}}>
@@ -169,6 +185,11 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
             <span key={i} style={style}>{text}</span>)}</strong></span>
         {batch&&<span className="card-choice">{disabled?'只读':checked?'✓ 已选':'选择'}</span>}
       </button>
+      {!batch&&bundle&&!error&&<button className="catalog-capture" type="button" disabled={!capture}
+          title={hint('高清截图',bindings.capture)} aria-label={'高清截图 '+label} aria-haspopup="dialog"
+          aria-keyshortcuts={ariaKey(bindings.capture)} onClick={screenshot}><Icon name="camera"/></button>}
+      {!batch&&bundle&&!error&&<button className="catalog-capture catalog-record" type="button" disabled={!record}
+          title="动画录制" aria-label={'动画录制 '+label} aria-haspopup="dialog" onClick={studio}><Icon name="record"/></button>}
       {!batch && !!actions?.focus && !error&&<button className="catalog-focus" type="button"
           aria-label={'选中预览 '+label} aria-pressed={selected}
           title={selected?'取消选中':'播放选中动画 focus'} onClick={select}>
@@ -184,8 +205,12 @@ interface LibraryProps extends RefreshProps {
     update:(patch:Partial<Preferences>)=>void;summary?:string;
 }
 export function Library({name,entries,active,open,settings,update,summary,pack,back,reveal,...refresh}:LibraryProps){
+    const {configuring}=usePreferences();
     const [menu,setMenu]=useState<Context>();
-    const option=useRef<HTMLButtonElement>(null);
+    const [recording,setRecording]=useState<Bundle>();
+    const [capture,setCapture]=useState<Snapshot>();
+    const [studio,setStudio]=useState<Snapshot>();
+    const option=useRef<HTMLDivElement>(null);
     useLayoutEffect(()=>{
         if(!menu)return;
         const el=option.current;
@@ -194,7 +219,7 @@ export function Library({name,entries,active,open,settings,update,summary,pack,b
         const box=el.getBoundingClientRect();
         el.style.left=Math.max(6,Math.min(menu.x,innerWidth-box.width-6))+'px';
         el.style.top=Math.max(6,Math.min(menu.y,innerHeight-box.height-6))+'px';
-        el.focus({preventScroll:true});
+        el.querySelector('button')?.focus({preventScroll:true});
         const outside=(e:Event)=>{if(!el.contains(e.target as Node))close()};
         window.addEventListener('pointerdown',outside,true);
         window.addEventListener('scroll',close,true);
@@ -216,6 +241,9 @@ export function Library({name,entries,active,open,settings,update,summary,pack,b
     const exportable=(e:Entry)=>!e.children && e.kind!=='YSM' && e.kind!=='MXC' && !archives.has(e);
     const [packing,setPacking]=useState(false);
     const [exporting,setExporting]=useState(false);
+    const {notice,feedback}=useFeedback(active&&!configuring&&!capture&&!recording&&!studio,
+        JSON.stringify([refresh.revision,batch]),packing||exporting);
+    useLayoutEffect(()=>{setPacking(false);setExporting(false)},[active,entries]);
     useEffect(()=>{
         const present=new Map(entries.map(entry=>[entry.path,entry]));
         function retained(previous:Set<Entry>){
@@ -238,8 +266,26 @@ export function Library({name,entries,active,open,settings,update,summary,pack,b
     const [playing,setPlaying]=useState(()=>!matchMedia('(prefers-reduced-motion: reduce)').matches);
     const [current,setCurrent]=useState(1);
     const scroll=useRef<HTMLDivElement>(null);
+    useEffect(()=>{
+        const key=settings.bindings.capture;
+        if(!key||!active||batch||refresh.refreshing)return;
+        function shortcut(event:KeyboardEvent){
+            if(blocked(event)||keyOf(event)!==key)return;
+            const slot=scroll.current?.querySelector('.card-slot:hover')??scroll.current?.querySelector('.card-slot:focus-within');
+            const button=slot?.querySelector<HTMLButtonElement>('.catalog-capture');
+            if(!button&&!menu?.bundle)return;
+            event.preventDefault();
+            if(event.repeat)return;
+            if(menu){menu.owner.focus({preventScroll:true});menu.capture();setMenu(undefined)}
+            else button?.click();
+        }
+        document.addEventListener('keydown',shortcut);
+        return ()=>document.removeEventListener('keydown',shortcut);
+    },[settings.bindings.capture,menu,active,batch,refresh.refreshing]);
     const {page,pages,total,items}=useMemo(()=>pageOf(entries,query,current,pageSize,order),[entries,query,current,pageSize,order]);
-    const queue=useMemo(workQueue,[]);
+    // One shared WebGL canvas. Decode files in parallel, but only prepare
+    // one texture and first draw at a time on the UI thread.
+    const queue=useMemo(()=>workQueue(1),[]);
     function changePage(next:number){
         setCurrent(next);
         if(scroll.current)scroll.current.scrollTop=0;
@@ -257,8 +303,10 @@ export function Library({name,entries,active,open,settings,update,summary,pack,b
             {!batch && !!entries.length&&<button onClick={()=>setPacking(true)} disabled={refresh.refreshing}>
                 <Icon name="folder"/>制作模型包</button>}
             {canExport&&(batch||entries.some(exportable))&&<button className="choose-batch" aria-pressed={batch} onClick={()=>{setBatch(!batch);setMarked(new Set())}}><Icon name={batch?'close':'download'}/>{batch?'退出选择':'批量导出'}</button>}
-            <button type="button" className="catalog-toggle" aria-label={playing?'暂停预览':'播放预览'} onClick={()=>setPlaying(!playing)}>
-                <Icon name={playing?'pause':'play'}/><span>{playing?'暂停预览':'播放预览'}</span>
+            <button type="button" className="catalog-toggle" disabled={settings.preview.strategy==='still'}
+                title={settings.preview.strategy==='still'?'在设置中更改播放策略':undefined}
+                aria-label={settings.preview.strategy==='still'?'静态预览':playing?'暂停预览':'播放预览'} onClick={()=>setPlaying(!playing)}>
+                <Icon name={playing&&settings.preview.strategy!=='still'?'pause':'play'}/><span>{settings.preview.strategy==='still'?'静态预览':playing?'暂停预览':'播放预览'}</span>
             </button>
         </div>
         <div className="library-tools">
@@ -279,11 +327,14 @@ export function Library({name,entries,active,open,settings,update,summary,pack,b
                 {pageSizes.map(n=><option key={n}>{n}</option>)}
             </select></label>
         </div>
+        {feedback}
         <div className="library-scroll" ref={scroll}>
             {total?<div className="model-grid" data-page-size={pageSize}>{items.map((entry,i)=>
                 <Card key={entry.path+'@'+(refresh.revision??0)} entry={entry} menu={setMenu} readOnly={!exportable(entry)} markReadOnly={markReadOnly}
                     batch={batch} checked={batch&&marked.has(entry)&&exportable(entry)} number={(page-1)*pageSize+i+1} queue={queue} open={batch?toggle:open}
-                    active={active} playing={playing&&!exporting&&!packing} selected={selected===entry} select={()=>setSelected(selected===entry?undefined:entry)}/>)}</div>:
+                    capture={refresh.refreshing?undefined:setCapture} record={refresh.refreshing?undefined:setStudio} active={active}
+                    playing={playing&&!exporting&&!packing&&!recording&&!capture&&!studio&&!configuring&&menu?.entry!==entry}
+                    selected={selected===entry} select={()=>setSelected(selected===entry?undefined:entry)}/>)}</div>:
                 <div className="missing"><Icon name="folder"/>
                     <h2>{entries.length?'没有匹配的模型':'未在此目录中找到模型'}</h2>
                     {entries.length?<button onClick={()=>{setQuery('');changePage(1)}}>清除筛选</button>:
@@ -297,17 +348,38 @@ export function Library({name,entries,active,open,settings,update,summary,pack,b
                 <button key={n} aria-current={n===page?'page':undefined} onClick={()=>changePage(n)}>{n}</button>)}
             <button disabled={page===pages} onClick={()=>changePage(page+1)}>下一页</button>
         </nav>
-        {canExport&&exporting&&<BatchDialog entries={chosen} close={()=>setExporting(false)}/>}
-        {packing&&<PackDialog entries={entries} name={name} pack={pack} close={()=>setPacking(false)}/>}
-        {menu&&active&&createPortal(<div role="menu" style={{display:'contents'}} aria-label="模型操作">
-            <button ref={option} className="location-option" type="button" role="menuitem"
-                onBlur={()=>setMenu(undefined)}
-                onKeyDown={e=>{
-                    if(e.key==='Escape'){e.preventDefault();setMenu(undefined);menu.owner.focus({preventScroll:true})}
-                }}
+        {canExport&&exporting&&<BatchDialog entries={chosen} notice={notice} close={()=>setExporting(false)}/>}
+        {packing&&<PackDialog entries={entries} name={name} pack={pack} notice={notice} close={()=>setPacking(false)}/>}
+        {active&&recording&&<CardRecorder bundle={recording} initialLighting={settings.vanillaLighting} close={()=>setRecording(undefined)}/>}
+        {active&&capture&&<CaptureDialog source={capture} close={()=>setCapture(undefined)}/>}
+        {active&&studio&&<RecordingDialog source={studio} lighting={settings.vanillaLighting} close={()=>setStudio(undefined)}/>}
+        {menu&&active&&createPortal(<div ref={option} className="location-option" role="menu" aria-label="模型操作"
+            onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setMenu(undefined)}}
+            onKeyDown={e=>{
+                if(e.key==='Escape'){e.preventDefault();setMenu(undefined);menu.owner.focus({preventScroll:true})}
+                if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+                    e.preventDefault();
+                    const buttons=Array.from(e.currentTarget.querySelectorAll('button'));
+                    const i=buttons.indexOf(e.target as HTMLButtonElement);
+                    buttons[(i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus();
+                }
+            }}>
+            <button type="button" role="menuitem"
                 onClick={()=>{setMenu(undefined);reveal(menu.entry)}}>
                 <Icon name="folder"/>打开模型所在文件夹
             </button>
+            {menu.bundle&&!batch&&<button type="button" role="menuitem"
+                onClick={()=>{menu.owner.focus({preventScroll:true});setRecording(menu.bundle);setMenu(undefined)}}>
+                <Icon name="record"/>录制选模动画
+            </button>}
+            {menu.bundle&&!batch&&<button type="button" role="menuitem" disabled={refresh.refreshing}
+                onClick={()=>{menu.owner.focus({preventScroll:true});menu.capture();setMenu(undefined)}}>
+                <Icon name="camera"/>高清截图
+            </button>}
+            {menu.bundle&&!batch&&<button type="button" role="menuitem" disabled={refresh.refreshing}
+                onClick={()=>{menu.owner.focus({preventScroll:true});menu.record();setMenu(undefined)}}>
+                <Icon name="record"/>动画录制
+            </button>}
         </div>,document.querySelector('main')!)}
     </section>
 }

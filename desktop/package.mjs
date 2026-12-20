@@ -29,8 +29,13 @@ export function hostInfo(dir){
     const offset=data.indexOf(Buffer.from('bd04effe00000100','hex'));
     if(offset===-1)throw Error('找不到程序版本信息 '+path);
     const number=i=>[2,0,6,4].map(n=>data.readUInt16LE(offset+i+n));
-    const fileVersion=number(8).join('.'),version=number(16).slice(0,3).join('.');
-    if(!data.includes(Buffer.from(version+'\0','utf16le')) || !data.includes(Buffer.from(fileVersion+'\0','utf16le')))
+    const fileVersion=number(8).join('.'),product=number(16);
+    // The fourth numeric component is shared by revision and RC builds.
+    // Use the embedded string so older packages keep their own label.
+    const base=product.slice(0,3).join('.');
+    const labels=product[3]?['r','rc'].map(tag=>base+tag+product[3]):[base];
+    const version=labels.find(label=>data.includes(Buffer.from(label+'\0','utf16le')));
+    if(fileVersion!==product.join('.') || !version || !data.includes(Buffer.from(fileVersion+'\0','utf16le')))
         throw Error('程序版本信息不一致 '+path);
     if(!Object.hasOwn(architectures,arch))throw Error('不支持的宿主架构 '+arch);
     for(const lib of ['runtime/bin/java.exe','runtime/bin/server/jvm.dll','native/ysm.dll','native/toolbox-physics.dll']){

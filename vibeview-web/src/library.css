@@ -86,17 +86,23 @@
   word-break:break-all; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
 }
 .card-name strong span { text-shadow:1.9cqw 1.9cqw color-mix(in srgb,currentColor 25%,black) }
-.card-choice,.catalog-focus {
+.card-choice,.catalog-focus,.catalog-capture {
   position:absolute; top:5px; padding:4px 7px; background:#161d28e6; color:white;
   border:1px solid #ffffff70; font:500 11px/1.3 var(--display);
 }
 .card-choice { left:5px }
-.catalog-focus { right:5px; display:flex; align-items:center; gap:4px; opacity:0; pointer-events:none }
+.catalog-focus,.catalog-capture { right:5px; display:flex; align-items:center; gap:4px; opacity:0; pointer-events:none }
 .catalog-focus .icon { width:12px; height:12px; stroke-width:2 }
-.card-slot:is(:hover,:focus-within) .catalog-focus,.catalog-focus[aria-pressed=true] { opacity:1; pointer-events:auto }
-.catalog-focus:is(:hover,[aria-pressed=true]),.checked .card-choice { color:white; background:var(--accent) }
+.catalog-capture { left:5px; right:auto; min-height:28px; padding:5px }
+.catalog-record { top:41px }
+.catalog-capture .icon { width:16px; height:16px }
+@container (max-width:106px){
+  .catalog-focus .icon { display:none }
+}
+.card-slot:is(:hover,:focus-within) :is(.catalog-focus,.catalog-capture),.catalog-focus[aria-pressed=true] { opacity:1; pointer-events:auto }
+.catalog-focus:is(:hover,[aria-pressed=true]),.catalog-capture:hover,.checked .card-choice { color:white; background:var(--accent) }
 @media(hover:none){
-  .catalog-focus { opacity:1; pointer-events:auto; min-height:32px }
+  .catalog-focus,.catalog-capture { opacity:1; pointer-events:auto; min-height:32px }
 }
 .card-error,.card-pending {
   position:absolute; inset:0 0 calc(100% * 20 / 90); display:grid; place-content:center; justify-items:center;

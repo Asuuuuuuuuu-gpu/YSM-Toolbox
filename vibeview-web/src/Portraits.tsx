@@ -10,7 +10,7 @@ export function PortraitGuide({refresh}:{refresh:()=>void}){
     const dialog=useRef<HTMLDialogElement>(null);
     return <>
         <button className="art-guide" type="button" aria-label="首页立绘" title="首页立绘" aria-haspopup="dialog"
-            onClick={()=>dialog.current?.showModal()}><Icon name="image"/></button>
+            onClick={()=>dialog.current?.showModal()}><Icon name="image"/><span className="rail-caption">首页立绘</span></button>
         <dialog className="art-help" aria-labelledby="art-title" ref={dialog}>
             <form method="dialog">
                 <h2 id="art-title">首页立绘</h2>

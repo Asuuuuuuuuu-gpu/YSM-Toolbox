@@ -4,6 +4,7 @@ import type {Surroundings} from './gameplay';
 import type {EntityLink} from './world';
 import type {Bone,ModelFunctions} from './types';
 import type {BonePose} from './layers';
+import {parentBone} from './boneHierarchy.ts';
 
 export const slots={mainhand:'主手',offhand:'副手',head:'头部',chest:'胸部',legs:'腿部',feet:'脚部'} as const;
 export type Slot=keyof typeof slots;
@@ -18,6 +19,7 @@ export interface Host {
     historicalInstructions?:boolean;
     feedback?:Feedback;
     targetId?:string;
+    checkboxVariables?:ReadonlySet<string>;
     world?:Surroundings;
     functions?:ModelFunctions;
     equipment:Equipment;
@@ -156,7 +158,7 @@ function absolutePivot(host:Host,bone:Bone){
     let current:Bone|undefined=bone;
     while(current && !seen.has(current.name)){
         seen.add(current.name);
-        const parent:Bone|undefined=host.bones.get(current.parent);
+        const parent:Bone|undefined=parentBone(host.bones,current);
         const pivot=current.pivot,base=parent?.pivot??[0,0,0];
         const pose=host.previous.get(current.name);
         const [x,y,z]=pose?.position??[0,0,0];

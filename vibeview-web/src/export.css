@@ -48,6 +48,8 @@
 .export-dialog progress { width:100%; accent-color:var(--accent) }
 .export-dialog [role=alert] { color:var(--danger); border-left:3px solid currentColor; padding-left:10px; white-space:pre-line }
 .export-buttons { display:flex; flex-wrap:wrap; gap:10px; justify-content:end; border-top:1px solid var(--line); padding-top:18px; margin-top:18px }
+.export-dialog .download-confirm { display:flex; gap:6px; align-items:center; justify-content:flex-end; font-size:12px }
+.export-dialog .download-confirm button { padding:6px 9px; font-size:12px; white-space:nowrap }
 .export-options figure { border-color:var(--fine) }
 .export-options figure img { border-radius:2px }
 .export-dialog :is(ul,ol) { padding:8px 11px; max-height:32dvh; overflow:auto; background:var(--field) }

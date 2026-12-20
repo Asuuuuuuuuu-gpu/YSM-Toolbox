@@ -1,15 +1,14 @@
 import {existsSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {copyNew,dependency,fileHash,inside,jdk,mkdir,options,root,run,temp,tools,version} from '../tools/project.mjs';
+import {androidVersionCode} from './version.mjs';
 import {packageDir,packageNames,unpack} from '../tools/packages.mjs';
 import {notices,webAssets} from '../tools/web.mjs';
 
 const args=options(['java-home','batch','keystore','alias','version-code'],['release','offline']);
 const {release,offline}=args;
 const java=jdk(args['java-home']);
-const [major,minor,patch]=version.split('.').map(Number);
-const code=Number(args['version-code']??major*1_000_000+minor*1000+patch);
-if(!Number.isInteger(code)||code<1||code>2147483647)throw Error('无效的版本代码');
+const code=androidVersionCode(version,args['version-code']);
 const out=join(packageDir(args.batch),packageNames(!release).apk);
 if(existsSync(out))throw Error('已存在同名 APK '+out);
 const cache=join(tools,'android'),src=import.meta.dirname;

@@ -3,7 +3,7 @@ import {catalogBodyYaw} from './catalogCamera.ts';
 import {copyInputs,overlay} from './molangHost.ts';
 import type {ScriptContext} from './controller.ts';
 import {emptySimulation,stepSimulation} from './scheduler.ts';
-import {previewKey} from './library.ts';
+import {previewKey} from './modelDefaults.ts';
 import {environment} from './playback.ts';
 import type {Target} from './types';
 import type {CSSProperties} from 'react';
@@ -61,17 +61,18 @@ export class CatalogPreview {
             .set('query.body_y_rotation',catalogBodyYaw(disableRotation)).set('query.is_first_person',0);
     }
 
-    sample(delta:number,hovered:boolean,focused:boolean){
+    sample(delta:number,hovered:boolean,focused:boolean,holdFade=false){
         const {inputs,variables,dynamics}=this.context;
         this.age+=Math.max(0,delta);
         inputs.set('query.life_time',this.age).set('query.time_stamp',this.age*20);
         if(this.hovered && !hovered)this.leave=this.age;
         this.hovered=hovered;
         const {base,fade,hover,focus}=this.actions;
-        const hovering=hovered?hover:fade && this.age-this.leave<this.target.animations[fade].duration?fade:'';
+        const fading=fade && Number.isFinite(this.leave) && (holdFade || this.age-this.leave<this.target.animations[fade].duration);
+        const hovering=hovered?hover:fading?fade:'';
         const focusing=focused?focus:'';
         this.frame=stepSimulation({target:this.target,context:this.context,clock:this.age,previous:this.frame,
-            action:'',gui:{base,fade,hover:hovering,focus:focusing}});
+            action:'',gui:{base,fade,hover:hovering,focus:focusing,holdFade}});
         const values=Object.assign(overlay(copyInputs(inputs),new Map(variables)),{responses:dynamics});
         return {tints:this.context.feedback!.tints,layers:this.frame.layers,pose:this.frame.pose,time:this.age,age:this.age,values,
             hover:hovering||undefined,focus:focusing||undefined};

@@ -17,7 +17,7 @@
 
 ## 常规回归
 
-从 `VibeView` 目录运行下列命令。JDK 17 和样例路径按实际环境设置。未提供 `physicsSample` 时只测试合成模型及现有格式用例。
+从 `YSM-Tools` 目录运行下列命令。JDK 17 和样例路径按实际环境设置。未提供 `physicsSample` 时只测试合成模型及现有格式用例。
 
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\Zulu\zulu-17'

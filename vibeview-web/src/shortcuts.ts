@@ -6,13 +6,21 @@ type OpenKey=ShortcutKey & Pick<KeyboardEvent,'ctrlKey'|'shiftKey'|'altKey'|'met
 export function shortcutCode({code,key,location}:ShortcutKey){
     if(code && code!=='Unidentified')return code;
     if(/^[a-z]$/i.test(key))return 'Key'+key.toUpperCase();
+    if(/^\d$/.test(key))return (location===3?'Numpad':'Digit')+key;
     if(key===' ')return 'Space';
     if(key==='Shift'||key==='Control')return key+(location===2?'Right':'Left');
     return key;
 }
 
-export function startShortcut(event:OpenKey){
-    if(event.defaultPrevented||event.isComposing||shortcutCode(event)!=='KeyO')return;
-    if(!event.ctrlKey||event.altKey||event.metaKey)return;
-    return event.shiftKey?'folder':'file';
+export function chord(event:Pick<MouseEvent,'ctrlKey'|'altKey'|'shiftKey'|'metaKey'>,code:string){
+    const key=code.replace(/^(Control|Shift|Meta|Alt)(Left|Right)$/,'$1');
+    if(['Control','Shift','Alt','Meta'].includes(key))return key;
+    return (event.ctrlKey?'Control+':'')+(event.altKey?'Alt+':'')+(event.shiftKey?'Shift+':'')+(event.metaKey?'Meta+':'')+key;
+}
+export function keyOf(e:OpenKey){return chord(e,shortcutCode(e))}
+export const openKeys={file:'Control+KeyO',folder:'Control+Shift+KeyO'};
+export function startShortcut(event:OpenKey,bindings=openKeys){
+    if(event.defaultPrevented||event.isComposing)return;
+    const value=keyOf(event);
+    if(value)return bindings.folder===value?'folder':bindings.file===value?'file':undefined;
 }

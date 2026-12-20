@@ -1,67 +1,96 @@
-import {BufferAttribute,BufferGeometry,DoubleSide,DynamicDrawUsage,Mesh,MeshBasicMaterial,Vector3} from 'three';
+import {BufferAttribute,BufferGeometry,DoubleSide,DynamicDrawUsage,Mesh,MeshBasicMaterial,Quaternion,Vector3,
+    type PerspectiveCamera} from 'three';
 import type {Point} from './physics';
 
-// Keep the first four clear of the torso even when travelling straight
-// towards the camera. Opposite phases leave a readable pair at low speed.
+// Stagger the shoulder, waist and leg wakes around the silhouette. The
+// first four stay visible at walking pace. Offsets are in player heights.
 const streams=[
-    [-.28,.24,.04,1], [.26,-.12,.54,.85], [-.24,-.31,.78,.92], [.31,.33,.28,.81],
-    [.23,-.39,.12,.75], [-.34,.02,.62,1.07], [.35,.1,.87,.9], [-.21,.41,.37,.84],
+    // across, up, phase, length, bend
+    [-.24, .22,.04,1.06, .95], [ .26,-.13,.54,.76, -.65],
+    [-.21,-.31,.78, .92, .56], [ .21, .34,.28,.83,-1.00],
+    [ .18,-.38,.12, .70, .83], [-.31, .01,.62,1.13,-.82],
+    [ .32, .11,.87, .98,1.05], [-.18, .40,.37,.76,-.68],
 ];
-const count=streams.length;
+// Pairs drift past one another but never fade out at the same time.
+const rates=[1,.92,1.11,.85];
+const segments=14,vertices=2*(segments+1),count=streams.length;
 
-// A single, reusable set of tapered strokes in the player's coordinate system.
-// They are outside the skeleton and never enter camera fitting, picking or Jolt.
+// A single indexed mesh, separate from the skeleton, picking and Jolt.
+// Capture reuses its static indices and copies only positions and colours.
 export class SpeedLines {
-    private positions=new BufferAttribute(new Float32Array(count*9),3).setUsage(DynamicDrawUsage);
-    private colors=new BufferAttribute(new Float32Array(count*12),4).setUsage(DynamicDrawUsage);
+    private positions=new BufferAttribute(new Float32Array(count*vertices*3),3).setUsage(DynamicDrawUsage);
+    private colors=new BufferAttribute(new Float32Array(count*vertices*4),4).setUsage(DynamicDrawUsage);
     readonly mesh=new Mesh(new BufferGeometry(),new MeshBasicMaterial({
-        color:0x3086ef,vertexColors:true,transparent:true,depthWrite:false,side:DoubleSide,toneMapped:false,
+        color:0x000000,vertexColors:true,transparent:true,depthWrite:false,side:DoubleSide,toneMapped:false,
     }));
     private direction=new Vector3();
-    private side=new Vector3();
-    private up=new Vector3();
-    private start=new Vector3();
-    private end=new Vector3();
-    private width=new Vector3();
+    private local=new Vector3();
+    private inverse=new Quaternion();
+    private clock=0;
+    private phase=0;
+    private strength=0;
 
     constructor(){
+        const indices=[];
+        for(let i=0;i<count;i++)for(let j=0;j<segments;j++){
+            const k=i*vertices+2*j;
+            indices.push(k,k+1,k+2,k+2,k+1,k+3);
+        }
+        this.mesh.geometry.setIndex(indices);
         this.mesh.geometry.setAttribute('position',this.positions).setAttribute('color',this.colors);
         this.mesh.frustumCulled=false;
         this.mesh.material.forceSinglePass=true;
+        this.mesh.visible=false;
     }
 
-    update(velocity:Point,clock:number,center:Vector3,height:number,view:Vector3){
-        const {mesh,direction,side,up,start,end,width}=this;
+    update(velocity:Point,clock:number,center:Vector3,height:number,camera:PerspectiveCamera,viewportHeight:number){
+        const {mesh,direction,local}=this;
         const speed=Math.hypot(...velocity);
-        mesh.visible=speed>.1 && Number.isFinite(speed) && height>0;
+        const elapsed=clock-this.clock;
+        const reset=!mesh.visible || elapsed<0 || elapsed>.25;
+        mesh.visible=speed>.1 && Number.isFinite(speed) && height>0 && viewportHeight>0;
         if(!mesh.visible)return;
-        const strength=Math.min(1,speed/9);
-        const n=Math.round(4+4*strength);
+        // Integrate phase instead of multiplying the entire clock by the
+        // latest speed. Reversing briefly shortens the wake without a spin.
+        this.clock=clock;
+        const blend=reset?1:1-Math.exp(-18*elapsed);
+        direction.lerp(local.fromArray(velocity).normalize(),blend);
+        this.strength+=(Math.min(1,speed/9)-this.strength)*blend;
+        const strength=this.strength;
+        this.phase=reset?0:this.phase+elapsed*(.85+strength);
         mesh.position.copy(center);
         mesh.scale.setScalar(height);
-        mesh.geometry.setDrawRange(0,3*n);
-        direction.fromArray(velocity).normalize();
-        side.set(direction.z,0,-direction.x);
-        if(side.lengthSq()<1e-6)side.set(1,0,0);
-        else side.normalize();
-        up.crossVectors(direction,side);
-        // Spread the ends a little when looking straight down the direction
-        // of travel so the strokes remain legible head-on.
-        const fan=.50*Math.abs(view.dot(direction))**3;
+        mesh.quaternion.copy(camera.quaternion);
+        const {x,y,z}=local.copy(direction).applyQuaternion(this.inverse.copy(camera.quaternion).invert());
+        const density=4+4*strength,n=Math.round(density);
+        mesh.geometry.setDrawRange(0,6*segments*n);
+        // CSS pixels keep the ink fine across zoom levels and display scales.
+        const pixel=2*camera.position.distanceTo(center)/(height*viewportHeight*camera.projectionMatrix.elements[5]);
+        const halfWidth=Math.min(.006,pixel*(.56+.12*strength));
+        const spread=.42*z*z;
         for(let i=0;i<n;i++){
-            const [lateral,vertical,phase,size]=streams[i];
-            const t=(phase+clock*(1.15+strength*1.6))%1;
-            const opacity=(.76+.22*strength)*Math.sqrt(Math.sin(Math.PI*t));
-            start.copy(direction).multiplyScalar(-.02-t*(.32+strength*.23))
-                .addScaledVector(side,lateral).addScaledVector(up,vertical);
-            end.copy(start).addScaledVector(direction,-size*(.14+.22*strength))
-                .addScaledVector(side,fan*lateral).addScaledVector(up,fan*vertical);
-            width.subVectors(end,start).cross(view).setLength(.0036+.0016*strength);
-            const j=i*3;
-            this.positions.setXYZ(j,start.x-width.x,start.y-width.y,start.z-width.z);
-            this.positions.setXYZ(j+1,start.x+width.x,start.y+width.y,start.z+width.z);
-            this.positions.setXYZ(j+2,end.x,end.y,end.z);
-            this.colors.setXYZW(j,1,1,1,opacity).setXYZW(j+1,1,1,1,opacity).setXYZW(j+2,1,1,1,0);
+            const [across,up,offset,size,bend]=streams[i];
+            const t=(offset+this.phase*rates[i>>1])%1;
+            const opacity=(.65+.18*strength)*Math.sin(Math.PI*t)*Math.min(1,density-.5-i);
+            const length=size*(.19+.23*strength);
+            // Remove the along-track component of the anchor. Only spread
+            // the trail when looking nearly along the direction of travel.
+            const behind=.11+t*(.20+.12*strength)+x*across+y*up;
+            const dx=-x*length+spread*across*size,dy=-y*length+spread*up*size;
+            const span=Math.hypot(dx,dy),scale=Math.max(.04,span);
+            const nx=-dy/scale,ny=dx/scale;
+            for(let j=0;j<=segments;j++){
+                const s=j/segments,fade=4*s*(1-s);
+                const curl=bend*span*fade*.11*(2*s-1+1.4*up+.5*(t-.5));
+                const px=across-x*behind+s*dx+nx*curl;
+                const py=up-y*behind+s*dy+ny*curl;
+                const pz=-.17-.35*z*(.1+t*.25+s*length);
+                const width=halfWidth*(.68+.32*fade);
+                const k=i*vertices+2*j;
+                this.positions.setXYZ(k,px-nx*width,py-ny*width,pz);
+                this.positions.setXYZ(k+1,px+nx*width,py+ny*width,pz);
+                this.colors.setXYZW(k,1,1,1,opacity*fade).setXYZW(k+1,1,1,1,opacity*fade);
+            }
         }
         this.positions.needsUpdate=this.colors.needsUpdate=true;
     }

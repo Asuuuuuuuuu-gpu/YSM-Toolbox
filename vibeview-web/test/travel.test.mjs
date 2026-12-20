@@ -13,30 +13,43 @@ const stick=(state,right=0,forward=0)=>control(state,{stick:[right,forward]});
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+' != '+b);
 
 function jumpModel(){
-    const jump={duration:.75,loop:true,bones:{leg:{position:[{time:0,pre:['q.anim_time',0,0],post:[],smooth:false}]}},
+    const jump={duration:.75,loop:true,bones:{leg:{
+        rotation:[{time:0,pre:[90,0,0],post:[],smooth:false}],
+        position:[{time:0,pre:['q.anim_time',0,0],post:[],smooth:false}]}},
+        soundEffects:[{time:.55,effect:'descent'},{time:.75,effect:'done'}],
         timeline:[{time:0,programs:['v.started=(v.started??0)+1;']},{time:.75,programs:['v.done=(v.done??0)+1;']}]};
     const model={...target,animations:{...target.animations,'main/jump':jump}};
     return tick(sim(runtime(initialRuntime,{type:'target',target:model}),'idle'),.8);
 }
 
-test('takeoff crossfades without losing clip time and a short landing finishes once at different frame rates',()=>{
-    for(const fps of [24,30,60,120,144]){
+test('contact releases the jump pose immediately, without advancing or repeating its final events',()=>{
+    for(const fps of [5,24,30,60,120,144]){
         let s=keys(jumpModel(),'Space');
-        let endpoint=0,last=0,onGround=false;
+        const sound=[];
+        let last=0,onGround=false;
         for(let i=1;i<=fps;i++){
             s=tick(s,1/fps);
-            if(s.session.action!=='main/jump')break;
-            close(s.session.time,Math.min(.75,i/fps));
-            assert.ok(s.session.time>last);
-            last=s.session.time;
-            if(last>=.75-1e-6)endpoint++;
+            for(const effect of s.feedback.sounds)sound.push([effect.name,i]);
+            assert.equal(s.values.get('v.done'),i>=Math.ceil(fps*.75)?1:undefined);
+            const angle=s.pose.bones.get('leg')?.rotation[0]??0;
             if(s.values.get('query.is_on_ground')){
                 onGround=true;
+                assert.equal(s.session.action,'main/idle');
                 assert.equal(s.values.get('ctrl.jump'),0);
                 close(s.travel.offset[1],0);
+                close(angle,0);
+            }else{
+                assert.equal(s.session.action,'main/jump');
+                close(s.session.time,i/fps);
+                assert.ok(s.session.time>last);
+                last=s.session.time;
+                if(last>=.1 && last<=.45)close(angle,90);
+                if(last>.47)assert.ok(angle>0 && angle<90);
             }
         }
-        assert.equal(endpoint,1);
+        assert.deepEqual(sound.map(([name])=>name),['descent','done']);
+        assert.ok(sound[0][1]/fps>=.55 && sound[0][1]/fps<=.55+1/fps);
+        assert.equal(sound[1][1],Math.ceil(.75*fps));
         assert.equal(onGround,true);
         assert.equal(s.values.get('v.started'),1);
         assert.equal(s.values.get('v.done'),1,'end event at '+fps+' FPS, last sample '+last);
@@ -50,7 +63,9 @@ test('jump height follows timeline seek, pause and replay without changing the g
     assert.ok(peak>.15 && peak<.2);
     close(s.pose.bones.get('leg').position[0],.3);
     s=runtime(s,{type:'seek',time:.68});
-    assert.equal(s.session.action,'main/jump');
+    assert.equal(s.session.action,'main/walk');
+    assert.equal(s.pose.bones.has('leg'),false);
+    assert.deepEqual(s.feedback.sounds,[]);
     close(s.travel.offset[1],0);
     close(s.position[1],0);
     assert.equal(tick(s,.3),s);
@@ -68,17 +83,39 @@ test('jump height follows timeline seek, pause and replay without changing the g
 test('a new jump interrupts the landing, a long clip does not block walking and a midair flight change eases down',()=>{
     const first=keys(jumpModel(),'Space','KeyW');
     const landed=tick(keys(first,'KeyW'),.62);
-    assert.equal(landed.session.action,'main/jump');
+    assert.equal(landed.session.action,'main/walk');
     const next=keys(landed,'KeyW','Space');
     close(next.session.time,0);
     assert.equal(next.values.get('v.started'),2);
     const high=tick(next,.3);
+    assert.equal(high.values.get('v.done'),undefined);
+    assert.deepEqual(high.feedback.sounds,[]);
     const fly=control(high,{medium:'air'});
     assert.equal(fly.session.action,'main/fly');
     close(fly.travel.offset[1],high.travel.offset[1]);
     close(tick(keys(fly),1.5).travel.offset[1],.09);
     const long=tick(keys(start(),'Space','KeyW'),.6);
     assert.equal(long.session.action,'main/walk');
+});
+
+test('boosts and slow falling use the actual descent and manual playback keeps the authored pose',()=>{
+    const src=jumpModel();
+    for(const effects of ['jump_boost=2','slow_falling=1','jump_boost=1,slow_falling=1']){
+        let s=keys(runtime(src,{type:'world',world:{effects}}),'Space','KeyW');
+        let prior=0;
+        for(let i=0;i<360;i++){
+            s=tick(s,1/120);
+            if(!s.driver.jumped)break;
+            prior=s.pose.bones.get('leg').rotation[0];
+            if(s.session.time>.12 && s.velocity[1]>0)close(prior,90);
+        }
+        assert.ok(prior>0 && prior<3);
+        assert.equal(s.session.action,'main/walk');
+        assert.equal(s.pose.bones.has('leg'),false);
+    }
+    const action='main/jump';
+    const manual=runtime(src,{type:'manual',action,clip:src.target.animations[action]});
+    close(runtime(manual,{type:'seek',time:.68}).pose.bones.get('leg').rotation[0],90);
 });
 
 test('model-defined jump transitions still own their time and can exit on contact',()=>{

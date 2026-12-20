@@ -6,7 +6,8 @@ import {hostInfo,manifest,verifyPackage} from './package.mjs';
 
 const {batch,notes,publish}=options(['notes'],['publish'],['batch']);
 const dir=realpathSync(batch),folder=basename(dir);
-const preview=folder.startsWith(tag+'-preview-') && /^v\d+\.\d+\.\d+-preview-\d{8}-\d{6}$/.test(folder);
+const prefix=tag+'-preview-';
+const preview=folder.startsWith(prefix) && /^\d{8}-\d{6}$/.test(folder.slice(prefix.length));
 if(preview && publish)throw Error('预览签名与测试包不能公开发版');
 if(!preview && folder!==tag)throw Error('请使用本版本的批次目录');
 const {apk,windows,assets}=packageNames(preview);

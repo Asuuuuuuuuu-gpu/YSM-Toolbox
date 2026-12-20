@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {indexFolder,indexAsync,single,pageOf,pageSize,previewKey,readEntry,reconcile,evict} from '../src/library.ts';
+import {indexFolder,indexAsync,single,pageOf,pageSize,previewKey,readEntry,readFor,reconcile,evict} from '../src/library.ts';
 
 const fileMap=items=>new Map(Object.entries(items).map(([path,body])=>[path,new File([body],path.split('/').pop())]));
 const manifest=JSON.stringify({metadata:{name:'同名',authors:[{name:'作者'}]},files:{player:{}}});
@@ -96,6 +96,57 @@ test('reads coalesce, failures retry, and an evicted pending result cannot repla
     assert.equal(await third,fresh);
     assert.equal(await readEntry(entry),fresh);
     assert.equal(pending.length,3);
+    evict();
+});
+test('page turns free both obsolete slots even when providers finish late, without poisoning a reopened card',async()=>{
+    evict();
+    const signals=[],finish=[];
+    const stale=Array.from({length:2},()=>({bytes:7,load:signal=>new Promise(resolve=>{
+        signals.push(signal);finish.push(resolve);
+    })}));
+    const life=new AbortController();
+    const closed=stale.map(entry=>assert.rejects(readFor(entry,life.signal),{name:'AbortError'}));
+    let starts=0;
+    const next={bytes:7,load:async()=>({targets:[{}],read:++starts})};
+    const fifth=readEntry(next);
+    assert.equal(starts,0);
+    life.abort();
+    assert.deepEqual(signals.map(s=>s.aborted),[true,true]);
+    await Promise.all(closed);
+    assert.equal(starts,1);
+    assert.equal((await fifth).read,1);
+    const reopened=readEntry(stale[0]);
+    assert.equal(signals.length,3);
+    for(const resolve of finish.slice(0,2))resolve({targets:[{}],name:'已离开'});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(readEntry(stale[0]),reopened);
+    finish[2]({targets:[{}],name:'新页面'});
+    assert.equal((await reopened).name,'新页面');
+    evict();
+});
+test('a card can leave without interrupting another card, a detail tab or a batch read',async()=>{
+    evict();
+    for(const detail of [true,false]){
+        const a=new AbortController(),b=new AbortController();
+        let finish,signal,loads=0;
+        const entry={bytes:7,load:s=>new Promise(resolve=>{loads++;signal=s;finish=resolve})};
+        const left=assert.rejects(readFor(entry,a.signal),{name:'AbortError'});
+        const second=assert.rejects(readFor(entry,b.signal),{name:'AbortError'});
+        const open=detail?readEntry(entry):undefined;
+        a.abort();await left;
+        assert.equal(signal.aborted,false);
+        b.abort();await second;
+        assert.equal(signal.aborted,!detail);
+        assert.equal(loads,1);
+        const model={targets:[{}]};
+        finish(model);
+        if(open){
+            assert.equal(await open,model);
+            assert.equal(await readEntry(entry),model);
+        }
+        await assert.rejects(readFor(entry,a.signal),{name:'AbortError'});
+        assert.equal(loads,1);
+    }
     evict();
 });
 test('LRU retains one default page of small models and bypasses oversized bundles',async()=>{

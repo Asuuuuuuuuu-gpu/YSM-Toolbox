@@ -2,8 +2,18 @@ import {clearEffects,emitEffect,type Feedback} from './feedback.ts';
 import {copyInputs,overlay,type Variables} from './molangHost.ts';
 import {evaluateNumber,library} from './expression.ts';
 import {slots,type Layer,type Role} from './layers.ts';
+import {firstPersonClip} from './modelDefaults.ts';
 import {runInstructions,type Dynamics} from './timeline.ts';
 import type {ControllerState,Target} from './types';
+import type {CustomLayer,StateRequest} from './animationDebug.ts';
+
+export const cursorId=(slot:string,name:string)=>JSON.stringify([slot,name]);
+export interface Decision {
+    name:string;
+    state:string;
+    clock:number;
+    tests:{result?:number;reads:Map<string,string>}[];
+}
 
 export interface Cursor {
     name:string;
@@ -11,6 +21,7 @@ export interface Cursor {
     data:ControllerState;
     startedAt:number;
     child?:Cursor;
+    from?:string;
 }
 export type Controllers=ReadonlyMap<string,Cursor>;
 export interface ScriptContext {
@@ -24,6 +35,10 @@ interface Context extends ScriptContext {
     target:Target;
     clock:number;
     previousLayers:Layer[];
+    slot?:string;
+    locks?:ReadonlyMap<string,string>;
+    request?:StateRequest;
+    trace?:{name:string;last?:Decision};
 }
 
 export function leaf(cursor:Cursor):Cursor {
@@ -31,14 +46,16 @@ export function leaf(cursor:Cursor):Cursor {
     return cursor;
 }
 
-interface Slot {name:string;action:string;role:Role}
+export interface Slot {name:string;action:string;role:Role;custom?:CustomLayer}
 const discoveries=new WeakMap<Target,{ordered:Slot[];aliases:Map<string,string>}>();
 
 export function discover(target:Target) {
     const cached=discoveries.get(target);
     if(cached)return cached;
     const aliases=new Map<string,string>();
-    for(const key of Object.keys(target.animations))aliases.set(key.slice(key.indexOf('/')+1),key);
+    for(const key of Object.keys(target.animations)){
+        if(!firstPersonClip(target,key))aliases.set(key.slice(key.indexOf('/')+1),key);
+    }
     const category=target.kind??'player';
     const declared=Object.keys(target.controllers??{});
     if(target.functions)for(const event of library(target.functions).handlers.keys()){
@@ -85,7 +102,7 @@ export function references(target:Target,cursor:Cursor,role:Layer['role']) {
     const {aliases}=discover(target);
     for(const {name,condition} of cursor.data.animations){
         const key=aliases.get(name)??name;
-        if(Object.hasOwn(target.animations,key)){
+        if(Object.hasOwn(target.animations,key) && !firstPersonClip(target,key)){
             result.push({key,clip:target.animations[key],role,controller:cursor.name,condition,startedAt:cursor.startedAt});
         }
     }
@@ -108,13 +125,23 @@ function completion(cursor:Cursor|undefined,context:Context,entered=false){
 }
 function nextState(cursor:Cursor,context:Context) {
     if(!cursor.data.transitions.length)return;
-    const values=scriptValues(context);
+    const values:ReturnType<typeof scriptValues>&{reads?:Map<string,string>}=scriptValues(context);
     // No animation context is installed while choosing a state.
-    return cursor.data.transitions.find(({condition})=>condition===undefined || evaluateNumber(condition,0,values))?.target;
+    let decision:Decision|undefined;
+    if(context.trace?.name===cursor.name){
+        decision={name:cursor.name,state:cursor.state,clock:context.clock,tests:[]};
+        context.trace.last=decision;
+    }
+    for(const {target,condition} of cursor.data.transitions){
+        if(decision)values.reads=new Map();
+        const result=condition===undefined?1:evaluateNumber(condition,0,values);
+        if(decision)decision.tests.push({result,reads:values.reads!});
+        if(result)return target;
+    }
 }
 
-function exit(cursor:Cursor,context:Context) {
-    if(cursor.child)exit(cursor.child,context);
+export function exitController(cursor:Cursor,context:ScriptContext) {
+    if(cursor.child)exitController(cursor.child,context);
     runInstructions(cursor.data.onExit,0,context.variables,context.inputs,context.overrides,context.dynamics);
 }
 
@@ -124,18 +151,24 @@ export function advance(name:string,previous:Cursor|undefined,context:Context,de
     let cursor=previous;
     const visited=new Set<string>();
     completion(cursor,context);
-    let destination=cursor?nextState(cursor,context):definition.initialState;
+    const request=context.request?.name===name?context.request:undefined;
+    const locked=context.locks?.size?context.locks.get(cursorId(context.slot!,name)):undefined;
+    // Editing a child must not evaluate its parent's automatic edges first.
+    // A locked node can still run its players and its child on every tick.
+    let destination=locked?(locked===cursor?.state?undefined:locked):
+        request?.mode==='once'?request.state:
+        cursor?(context.request && !request?undefined:nextState(cursor,context)):definition.initialState;
     while(destination && !visited.has(destination) && Object.hasOwn(definition.states,destination)){
         visited.add(destination);
         if(cursor){
             clearEffects(context.feedback);
-            exit(cursor,context);
+            exitController(cursor,context);
         }
         const data=definition.states[destination];
-        cursor={name,state:destination,data,startedAt:context.clock};
+        cursor={name,state:destination,data,startedAt:context.clock,from:cursor?.state};
         runInstructions(data.onEntry,0,context.variables,context.inputs,context.overrides,context.dynamics);
         for(const sound of data.soundEffects??[])emitEffect(context.feedback,sound);
-        if(data.animations.length && destination!=='ysm-builtin' && !destination.startsWith('ysm-entry-'))break;
+        if(locked || (data.animations.length && destination!=='ysm-builtin' && !destination.startsWith('ysm-entry-')))break;
         completion(cursor,context,true);
         destination=nextState(cursor,context);
     }

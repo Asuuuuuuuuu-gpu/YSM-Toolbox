@@ -8,7 +8,7 @@
 
 ## 如何复测
 
-在项目 `VibeView` 下用 JDK 17 运行。仅测试合成用例时可省略 `-PphysicsSample`。真实样例使用含 `ysm.json`、玩家主几何和物理配置的原始 ZIP。
+在项目 `YSM-Tools` 下用 JDK 17 运行。仅测试合成用例时可省略 `-PphysicsSample`。真实样例使用含 `ysm.json`、玩家主几何和物理配置的原始 ZIP。
 
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\Zulu\zulu-17'

@@ -6,7 +6,7 @@ import {normalize} from './modelService.ts';
 import {decode,packed} from './archiveWorker.ts';
 import {modelJson} from './modelJson.ts';
 import {legacyManifest,renderTargets} from './sourceLayout.ts';
-import {readWheel} from './wheel.ts';
+import {formVariable,readWheel} from './wheel.ts';
 import {Vector3,Euler,MathUtils} from 'three';
 import type {AnimationController,Bone,Bundle,Clip,ControllerState,Cube,Frame,SoundFrame,Target,TimelineFrame,Tracks,Value,Vec} from './types';
 type Raw = Record<string,any>;
@@ -60,7 +60,7 @@ function cubeMesh(c:Raw,b:Raw,w:number,h:number):Cube {
     const {pi,ui}=faceIndices(mask,b.mirror||c.mirror?(boxed?1:2):0);
     return {pos,uv,pi,ui};
 }
-function geometry(raw:Raw):Bone[] {
+export function geometry(raw:Raw):Bone[] {
     const geo=raw['minecraft:geometry']?.[0];
     if(!geo?.bones) throw Error('无法读取 Bedrock 骨骼列表');
     return geo.bones.map((b:Raw)=>({name:b.name,parent:b.parent??'',pivot:point(b.pivot??[0,0,0]),
@@ -180,6 +180,22 @@ export async function previewSkin(files:Map<string,File>,used:Set<string>,missin
     const header=new DataView(await file.slice(0,24).arrayBuffer());
     if(header.getUint32(0)!==0x89504e47||header.getUint32(4)!==0x0d0a1a0a||header.getUint32(12)!==0x49484452)return;
     if(header.getUint32(16)===size[0]&&header.getUint32(20)===size[1])return {path,file};
+}
+
+// Wheel definitions live on the bundle. Only the player evaluates those
+// switches, including when the catalog samples it without opening a viewer.
+export function bindCheckboxes(bundle:Bundle){
+    const player=bundle.targets.find(t=>t.id==='player');
+    if(player && bundle.wheel){
+        const names=new Set<string>();
+        for(const button of bundle.wheel.buttons)for(const form of button.forms){
+            if(form.type!=='checkbox')continue;
+            const name=formVariable(form);
+            if(name?.startsWith('v.'))names.add(name);
+        }
+        if(names.size)player.checkboxVariables=names;
+    }
+    return bundle;
 }
 
 export async function readFiles(files:Map<string,File>,archiveName?:string,signal?:AbortSignal):Promise<Bundle>{
@@ -326,8 +342,8 @@ export async function readFiles(files:Map<string,File>,archiveName?:string,signa
         background:await artwork(properties.gui_background),foreground:await artwork(properties.gui_foreground)};
     signal?.throwIfAborted();
     const defaultTexture=properties.default_texture||Object.keys(targets[0].textures)[0]||'';
-    return {version:1,format:manifests.length?undefined:'旧版源文件',authors,previewAnimation:properties.preview_animation??'',defaultTexture,
-        catalog,name,targets,source,audio:localSounds(sounds),warnings,wheel:readWheel(properties)};
+    return bindCheckboxes({version:1,format:manifests.length?undefined:'旧版源文件',authors,previewAnimation:properties.preview_animation??'',defaultTexture,
+        catalog,name,targets,source,audio:localSounds(sounds),warnings,wheel:readWheel(properties)});
 }
 export async function archiveFiles(file:File,signal?:AbortSignal){
     if(file.size>maxBytes)throw Error('压缩包超过 256 MiB');
@@ -358,7 +374,7 @@ async function readContainer(file:File,signal?:AbortSignal):Promise<Bundle>{
     if(kind==='ysm-v3'||kind==='mxc'){
         if(sharedFormats){
             const {bundle,sounds}=await packed({action:'read',format:kind,file},signal);
-            return {...bundle,audio:localSounds(sounds)};
+            return bindCheckboxes({...bundle,audio:localSounds(sounds)});
         }
     }else if(canReadLegacy()){
         // Every packed model remains view-only, even inside a ZIP or a folder.
@@ -368,7 +384,7 @@ async function readContainer(file:File,signal?:AbortSignal):Promise<Bundle>{
     }
     if(hasModelService){
         const bundle=await normalize(file,signal);
-        return {...bundle,name:bundle.name||file.name};
+        return bindCheckboxes({...bundle,name:bundle.name||file.name});
     }
     throw Error('读取此格式需要新版浏览器或系统 WebView，请更新后再试。');
 }

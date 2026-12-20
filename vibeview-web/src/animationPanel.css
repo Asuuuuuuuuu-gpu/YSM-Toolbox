@@ -1,0 +1,71 @@
+.animation-debug,.state-graph { font:12px/1.55 var(--display); overflow-wrap:anywhere; color:var(--ink) }
+.animation-debug :is(button,select),.state-graph button { font-size:12px; min-width:0; padding:5px 7px; min-height:29px; white-space:normal; overflow-wrap:anywhere }
+.animation-debug select,.animation-debug input[type=search] { min-width:0; width:100%; text-overflow:ellipsis; padding:6px 8px; border:1px solid var(--line); background:var(--field); color:var(--ink) }
+.animation-debug :is(p,code),.state-graph :is(p,code) { display:block; margin:5px 0; font-size:12px; overflow-wrap:anywhere }
+.animation-debug p,.state-graph p { color:var(--sub) }
+.animation-debug code,.state-graph code { font:12px/1.5 var(--mono); color:var(--sub); white-space:pre-wrap }
+.animation-debug .layer-key,.state-graph .layer-key,.controller-summary strong { color:var(--signal) }
+.animation-debug .tool-switch button[aria-pressed=true],.debug-buttons button[aria-pressed=true] { color:var(--signal); background:var(--soft); border-color:var(--signal) }
+.animation-debug .debug-sections { border-bottom:1px solid var(--line); padding-bottom:5px; margin-bottom:3px }
+.animation-debug .debug-sections button { margin-top:0; font-weight:600 }
+.animation-debug .debug-tip { border-left:2px solid var(--signal); padding:5px 9px; background:var(--soft); margin-bottom:10px }
+.animation-debug .debug-warning { color:var(--danger) }
+.animation-debug .layer-search,.animation-debug .debug-gain { display:flex; align-items:center; gap:8px; margin:6px 0 }
+.layer-search span,.debug-gain output,.graph-canvas output { white-space:nowrap; font:12px var(--mono); color:var(--sub); font-variant-numeric:tabular-nums }
+.layer-search input,.debug-gain input { flex:1; min-width:0 }
+.debug-gain output { min-width:5ch; text-align:right }
+.debug-caption,.debug-buttons { display:flex; align-items:center; gap:5px; min-width:0 }
+.debug-caption { justify-content:space-between; margin:5px 0 }
+.debug-caption>b { font-size:12px; font-weight:600; min-width:0 }
+.debug-caption>span { color:var(--sub); flex-shrink:0 }
+.debug-caption>button,.debug-caption>.debug-buttons { flex-shrink:0 }
+.debug-buttons { margin:6px 0; flex-wrap:wrap }
+.debug-buttons button { flex:1; white-space:nowrap; padding-inline:6px }
+.debug-caption .debug-buttons { margin:0 }
+.debug-caption .debug-buttons button { padding:2px 8px; min-width:30px; font-size:14px }
+.debug-item { margin:10px 0; padding:5px 9px; border:1px solid var(--line); background:var(--field) }
+.debug-item[data-muted=true] .layer-key { color:var(--muted); text-decoration:line-through }
+.debug-item .debug-caption b { color:var(--ink) }
+.animation-debug .debug-reset,.animation-debug .graph-open { width:100%; margin:6px 0 }
+.controller-summary { margin:9px 0 }
+.controller-summary code { display:inline }
+.debug-blend progress { height:6px; width:100%; accent-color:var(--signal) }
+.node-details>p,.debug-edges li { margin-block:8px }
+.node-details details { margin-top:8px; color:var(--sub) }
+.node-details summary { cursor:pointer }
+.debug-edges { padding-left:24px; margin:6px 0 }
+.debug-edges li::marker { color:var(--muted); font-family:var(--mono) }
+.controller-summary button[aria-pressed=true] { color:var(--signal); border-color:var(--signal); background:var(--soft) }
+.condition-trace { max-height:200px; overflow:auto; margin:8px 0; padding:4px 7px; background:var(--field) }
+.condition-trace ol { padding-left:20px }
+.condition-trace li[data-hit=true] { color:var(--signal) }
+.condition-trace li code { display:block; margin:3px 0 }
+.debug-edges button { white-space:normal; max-width:100%; text-align:left }
+.state-graph { width:min(1060px,95vw); height:min(700px,90dvh); border:1px solid var(--edge-ink); padding:12px 14px; background:var(--panel); box-shadow:var(--shadow); overflow:hidden }
+.state-graph[open] { display:flex; flex-direction:column }
+.state-graph::backdrop { background:#0b0d126e }
+.state-graph>.debug-caption { flex:none; margin:0 0 10px }
+.state-graph>.debug-caption b { font:600 14px/1.45 var(--mono) }
+.graph-body { display:grid; grid-template-columns:minmax(0,1fr) 280px; gap:14px; flex:1; min-height:0 }
+.graph-info { min-width:0; overflow:auto; overscroll-behavior:contain; padding-right:6px }
+.graph-info label { display:grid; gap:5px }
+.graph-info select { width:100%; min-width:0 }
+.graph-canvas { display:flex; flex-direction:column; min-height:0; min-width:0; border:1px solid var(--line); background:var(--field) }
+.graph-canvas>.debug-buttons { margin:6px 8px }
+.graph-canvas>.debug-buttons button { flex:0 0 auto; min-width:30px }
+.graph-canvas>svg { width:100%; flex:1; min-height:0; background:var(--dots); touch-action:none; cursor:grab; user-select:none }
+.graph-canvas>svg:active { cursor:grabbing }
+.state-node { cursor:pointer }
+.state-node rect { fill:var(--panel); stroke:var(--line); stroke-width:1.5 }
+.state-node[data-current=true] rect { fill:var(--soft); stroke:var(--signal) }
+.state-node[aria-pressed=true] rect,.state-node:hover rect,.state-node:focus-visible rect { stroke:var(--signal); stroke-width:2.5 }
+.state-node text { pointer-events:none; fill:var(--ink); font:12px var(--mono) }
+.state-node text+text { font:11px var(--display); fill:var(--sub) }
+@media(max-width:760px) {
+  .graph-body { grid-template-columns:1fr; grid-template-rows:1fr 1fr; gap:8px }
+  .graph-info { border-top:1px solid var(--line) }
+  .graph-canvas>.debug-buttons { margin:4px }
+}
+@media(pointer:coarse) {
+  .animation-debug button,.state-graph button { min-height:36px }
+}

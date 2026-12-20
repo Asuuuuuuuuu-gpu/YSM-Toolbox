@@ -1,5 +1,6 @@
 import {createContext,useContext,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {animatePlanes,createStream,maxPlanes} from './flight';
+import {usePreferences} from './usePreferences';
 
 const Flights=createContext<ReturnType<typeof createStream>|null>(null);
 
@@ -12,9 +13,10 @@ export function FlightProvider({children}:{children:ReactNode}){
 export function Backdrop(){
     const ref=useRef<HTMLDivElement>(null);
     const stream=useContext(Flights);
+    const {reduceMotion}=usePreferences().settings.preview;
     useLayoutEffect(()=>{
-        if(stream&&ref.current)return animatePlanes(ref.current,stream);
-    },[stream]);
+        if(stream&&ref.current)return animatePlanes(ref.current,stream,reduceMotion);
+    },[stream,reduceMotion]);
     return <div className="mast-mask" ref={ref} aria-hidden="true">
         <svg viewBox="0 0 1200 1100" preserveAspectRatio="none">
             {Array.from({length:maxPlanes},(_,i)=><polygon key={i}/>)}

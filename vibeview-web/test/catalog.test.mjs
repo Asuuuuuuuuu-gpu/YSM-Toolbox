@@ -4,6 +4,7 @@ import {Group,Vector3} from 'three';
 import {catalogCamera} from '../src/catalogCamera.ts';
 import {initialRuntime,runtime} from '../src/runtime.ts';
 import {catalogActions,catalogLabel,CatalogPreview} from '../src/catalog.ts';
+import {cardFileName,cardSampler,cardSeek,cardSequence,cardSource,cardTiming} from '../src/catalogTake.ts';
 import {mixBoneSamples,sampleLayers} from '../src/layers.ts';
 import {readFiles} from '../src/raw.ts';
 
@@ -41,6 +42,72 @@ test('a missing neck accessory never hides AllHead, and real bones are matched c
             assert.deepEqual(pose.bones.get('Head').scale,[1,1,1]);
             assert.deepEqual(pose.bones.get('neck')?.scale,hasAccessory?[0,0,0]:undefined);
         }
+    }
+});
+
+test('player controllers and GUI actions never borrow first-person arm clips, regardless of file order',async()=>{
+    const json=data=>new File([JSON.stringify(data)],'fixture.json');
+    for(const group of ['fp_arm','fp.arm']){
+        const animation={main:'body.json',arm:'arm.json',[group]:'first.json'};
+        const files=new Map([
+            ['ysm.json',json({properties:{preview_animation:'card'},files:{player:{
+                animation:group==='fp_arm'?animation:Object.fromEntries(Object.entries(animation).reverse()),
+                animation_controllers:['ctrl.json'],
+            }}})],
+            ['body.json',json({animations:{card:{loop:true},idle:{loop:true},
+                parallel2:{loop:true,bones:{Alt:{scale:'v.roaming.style == 1'}}}}})],
+            ['arm.json',json({animations:{sleeve:{loop:true,bones:{Cuff:{scale:0}}}}})],
+            ['first.json',json({animations:{parallel2:{loop:true},parallel7:{loop:true},hover:{},sleeve:{},other:{}}})],
+            ['ctrl.json',json({animation_controllers:{'player.parallel_0':{
+                states:{default:{animations:['parallel2','sleeve','other',group+'/other']}},
+            }}})],
+        ]);
+        const bundle=await readFiles(files),model=bundle.targets[0];
+        const source=cardSource(bundle);
+        assert.equal(source.actions.hover,'');
+        assert.equal(catalogActions(model,'other').base,'main/idle');
+        assert.equal(catalogActions(model,group+'/other').base,'main/idle');
+        const loaded=runtime(initialRuntime,{type:'target',target:model});
+        const game=runtime(loaded,{type:'simulate',scene:'idle',available:true});
+        const preview=new CatalogPreview(model,source.actions);
+        for(const state of [preview.sample(0,true,false),cardSampler(source,'base')(0),game]){
+            assert.deepEqual(state.pose.bones.get('Alt').scale,[0,0,0]);
+            assert.deepEqual(state.pose.bones.get('Cuff').scale,[0,0,0]);
+            assert(!state.layers.some(l=>l.key.startsWith(group+'/')));
+        }
+        const action=group+'/parallel2';
+        const manual=runtime(loaded,{type:'manual',action,clip:model.animations[action]});
+        assert.deepEqual(manual.layers.map(l=>l.key),[action]);
+    }
+});
+
+test('a bare wheel checkbox controls visibility without initializing other variables or defeating ??',async()=>{
+    const forms=[{type:'checkbox',value:'variable.mask'},{type:'range',value:'v.size'},
+        {type:'checkbox',value:'v.other > 0'}];
+    const bundle=await readFiles(new Map([
+        ['ysm.json',new File([JSON.stringify({properties:{extra_animation_buttons:[{id:'view',config_forms:forms}]},
+            files:{player:{animation:{main:'main.json'}}}})],'ysm.json')],
+        ['main.json',new File([JSON.stringify({animations:{idle:{loop:true},pre_parallel0:{loop:true,bones:{
+            Face:{scale:'(v.mask)'},Fallback:{scale:'v.mask ?? 2'},Body:{scale:'v.size'},Other:{scale:'v.other'},
+        }}}})],'main.json')],
+    ]));
+    const model=bundle.targets[0],action='main/idle';
+    const loaded=runtime(initialRuntime,{type:'target',target:model});
+    const game=runtime(loaded,{type:'simulate',scene:'idle',available:true});
+    const manual=runtime(loaded,{type:'manual',action,clip:model.animations[action]});
+    const check=({pose,values})=>{
+        assert.deepEqual(pose.bones.get('Face').scale,[0,0,0]);
+        assert.deepEqual(pose.bones.get('Fallback').scale,[2,2,2]);
+        assert(!pose.bones.has('Body') && !pose.bones.has('Other'));
+        assert(!values.has('v.mask') && !values.has('v.size'));
+    };
+    check(cardSampler(cardSource(bundle),'base')(0));
+    for(const state of [game,manual]){
+        check(state);
+        const on=runtime(state,state===game?{type:'config',program:bundle.wheel.buttons[0].forms[0].write,value:1}:
+            {type:'edit',name:'v.mask',value:1});
+        assert.deepEqual(on.pose.bones.get('Face').scale,[1,1,1]);
+        check(runtime(on,{type:'edit',name:'v.mask',value:null}));
     }
 });
 
@@ -110,6 +177,118 @@ const target={animations:{
     'main/focus':clip({scale:frame('1+query.anim_time')}),
 }};
 const create=()=>new CatalogPreview(target,catalogActions(target,'GUI'),true);
+
+test('a single catalog take starts on its own clock with the card layers, fallback and GUI angle',()=>{
+    const source=cardSource({name:'Test',targets:[target],previewAnimation:'GUI',catalog:{disableRotation:true}});
+    assert.deepEqual(source.choices.map(c=>[c.id,c.key,c.seconds]),[
+        ['base','show/GUI',4],['hover','main/hover',.5],['fade','main/hover_fadeout',.5],['focus','main/focus',4],
+    ]);
+    const base=cardSampler(source,'base'),hover=cardSampler(source,'hover');
+    const first=base(0);
+    assert.equal(first.values.get('query.body_y_rotation'),180);
+    assert.deepEqual(first.layers.map(x=>x.key),['main/pre_parallel0','show/GUI','main/parallel0']);
+    assert.equal(hover(0).hover,'main/hover');
+    assert.equal(cardSampler(source,'fade')(0).hover,'main/hover_fadeout');
+    assert.equal(cardSampler(source,'focus')(0).focus,'main/focus');
+    assert(!base(.1).values.has('v.h'));
+    assert.equal(cardSampler(source,'base')(0).age,0);
+    const idle=cardSource({targets:[{animations:{'main/idle':clip({},0)}}]});
+    assert.deepEqual(idle.choices.map(c=>[c.id,c.key,c.seconds]),[['base','main/idle',3]]);
+    assert.equal(cardFileName('a/b:*','focus'),'a_b__-选中.gif');
+});
+
+test('card scrubbing advances a distant timeline directly, yields during short warm-up and aborts stale seeks',async()=>{
+    const motion=clip({position:frame('query.anim_time',0,0)},2400);
+    motion.timeline=[{time:1100,programs:['v.mid=(v.mid??0)+1;']},{time:2400,programs:['v.done=1;']}];
+    const source=cardSource({targets:[{animations:{'main/idle':motion}}]});
+    const sample=cardSeek(source,'base',60);
+    const signal=new AbortController().signal;
+    const end=await sample(2400,0,signal);
+    assert.equal(end.age,2400);
+    assert.equal(end.values.get('v.mid'),1);
+    assert.equal(end.values.get('v.done'),1);
+    const stale=new AbortController();
+    const task=sample(3,0,stale.signal);
+    stale.abort();
+    const first=await sample(0,1,signal);
+    await assert.rejects(task,{name:'AbortError'});
+    assert.equal(first.age,0);
+    assert(!first.values.has('v.done'));
+    assert.equal((await sample(.75,1,signal)).age,.75);
+    await assert.rejects(sample(Infinity,1,signal),/时间无效/);
+});
+test('GIF timing rounds boundaries without a duplicate last frame or accumulating 24/30 fps drift',()=>{
+    assert.equal(cardTiming(.75,20).count,15);
+    for(const seconds of [.01,.25,.75,1,3.23,30])for(const fps of [12,20,24,30]){
+        const {count,step,delay}=cardTiming(seconds,fps);
+        const delays=Array.from({length:count},(_,i)=>delay(i));
+        assert(delays.every(value=>value>0 && value%10===0));
+        assert.equal(delays.reduce((a,b)=>a+b),Math.round(seconds*1000));
+        assert((count-1)*step<seconds);
+    }
+    for(const value of [0,-1,Infinity,NaN])assert.throws(()=>cardTiming(value,20));
+});
+
+test('holding samples the true endpoint, repeats keep their own clock and fade retains its last pose',()=>{
+    const source=cardSource({targets:[target],previewAnimation:'GUI'});
+    const timing=cardTiming(4,20);
+    const held=cardSequence(source,'base',timing,false);
+    held(0);
+    assert.equal(held(timing.count-1).age,4);
+    const repeat=cardSequence(source,'hover',timing,true);
+    repeat(0);
+    assert.equal(repeat(10).age,0);
+    const fade=cardSequence(source,'fade',timing,false);
+    fade(0);
+    const last=fade(12);
+    assert.equal(last.hover,'main/hover_fadeout');
+    assert.equal(fade(50),last);
+});
+
+function timedTake(duration){
+    const animations={};
+    for(const name of ['idle','hover','hover_fadeout','focus']){
+        const action=clip({position:frame('query.anim_time',0,0)},duration);
+        action.timeline=[{time:0,programs:[`v.${name}_start=(v.${name}_start??0)+1;`]},
+            {time:duration,programs:[`v.${name}_end=(v.${name}_end??0)+1;`]}];
+        animations['main/'+name]=action;
+    }
+    return cardSource({targets:[{id:'player',animations}]});
+}
+for(const {id,key} of timedTake(.1).choices)test('one-frame held GIF samples the endpoint of '+id,()=>{
+    const source=timedTake(.1),timing=cardTiming(.1,12);
+    assert.equal(timing.count,1);
+    const held=cardSequence(source,id,timing,false);
+    const end=held(0);
+    assert.equal(end.age,.1);
+    assert.equal(end.layers.find(l=>l.key===key).track.entered,0);
+    assert.equal(end.values.get('v.'+key.slice(5)+'_start'),1);
+    assert.equal(end.values.get('v.'+key.slice(5)+'_end'),1);
+    assert.equal(held(0),end);
+    const loop=cardSequence(source,id,timing,true)(0);
+    assert.equal(loop.age,0);
+    assert(!loop.values.has('v.'+key.slice(5)+'_end'));
+});
+
+test('fade renders its event at the true endpoint once and freezes, loops use a fresh falling edge',()=>{
+    const source=timedTake(.75),timing=cardTiming(1.5,20);
+    const held=cardSequence(source,'fade',timing,false);
+    const frames=Array.from({length:timing.count},(_,i)=>held(i));
+    const end=frames.at(-1);
+    assert.equal(end.age,.75);
+    assert.equal(end.hover,'main/hover_fadeout');
+    assert.equal(end.values.get('v.hover_fadeout_end'),1);
+    assert.equal(end.values.get('v.hover_fadeout_start'),1);
+    assert.equal(end.pose.bones.get('Head').position[0],.75);
+    assert.equal(end,frames[15]);
+    const loop=cardSequence(source,'fade',timing,true);
+    for(let i=0;i<timing.count;i++){
+        const frame=loop(i);
+        assert.equal(frame.values.get('v.hover_fadeout_start'),1);
+        assert(!frame.values.has('v.hover_fadeout_end'));
+        assert(Math.abs(frame.age-(i%15)/20)<1e-9);
+    }
+});
 
 test('names on catalog art consume Minecraft color and style codes without printing or measuring them',()=>{
     const label=catalogLabel('\u00a77\u00a7l-Eku-\u00a7dRiru\u00a7r模型');

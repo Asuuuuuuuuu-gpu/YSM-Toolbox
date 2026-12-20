@@ -8,6 +8,8 @@ import {previewAssets} from './modelDefaults';
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {axisPosition,mouseActions,type Axis} from './cameraAxes';
+import {defaults,dragAction,dragBindings,type Bindings,type PointerMode} from './bindings';
+import {defaultPreview,gpuLabel,nextDraw,rendering,type PreviewSettings} from './previewSettings';
 import type {BonePose} from './layers';
 import {collapsedQuad, cubeSurface, fullUv, inspectTexture, sharedInteriorFaces,
     type FaceTexture, type InspectTexture, type JoinedFace} from './faces';
@@ -16,6 +18,10 @@ import type {Motion,Point} from './physics';
 import {isHead,pointerAngles,type HeadAngles} from './look';
 import {SpeedLines} from './speedLines';
 import {RigidBatches} from './rigidBatch';
+import {boneParents} from './boneHierarchy';
+import {PoseEditor} from './poseEditor';
+import {PoseOverlay} from './poseOverlay';
+import {LastDraw,type CaptureCamera,type CaptureStream} from './capture';
 
 const rad=Math.PI/180;
 const fitDirection=new T.Vector3(.16,.12,-1).normalize();
@@ -89,7 +95,8 @@ export class Viewport {
     private static catalogRenderer?:T.WebGLRenderer;
     private static mountedCards=0;
     readonly cardCanvas?:HTMLCanvasElement;
-    static card(){return new Viewport(undefined,true)}
+    private static catalogKey='';
+    static card(preview=defaultPreview,gpuFallback?:()=>void){return new Viewport(undefined,true,preview,gpuFallback)}
     readonly camera = new T.PerspectiveCamera(35, 1, .1, 40);
     readonly scene = new T.Scene();
     readonly controls: OrbitControls;
@@ -156,12 +163,90 @@ export class Viewport {
     private ground = Infinity;
     private gridSpan = 5;
     private rig?:JoltSession;
+    private overlay?:PoseOverlay;
+    private unsubscribePose?:()=>void;
+    freezePose(){
+        return new PoseEditor(this.bones,this.nodes,this.model.position,this.radius*2);
+    }
+    editPose(editor?:PoseEditor){
+        if(this.overlay?.editor===editor)return;
+        this.releaseGrab();
+        this.unsubscribePose?.();
+        this.unsubscribePose=undefined;
+        this.overlay?.dispose();
+        this.overlay=undefined;
+        this.controls.enabled=true;
+        this.controls.touches.ONE=editor?T.TOUCH.PAN:T.TOUCH.ROTATE;
+        this.controls.touches.TWO=editor?T.TOUCH.DOLLY_ROTATE:T.TOUCH.DOLLY_PAN;
+        if(editor){
+            if(this.streaks)this.streaks.mesh.visible=false;
+            this.overlay=new PoseOverlay(editor,this.renderer.domElement,this.camera);
+            this.unsubscribePose=editor.subscribe(this.displayEdit);
+            this.displayEdit();
+        }else{
+            this.updatePartVisibility();
+            this.invalidate();
+        }
+    }
+    private updatePartVisibility(){
+        const hidden=this.overlay?.editor.hidden.model;
+        for(const [key,node] of this.nodes){
+            const visible=!hidden?.has(key) && this.tints.get(key)?.alpha!==0;
+            for(const mesh of node.children)if(mesh instanceof T.Mesh && mesh.userData.baseMaterial)mesh.visible=visible;
+        }
+    }
+    private displayEdit=()=>{
+        const editor=this.overlay?.editor;
+        if(!editor)return;
+        this.model.position.copy(editor.root.position);
+        for(const [key,node] of this.nodes){
+            const value=editor.nodes.get(key);
+            if(!value)continue;
+            node.position.copy(value.position);
+            node.quaternion.copy(value.quaternion);
+            node.scale.copy(value.scale);
+            node.visible=value.visible;
+        }
+        this.updatePartVisibility();
+        this.refreshBounds();
+    };
+    get physicsResults(){return this.rig?.completed}
+    drawCount=0;
+    private readonly lastFrame=new LastDraw();
+    private readonly captures=new Set<{draw:()=>void;close:()=>void}>();
+    captureFrame(){return this.lastFrame.capture(this.renderer,this.grid)}
+    captureCamera(){return this.lastFrame.cameraCopy()}
+    captureStream():CaptureStream{return this.lastFrame.capture(this.renderer,this.grid,true)}
+    onPresented(draw:()=>void,close:()=>void){
+        const handle={draw,close};
+        this.captures.add(handle);
+        return ()=>{this.captures.delete(handle)};
+    }
+    applyCaptureCamera(camera:CaptureCamera){
+        if(!(camera.view instanceof T.PerspectiveCamera))return;
+        this.autoFrame=false;
+        this.camera.position.copy(camera.view.position);
+        this.controls.target.copy(camera.target);
+        this.controls.update();
+    }
+    // The private clip sampler has no RAF, host or physics session. Settle
+    // its transforms directly instead of drawing an extra low-res frame.
+    prepareCapture(){
+        if(this.resize || this.cardCanvas)throw Error('单动画取景需要独立视口');
+        this.scene.updateMatrixWorld(true);
+        this.rememberFrame(this.camera);
+    }
+    private rememberFrame(camera:T.PerspectiveCamera|T.OrthographicCamera){
+        this.lastFrame.record(this.renderer,this.model,camera,this.controls,this.lighting.value,
+            this.center,this.radius,this.gridSpan,this.grid,this.streaks?.mesh);
+        for(const capture of this.captures)capture.draw();
+    }
     startJolt(config:NonNullable<Target['physics']>,report:(status:JoltStatus)=>void,game:boolean){
         if(!hasJolt)return;
         const session=this.rig=new JoltSession(this.model,this.nodes,this.bones,config,report,game,openPhysics,commit=>{
             // While playing the next sample composes the last completed step.
             // A final reply can also arrive after the user presses Pause.
-            if(!this.step){commit();this.refreshBounds()}
+            if(!this.step && !this.overlay){commit();this.refreshBounds()}
         });
         return ()=>{
             session.dispose();
@@ -178,6 +263,14 @@ export class Viewport {
     private poseLift=0;
     private grab?: {id:number; x:number; y:number; width:number; height:number; start:T.Vector3; right:T.Vector3; up:T.Vector3};
     private pointerGoal?:Point;
+    private bindings=dragBindings(defaults,'viewer');
+    private wheelScale=1;
+    private sideDrag?:{id:number;action:'pan'|'orbit'|'zoom';x:number;y:number};
+    setInput(bindings:Bindings,mode:PointerMode,wheelScale:number){
+        this.bindings=dragBindings(bindings,mode);
+        this.wheelScale=wheelScale;
+    }
+    private wheel=()=>{this.controls.zoomSpeed=this.wheelScale};
 
     takeDragGoal() {
         const goal=this.pointerGoal;
@@ -186,8 +279,33 @@ export class Viewport {
     }
 
     private beginGrab=(event:PointerEvent)=>{
-        if(event.pointerType!=='touch')this.controls.mouseButtons=mouseActions(event);
-        if(!this.physics || !event.isPrimary || event.button!==0 || this.grab || this.bounds.isEmpty())return;
+        this.controls.zoomSpeed=1;
+        if(this.overlay && (this.overlay.dragging || (event.isPrimary &&
+            (event.pointerType==='touch' || dragAction(this.bindings,event)==='pan')
+            && this.overlay.down(event,this.bindings.pan==='Mouse'+event.button)))){
+            event.stopImmediatePropagation();
+            event.preventDefault();
+            this.controls.enabled=false;
+            return;
+        }
+        if(event.pointerType!=='touch'){
+            const action=dragAction(this.bindings,event);
+            if(!action){event.stopImmediatePropagation();return}
+            if(action!=='pan'||!this.physics||this.overlay){
+                if(event.button>2){
+                    // OrbitControls only handles three mouse buttons.
+                    event.preventDefault();event.stopImmediatePropagation();
+                    this.sideDrag={id:event.pointerId,action,x:event.clientX,y:event.clientY};
+                    this.renderer.domElement.setPointerCapture(event.pointerId);
+                    return;
+                }
+                const mapping=mouseActions(event);
+                const button=action==='pan'?mapping.LEFT:action==='orbit'?mapping.RIGHT:mapping.MIDDLE;
+                this.controls.mouseButtons={LEFT:button,MIDDLE:button,RIGHT:button};
+                return;
+            }
+        }
+        if(this.overlay || !this.physics || !event.isPrimary || this.grab || this.bounds.isEmpty())return;
         const canvas=this.renderer.domElement;
         const rect=canvas.getBoundingClientRect();
         if(!rect.width || !rect.height)return;
@@ -215,6 +333,25 @@ export class Viewport {
     };
 
     private moveGrab=(event:PointerEvent)=>{
+        this.overlay?.move(event);
+        if(this.overlay?.dragging)return;
+        const drag=this.sideDrag;
+        if(drag?.id===event.pointerId){
+            const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+            drag.x=event.clientX;drag.y=event.clientY;
+            const height=Math.max(this.renderer.domElement.clientHeight,1);
+            if(drag.action==='orbit')return this.orbit(dx*2*Math.PI/height,dy*2*Math.PI/height);
+            this.autoFrame=false;
+            const {target,minDistance,maxDistance}=this.controls;
+            const offset=this.camera.position.clone().sub(target),distance=offset.length();
+            if(drag.action==='pan'){
+                const shift=new T.Vector3(-dx,dy,0).applyQuaternion(this.camera.quaternion)
+                    .multiplyScalar(2*distance*Math.tan(this.camera.fov*rad/2)/height);
+                this.camera.position.add(shift);target.add(shift);
+            }else this.camera.position.copy(target).add(offset.setLength(T.MathUtils.clamp(distance*Math.exp(.005*dy),minDistance,maxDistance)));
+            this.controls.update();
+            return;
+        }
         const grab=this.grab;
         if(!grab || grab.id!==event.pointerId)return;
         const point=grab.start.clone()
@@ -228,7 +365,19 @@ export class Viewport {
         this.pointerGoal=point.toArray();
     };
 
+    private cancelPoseDrag=(event:KeyboardEvent)=>{
+        if(event.key!=='Escape'||!this.overlay?.dragging)return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        this.releaseGrab();
+    };
     private releaseGrab=(event?:Event)=>{
+        if(this.overlay?.release(event))this.controls.enabled=true;
+        if(this.sideDrag && (!event || !('pointerId' in event) || event.pointerId===this.sideDrag.id)){
+            const {id}=this.sideDrag,canvas=this.renderer.domElement;
+            this.sideDrag=undefined;
+            if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
+        }
         if(!this.grab || (event && 'pointerId' in event && event.pointerId!==this.grab.id))return;
         const canvas=this.renderer.domElement;
         const {id}=this.grab;
@@ -262,6 +411,18 @@ export class Viewport {
     private step?:(delta:number)=>void;
     private scheduled?:number;
     private lastTime=0;
+    private lastDraw=0;
+    private deadline=0;
+    private drawRate=0;
+    private scale=1;
+    setQuality(rate:number,scale:number){
+        this.drawRate=rate;this.deadline=0;
+        if(this.scale!==scale){
+            this.scale=scale;
+            this.renderer.setPixelRatio(Math.min(devicePixelRatio,2)*scale);
+            this.invalidate();
+        }
+    }
     private invalidate=()=>{
         if(!this.resize || this.scheduled!==undefined || document.hidden)return;
         this.scheduled=requestAnimationFrame(this.draw);
@@ -269,9 +430,22 @@ export class Viewport {
     private draw=(time:number)=>{
         const dt=Math.max(0,(time-this.lastTime)/1000);
         this.lastTime=time;
-        if(dt>0)this.step?.(dt);
+        if(dt>0 && !this.overlay)this.step?.(dt);
         this.updateClipPlanes(dt);
-        this.renderer.render(this.scene,this.camera);
+        // Never drop a simulation tick, input or sound to cap display FPS.
+        if(!this.step || !this.drawRate || time+.5>=this.deadline){
+            this.renderer.render(this.scene,this.camera);
+            this.rememberFrame(this.camera);
+            this.overlay?.draw();
+            this.drawCount++;
+            if(this.lastDraw && this.step){
+                const interval=time-this.lastDraw;
+                rendering.frameMs=rendering.frameMs?rendering.frameMs*.9+interval*.1:interval;
+            }
+            rendering.calls=this.renderer.info.render.calls;
+            this.lastDraw=time;
+            this.deadline=nextDraw(time,this.deadline,this.drawRate);
+        }
         this.scheduled=undefined;
         if(this.step)this.invalidate();
     };
@@ -279,17 +453,42 @@ export class Viewport {
         if(this.scheduled!==undefined)cancelAnimationFrame(this.scheduled);
         this.scheduled=undefined;
         this.lastTime=performance.now();
+        this.lastDraw=this.deadline=0;
         this.invalidate();
     };
     play(step:(delta:number)=>void){
         this.lastTime=performance.now();
+        this.lastDraw=this.deadline=0;
         this.step=step;
         this.invalidate();
-        return ()=>{if(this.step===step)this.step=undefined};
+        return ()=>{if(this.step===step){this.step=undefined;this.invalidate()}};
     }
 
-    constructor(host?: HTMLElement,card=false) {
-        const renderer=()=>new T.WebGLRenderer({antialias:true,alpha:true,reversedDepthBuffer:true});
+    constructor(host?: HTMLElement,card=false,preview:PreviewSettings=defaultPreview,gpuFallback?:()=>void) {
+        const renderer=()=>{
+            const create=(powerPreference:WebGLPowerPreference)=>new T.WebGLRenderer({
+                powerPreference,antialias:preview.antialias,alpha:true,reversedDepthBuffer:true,
+            });
+            let result:T.WebGLRenderer,fallback=false;
+            try{result=create(preview.gpu)}catch(error){
+                if(preview.gpu==='default')throw error;
+                result=create('default');fallback=true;
+            }
+            if(card||host){
+                rendering[card?'gallery':'detail']=gpuLabel(result.getContext());
+                if(preview.gpu==='high-performance')rendering.fallback=fallback;
+                if(fallback)gpuFallback?.();
+                if(host)rendering.frameMs=rendering.calls=undefined;
+            }
+            return result;
+        };
+        const key=preview.gpu+'-'+preview.antialias;
+        if(card && Viewport.catalogKey!==key && !Viewport.mountedCards){
+            Viewport.catalogRenderer?.dispose();
+            Viewport.catalogRenderer?.forceContextLoss();
+            Viewport.catalogRenderer=undefined;
+            Viewport.catalogKey=key;
+        }
         this.renderer=card?(Viewport.catalogRenderer??=renderer()):renderer();
         if(card){
             this.cardCanvas=document.createElement('canvas');
@@ -315,13 +514,17 @@ export class Viewport {
         this.camera.position.set(1.3, 1.3, -3);
         this.controls.target.set(0, .8, 0);
         if (!host) return;
+        this.scale=preview.scale;
+        this.drawRate=preview.detailRate;
         const canvas=this.renderer.domElement;
+        canvas.addEventListener('wheel',this.wheel,true);
         canvas.addEventListener('pointerdown',this.beginGrab,true);
         canvas.addEventListener('pointermove',this.moveGrab);
         canvas.addEventListener('pointerup',this.releaseGrab);
         canvas.addEventListener('pointercancel',this.releaseGrab);
         canvas.addEventListener('lostpointercapture',this.releaseGrab);
         window.addEventListener('blur',this.releaseGrab);
+        window.addEventListener('keydown',this.cancelPoseDrag,true);
         // A click to focus the keyboard also starts OrbitControls. Only a
         // change during a gesture should turn off automatic framing.
         let navigating=false;
@@ -331,9 +534,10 @@ export class Viewport {
             this.invalidate();
         });
         this.controls.addEventListener('end',()=>{navigating=false});
+        let framedWidth=0,framedHeight=0;
         const resize=()=>{
             if(!host.clientWidth||!host.clientHeight)return;
-            this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+            this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2)*this.scale);
             // The whole grid remains visible behind the floating tools. CSS reserves
             // space for them in the initial fit without resizing the drawing surface.
             const w=host.clientWidth,h=host.clientHeight;
@@ -347,7 +551,11 @@ export class Viewport {
             this.camera.aspect=w/h;
             if(right||bottom!==top)this.camera.setViewOffset(w,h,right/2,(bottom-top)/2,w,h);
             else this.camera.clearViewOffset();
-            if(this.autoFrame)this.fit();
+            // Fractional footer changes can notify ResizeObserver without
+            // changing either canvas dimension. Do not refit a paused pose.
+            if(this.autoFrame && !this.overlay && (w!==framedWidth || h!==framedHeight))this.fit();
+            framedWidth=w;
+            framedHeight=h;
             this.invalidate();
         };
         this.resize = new ResizeObserver(resize);
@@ -375,11 +583,20 @@ export class Viewport {
         }
     }
 
-    mountCard(host:HTMLElement,catalog?:Bundle['catalog']) {
+    cardFrame(scale:number,catalog?:Bundle['catalog'],capture=!!this.cardCanvas) {
         // Fitting a posed bounding box would cancel authored offsets/zoom.
         const camera=catalogCamera(this.model,catalog);
         this.grid.visible=false;
-        this.renderer.setSize(52*5,70*5,false);
+        this.renderer.setSize(52*scale,70*scale,false);
+        return ()=>{
+            this.renderer.render(this.scene,camera);
+            if(capture)this.rememberFrame(camera);
+            return this.renderer.domElement;
+        };
+    }
+
+    mountCard(host:HTMLElement,catalog?:Bundle['catalog']) {
+        const draw=this.cardFrame(5,catalog);
         const canvas=this.cardCanvas;
         if(!canvas)throw Error('请从总览渲染器创建卡片');
         canvas.width=260;canvas.height=350;
@@ -388,8 +605,7 @@ export class Viewport {
         display.globalCompositeOperation='copy';
         host.appendChild(canvas);
         return ()=>{
-            this.renderer.render(this.scene,camera);
-            display.drawImage(this.renderer.domElement,0,0);
+            display.drawImage(draw(),0,0);
         };
     }
 
@@ -456,6 +672,9 @@ export class Viewport {
     }
 
     private clearMeshes() {
+        for(const capture of this.captures)capture.close();
+        this.captures.clear();
+        this.lastFrame.clear();
         this.batches.clear();
         for (const node of this.nodes.values()) {
             for (const child of [...node.children]) {
@@ -482,13 +701,14 @@ export class Viewport {
         this.model.clear();
         this.nodes.clear();
         this.heads=[];
+        this.bones = [];
+        const parents=boneParents(bones);
         this.bones = bones;
         this.forceCulling = forceCulling;
-        const specs = new Map(bones.map(b => [b.name, b]));
         for (const bone of bones) {
             const node = new T.Group();
             node.position.fromArray(bone.pivot.length ? bone.pivot : [0, 0, 0]);
-            const parent = specs.get(bone.parent);
+            const parent = parents.get(bone.name);
             if (parent?.pivot.length) node.position.sub(new T.Vector3().fromArray(parent.pivot));
             node.rotation.set(bone.rotation[0] || 0, bone.rotation[1] || 0, bone.rotation[2] || 0, 'ZYX');
             node.userData.base = node.position.clone();
@@ -496,7 +716,10 @@ export class Viewport {
             this.nodes.set(bone.name, node);
             if(isHead(bone.name))this.heads.push(node);
         }
-        for (const bone of bones) (this.nodes.get(bone.parent) ?? this.model).add(this.nodes.get(bone.name)!);
+        for(const [name,parent] of parents){
+            const group=parent?this.nodes.get(parent.name)!:this.model;
+            group.add(this.nodes.get(name)!);
+        }
         this.buildMeshes();
     }
 
@@ -544,6 +767,7 @@ export class Viewport {
         }
         this.batches.build(this.scene,groups,this.renderer.capabilities.maxTextureSize);
         this.applyEffects(this.tints,this.light);
+        if(this.overlay)this.updatePartVisibility();
         if(!this.cardCanvas)this.refreshBounds();
     }
 
@@ -552,7 +776,7 @@ export class Viewport {
         this.model.updateMatrixWorld(true);
         // A refit while lying down must still leave room to stand up. Only
         // use the bind matrices for measurement, never for the rendered pose.
-        if(fitting && this.prone){
+        if(fitting && this.prone && !this.overlay){
             this.model.traverse(object=>{
                 if(object===this.model)return;
                 const {angles,base}=object.userData;
@@ -571,7 +795,7 @@ export class Viewport {
         // A prone clip can rotate around a pivot below the standing feet.
         // Ground the visible geometry without changing Molang or Jolt coordinates.
         let correction=0;
-        if(!fitting && this.travel && (this.prone||this.poseLift) && Number.isFinite(this.ground)){
+        if(!this.overlay && !fitting && this.travel && (this.prone||this.poseLift) && Number.isFinite(this.ground)){
             const base=this.travel[1]*this.travelScale;
             const applied=this.model.position.y-base;
             // Correct the pose itself, preserving the independent hover and dive offsets.
@@ -605,7 +829,7 @@ export class Viewport {
 
     private updateClipPlanes(dt:number) {
         this.camera.getWorldDirection(this.cameraDirection);
-        if(this.autoFrame && this.travel && this.fitDistance && !this.bounds.isEmpty())this.reservePoseSpace(dt);
+        if(!this.overlay && this.autoFrame && this.travel && this.fitDistance && !this.bounds.isEmpty())this.reservePoseSpace(dt);
         const depth = this.cameraDirection.dot(this.center) - this.cameraDirection.dot(this.camera.position);
         const near = Math.max(this.radius * .003, depth - this.radius * 1.1);
         const far = Math.max(near * 2, depth + this.radius * 1.1 + this.gridSpan);
@@ -623,7 +847,8 @@ export class Viewport {
             this.streaks=new SpeedLines();
             this.scene.add(this.streaks.mesh);
         }
-        this.streaks.update(velocity,clock,this.center,this.travelScale,this.camera.getWorldDirection(this.cameraDirection));
+        this.streaks.update(velocity,clock,this.center,this.travelScale,this.camera,
+            this.renderer.domElement.height/this.renderer.getPixelRatio());
     }
 
     pointerLook(x:number,y:number):HeadAngles|undefined {
@@ -657,12 +882,36 @@ export class Viewport {
     }
 
     cameraState() {
-        return {position:this.camera.position.clone(),target:this.controls.target.clone(),auto:this.autoFrame};
+        // On a tab switch the DOM may already be hidden. The renderer still
+        // knows the CSS size of the last visible frame, independent of DPR.
+        const pose=this.overlay&&{
+            id:this.overlay.editor.root.uuid,size:this.renderer.getSize(new T.Vector2()),
+            width:this.availableWidth,height:this.availableHeight,
+            ground:this.ground,gridSpan:this.gridSpan,gridPosition:this.grid.position.clone(),
+            fitDistance:this.fitDistance,travelScale:this.travelScale,
+            minDistance:this.controls.minDistance,maxDistance:this.controls.maxDistance
+        };
+        return {position:this.camera.position.clone(),target:this.controls.target.clone(),auto:this.autoFrame,pose};
     }
 
     restoreCamera(state:ReturnType<Viewport['cameraState']>) {
         this.autoFrame=state.auto;
-        if(state.auto){this.fit();return}
+        const {pose}=state;
+        // Fitting the edited bounds would move the whole image when just
+        // one arm was posed. Reuse the reference floor and framing only for
+        // this edit at the same layout. Explicit fit and resized tabs still
+        // measure the current model through the regular camera path.
+        if(pose&&pose.id===this.overlay?.editor.root.uuid
+            &&pose.size.equals(this.renderer.getSize(new T.Vector2()))
+            &&pose.width===this.availableWidth&&pose.height===this.availableHeight){
+            this.ground=pose.ground;
+            this.setGridSpan(pose.gridSpan);
+            this.grid.position.copy(pose.gridPosition);
+            this.fitDistance=pose.fitDistance;
+            this.travelScale=pose.travelScale;
+            this.controls.minDistance=pose.minDistance;
+            this.controls.maxDistance=pose.maxDistance;
+        }else if(state.auto){this.fit();return}
         this.camera.position.copy(state.position);
         this.controls.target.copy(state.target);
         this.controls.update();
@@ -672,28 +921,33 @@ export class Viewport {
         if(this.autoFrame)this.fit();
     }
 
+    private setGridSpan(span:number){
+        this.gridSpan=span;
+        this.grid.material.uniforms.count.value=span/2**Math.round(Math.log2(span/32));
+        this.grid.scale.setScalar(span);
+    }
+
     fit() {
         this.autoFrame=true;
         // Measure a player at rest, even when resizing or refitting mid-jump.
         // The camera and the grid must not follow the spring.
-        if(this.travel)this.model.position.set(0,0,0);
+        const moving=this.travel && !this.overlay;
+        if(moving)this.model.position.set(0,0,0);
         this.refreshBounds(true);
         if (this.bounds.isEmpty()){
-            if(this.travel)this.setMotion(undefined,this.travel,this.prone);
+            if(moving)this.setMotion(undefined,this.travel,this.prone);
             return;
         }
         this.ground = this.bounds.min.y;
-        this.gridSpan = this.radius * 5;
-        this.grid.material.uniforms.count.value=this.gridSpan/2**Math.round(Math.log2(this.gridSpan/32));
-        this.grid.scale.setScalar(this.gridSpan);
+        this.setGridSpan(this.radius*5);
         this.grid.position.set(this.center.x, this.ground - this.gridSpan * .001, this.center.z);
         // Keep space for forward travel and accessories that lag behind an
         // ascent or descent, without chasing the moving model with the camera.
-        const halfHeight=Math.tan(this.camera.fov*rad/2)*(this.travel ? .65 : .80);
+        const halfHeight=Math.tan(this.camera.fov*rad/2)*(moving ? .65 : .80);
         const distance=this.frameDistance(this.center,halfHeight);
         this.travelScale=Math.min(this.size.y,1.4*distance*halfHeight*this.camera.aspect*this.availableWidth);
         this.controls.target.copy(this.center);
-        if(this.travel){
+        if(moving){
             this.controls.target.y+=this.travelScale*.05;
             this.setMotion(undefined,this.travel,this.prone);
             this.refreshBounds();
@@ -756,6 +1010,7 @@ export class Viewport {
     }
 
     poseFrame(frame:PoseFrame,clock=frame.clock,position?:readonly number[],head?:HeadAngles){
+        if(this.overlay){this.displayEdit();return}
         const bind=newPose();
         this.applyPose(name=>frame.bones.get(name)??bind,clock,position,head);
     }
@@ -782,6 +1037,7 @@ export class Viewport {
     }
 
     dispose() {
+        this.editPose(undefined);
         if(this.scheduled!==undefined)cancelAnimationFrame(this.scheduled);
         this.step=undefined;
         document.removeEventListener('visibilitychange',this.visibility);
@@ -790,9 +1046,11 @@ export class Viewport {
         this.textureVersion++;
         this.releaseGrab();
         window.removeEventListener('blur',this.releaseGrab);
+        window.removeEventListener('keydown',this.cancelPoseDrag,true);
         const canvas=this.renderer.domElement;
         canvas.removeEventListener('webglcontextrestored',this.invalidate);
         canvas.removeEventListener('pointerdown',this.beginGrab,true);
+        canvas.removeEventListener('wheel',this.wheel,true);
         canvas.removeEventListener('pointermove',this.moveGrab);
         canvas.removeEventListener('pointerup',this.releaseGrab);
         canvas.removeEventListener('pointercancel',this.releaseGrab);

@@ -76,6 +76,14 @@ test('absolute pivot uses parent rotation and translation from the last complete
     assert.equal(execute("ysm.bone_pivot_abs('missing').z",0,values,false),0);
 });
 
+test('an unnamed child must not move the root in absolute pivot queries',()=>{
+    const bones=new Map([['body',{name:'body',parent:'',pivot:[0,1,0],rotation:[0,0,0]}],
+        ['',{name:'',parent:'body',pivot:[0,2,0],rotation:[0,0,0]}]]);
+    const previous=new Map([['',{rotation:[0,0,0],position:[7,9,11],scale:[1,1,1]}]]);
+    const values=Object.assign(new Map(),{host:{bones,previous}});
+    assert.equal(execute("ysm.bone_pivot_abs('body').y",0,values,false),16);
+});
+
 test('target roles survive raw import, vehicle has main, movement and passenger layers',async()=>{
     const manifest={properties:{origin_ver:'2.3.0'},files:{player:{},vehicles:{boat:{}},projectiles:{test:{}}}};
     const bundle=await readFiles(new Map([['ysm.json',new File([JSON.stringify(manifest)],'ysm.json')]]));

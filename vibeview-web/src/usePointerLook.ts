@@ -2,7 +2,7 @@ import {useLayoutEffect,useRef,type RefObject} from 'react';
 import type {HeadAngles} from './look';
 import type {Viewport} from './scene';
 
-export function usePointerLook(view:RefObject<Viewport|null>,enabled:boolean){
+export function usePointerLook(view:RefObject<Viewport|null>,enabled:boolean,contextKey:string){
     const target=useRef<HeadAngles>(undefined);
     useLayoutEffect(()=>{
         const viewport=view.current;
@@ -40,6 +40,6 @@ export function usePointerLook(view:RefObject<Viewport|null>,enabled:boolean){
         window.addEventListener('blur',reset,options);
         document.addEventListener('visibilitychange',reset,options);
         return ()=>{events.abort();reset()};
-    },[view,enabled]);
+    },[view,enabled,contextKey]);
     return target;
 }

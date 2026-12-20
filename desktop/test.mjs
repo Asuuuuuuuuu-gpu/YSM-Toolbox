@@ -34,6 +34,7 @@ for(let n=1;n<=rounds;n++){
     }
     const report=JSON.parse(text(join(cwd,'selftest.json')));
     assert(report.ok,'宿主自检失败');
+    assert(!existsSync(join(profile,'last-ui-error.log')),'正常桌面自检期间记录了界面无响应');
     if(registration)assert(report.registered && report.preview,'目录授权或预览失败');
     if(n===2)assert(report.restored,'设置未恢复');
     if(n===3){

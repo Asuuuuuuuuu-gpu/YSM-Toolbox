@@ -23,6 +23,7 @@ export interface Layer {
     applied?:boolean;
     finished?:boolean;
     weight?:number;
+    gain?:number;
     endingAt?:number;
     released?:boolean;
     key:string;
@@ -94,10 +95,10 @@ export function visible(layer:Layer,elapsed:number,state:State) {
 export function sampleLayers(layers:Layer[],time:number,parallelTime:number,state:State) {
     return layers.flatMap(layer=>{
         const elapsed=layerElapsed(layer,time,parallelTime);
-        if(!visible(layer,elapsed,state))return [];
+        if(!visible(layer,elapsed,state) || layer.gain===0)return [];
         const local=localTime(layer,elapsed);
         const weight=layer.weight??(layer.clip.blendWeight==null?1:evaluateNumber(layer.clip.blendWeight,local,state));
-        return weight===undefined?[]:[{...layer,time:local,weight:Math.max(0,weight)}];
+        return weight===undefined?[]:[{...layer,time:local,weight:Math.max(0,weight)*(layer.gain??1)}];
     });
 }
 

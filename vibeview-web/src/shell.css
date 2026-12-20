@@ -7,7 +7,9 @@ main[data-landing=false]>[role=tabpanel] { padding-top:var(--tab-height) }
   border-right:1px solid var(--fine); background:var(--field);
 }
 .topbar button { padding:0; border:0; background:none; color:inherit; display:inline-flex; align-items:center; justify-content:center }
-.wordmark { flex:none; width:var(--rail-key); height:var(--rail-key); margin-bottom:14px }
+.wordmark { flex:none; width:var(--rail-key); height:var(--rail-key); margin-bottom:5px }
+.topbar .rail-toggle,.rail-caption { display:none }
+.topbar .rail-toggle:hover { background:var(--ground); color:var(--signal) }
 .wordmark .toolbox-mark { width:21px }
 .tab-group { width:100%; flex:none }
 .tab-group>.tab { justify-content:center; padding:0; border:0 }
@@ -39,6 +41,25 @@ main[data-landing=false]>[role=tabpanel] { padding-top:var(--tab-height) }
 .quick-actions { display:flex; flex:1; flex-direction:column; gap:6px }
 .quick-actions>button { width:var(--rail-key); height:var(--rail-key); color:var(--sub) }
 .quick-actions .art-guide,.quick-actions:not(:has(.art-guide)) .theme { margin-top:auto }
+.quick-actions .art-guide,.quick-actions:not(:has(.art-guide)) .theme { position:relative }
+.quick-actions .art-guide::before,.quick-actions:not(:has(.art-guide)) .theme::before {
+  content:''; position:absolute; bottom:calc(100% + 7px); left:12%; right:12%; height:1px; background:var(--line);
+}
+.topbar .quick-actions>button:focus-visible,.topbar .quick-actions>button:hover { color:var(--signal); background:var(--soft) }
+@media(min-width:1140px) and (min-height:520px) {
+  .topbar .rail-toggle { display:inline-flex; width:var(--rail-key); height:var(--rail-key); color:var(--sub) }
+  main[data-rail=open] { --rail:136px; --rail-key:40px }
+  [data-rail=open] .topbar .rail-toggle .icon { transform:scaleX(-1) }
+  [data-rail=open] .quick-actions { width:100%; align-items:center; gap:5px }
+  [data-rail=open] .topbar :is(.rail-toggle,.wordmark,.quick-actions>button,.tab-group>.tab>[role=tab]) {
+    justify-content:flex-start; width:calc(100% - 12px); gap:11px; padding-left:10px; font-size:13px;
+  }
+  [data-rail=open] .rail-caption,[data-rail=open] .tab-group>.tab [role=tab] span { display:block }
+  [data-rail=open] .wordmark { font-weight:650; letter-spacing:1px }
+  [data-rail=open] .topbar .wordmark .rail-caption { font-size:16px }
+  [data-rail=open] .tab-group>.tab { justify-content:center }
+  [data-rail=open] .quick-actions>button::before { left:6%; right:6% }
+}
 :is(.tab-group>.tab,.quick-actions>button) .icon { width:20px; height:20px; stroke-width:1.75 }
 .start,.library { flex:1; min-height:0; display:flex; flex-direction:column; position:relative; isolation:isolate }
 

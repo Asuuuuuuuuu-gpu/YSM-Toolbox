@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {MOUSE,Quaternion,Vector3} from 'three';
+import {MOUSE,PerspectiveCamera,Quaternion,Vector3} from 'three';
 import {axisPoints,axisPosition,mouseActions} from '../src/cameraAxes.ts';
 import {advanceLook,centerLook,isHead,pointerAngles} from '../src/look.ts';
 import {initialRuntime,runtime} from '../src/runtime.ts';
@@ -113,32 +113,88 @@ test('axis selection retains a panned target and zoom, flips and stays accessibl
     }
 });
 
-test('movement streaks trail the player on all axes, taper, scale with speed and stop at rest',()=>{
+function movementView(){
     const streaks=new SpeedLines();
-    const center=new Vector3(1,3,2),camera=new Vector3(0,0,1);
+    const center=new Vector3(1,3,2),camera=new PerspectiveCamera(35,1,.1,40);
+    camera.position.copy(center).add(new Vector3(0,0,4));
+    camera.updateMatrixWorld();
     const {geometry}=streaks.mesh;
-    const update=(v,t=1)=>streaks.update(v,t,center,1.85,camera);
+    const update=(v,t=1,h=720)=>streaks.update(v,t,center,1.85,camera,h);
+    const {position,color}=geometry.attributes;
+    const vertex=k=>new Vector3().fromBufferAttribute(position,k);
+    const middle=k=>vertex(k).lerp(vertex(k+1),.5);
+    const stride=position.count/8,indices=geometry.index.count/8;
+    return {streaks,center,camera,geometry,update,position,color,vertex,middle,stride,indices};
+}
+
+test('black wakes curve behind the player, fade at both ends, scale with speed and stop at rest',()=>{
+    const {streaks,center,geometry,update,position,color,middle,stride,indices}=movementView();
+    assert.equal(streaks.mesh.material.color.getHex(),0);
+    assert.equal(streaks.mesh.material.depthWrite,false);
+    assert.equal(streaks.mesh.material.forceSinglePass,true);
+    assert(stride>=12);
     update([0,0,0]);assert(!streaks.mesh.visible);
     update([1,0,0]);
     const slow=geometry.drawRange.count;
-    assert.equal(slow,4*3);
-    for(const v of [[6,0,0],[0,6,0],[0,0,-6],[-4,3,1]]){
+    assert.equal(slow,4*indices);
+    const short=middle(0).distanceTo(middle(stride-2));
+    for(const v of [[6,0,0],[0,6,0],[0,0,-6],[0,0,6],[-4,3,1]]){
+        update([0,0,0]);
         update(v);
         assert(streaks.mesh.visible);
         assert(geometry.drawRange.count>slow);
-        assert(geometry.drawRange.count<=8*3);
+        assert(geometry.drawRange.count<=8*indices);
         assert.deepEqual(streaks.mesh.position,center);
-        const {position,color}=geometry.attributes;
-        for(let j=0;j<geometry.drawRange.count;j+=3){
-            const head=new Vector3().fromBufferAttribute(position,j)
-                .lerp(new Vector3().fromBufferAttribute(position,j+1),.5);
-            const tail=new Vector3().fromBufferAttribute(position,j+2);
+        for(let i=0;i<geometry.drawRange.count/indices;i++){
+            const j=i*stride;
+            const head=middle(j),tail=middle(j+stride-2);
             assert(tail.sub(head).dot(new Vector3(...v))<0);
-            assert.equal(color.getW(j+2),0);
-            assert(color.getW(j)>=0 && color.getW(j)<=1);
+            for(const k of [j,j+1,j+stride-2,j+stride-1])assert.equal(color.getW(k),0);
+            const peak=color.getW(j+stride/2-1);
+            assert(peak>0 && peak<1);
+            assert(color.getW(j+2)>0 && color.getW(j+2)<peak);
         }
-        assert(Math.max(...Array.from({length:geometry.drawRange.count/3},(_,j)=>color.getW(j*3)))>.75);
+        assert(position.array.every(Number.isFinite));
+        if(v[0]===6){
+            assert(middle(0).distanceTo(middle(stride-2))>short);
+            const y=middle(0).y;
+            assert((middle(6).y-y)*(middle(stride-8).y-y)<0,'a gentle inflection');
+        }
     }
     update([0,0,0]);assert(!streaks.mesh.visible);
+    streaks.dispose();
+});
+
+test('movement stays fine across zoom levels and screen sizes',()=>{
+    const {streaks,center,camera,update,vertex,stride}=movementView();
+    for(const [h,distance] of [[380,4],[1440,5],[2160,2]]){
+        camera.position.set(center.x,center.y,center.z+distance);
+        camera.updateMatrixWorld();
+        update([6,0,0],1,h);
+        streaks.mesh.updateMatrixWorld();
+        const point=k=>vertex(k).applyMatrix4(streaks.mesh.matrixWorld).project(camera);
+        const w=point(stride/2-1).distanceTo(point(stride/2))*h/2;
+        assert(w>.9 && w<1.4,`width ${w} CSS pixels`);
+    }
+    streaks.dispose();
+});
+
+test('turning and accelerating after long playback is continuous, hiding discards the old wake',()=>{
+    const {streaks,update,position,middle,stride}=movementView();
+    const time=3600.81;
+    update([4,0,0],time);
+    const head=middle(0),tail=middle(stride-2);
+    update([0,9,0],time+.001);
+    assert(head.distanceTo(middle(0))<.02);
+    assert(tail.distanceTo(middle(stride-2))<.02);
+    update([0,9,0],time+.2);
+    assert(middle(stride-2).y<middle(0).y-.35);
+    streaks.mesh.visible=false;
+    update([4,0,0],time+.21);
+    assert.deepEqual(middle(0),head);
+    assert.deepEqual(middle(stride-2),tail);
+    update([-4,0,0],time+.21+Math.log(2)/18);
+    assert(position.array.every(Number.isFinite));
+    assert(middle(stride-2).distanceTo(middle(0))<.001);
     streaks.dispose();
 });

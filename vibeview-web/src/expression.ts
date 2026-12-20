@@ -8,6 +8,7 @@ import {perlinNoise} from './perlin.ts';
 import type {Clip,ModelFunctions,Value} from './types';
 
 export interface Commands {
+    trace?:string[];
     animation?:string;
     mode?:'loop'|'once'|'hold';
     blend?:number;
@@ -22,6 +23,7 @@ type State=Inputs & {
     writes?:Variables;
     touched?:Set<string>;
     formValue?:number;
+    reads?:Map<string,string>;
     overrides?:ReadonlyMap<string,number>;
 };
 type Result=Datum|undefined;
@@ -216,11 +218,13 @@ function call(node:Extract<Expr,{kind:'call'}>,frame:Frame):Result{
     if(constants.has(name))return constants.get(name);
     if(commands.has(name)){
         if(!action)return;
-        if(name==='ctrl.reset'){action.reset=true;action.animation=undefined;action.reload=true}
-        else if(name==='ctrl.indicate_reload')action.reload=true;
+        const trace=action.trace && action.trace.length<64?action.trace:undefined;
+        if(name==='ctrl.reset'){trace?.push(name);action.reset=true;action.animation=undefined;action.reload=true}
+        else if(name==='ctrl.indicate_reload'){trace?.push(name);action.reload=true}
         else if(name==='ctrl.set_animation'){
             const clip=run(args[0],frame);
             const mode=args[1]?Math.trunc(numeric(run(args[1],frame))):0;
+            trace?.push(name+'('+JSON.stringify(typeof clip==='string'?clip.slice(0,256):'')+(args[1]?', '+mode:'')+')');
             if(typeof clip==='string' && clip){
                 action.animation=clip;
                 action.restart=action.reload;
@@ -229,6 +233,7 @@ function call(node:Extract<Expr,{kind:'call'}>,frame:Frame):Result{
             }
         }else{
             const length=numeric(run(args[0],frame));
+            trace?.push(name+'('+length+')');
             if(length>=0)action.blend=length;
         }
         return;
@@ -328,6 +333,14 @@ function read(name:string,frame:Frame):Result{
     return values.get(name)??values.objects?.get(name);
 }
 
+// Capture the value already returned by the interpreter. Evaluating the
+// same expression again would advance random inputs and repeat user writes.
+function observed(reads:Map<string,string>,name:string,value:Result){
+    if(reads.size<32 && !reads.has(name))reads.set(name,value===undefined?'未定义':
+        typeof value==='object'?'对象':String(value).slice(0,120));
+    return value;
+}
+
 function write(node:Extract<Expr,{kind:'write'}>,frame:Frame):Result{
     const {name,field}=node;
     const {values}=frame.exec;
@@ -368,9 +381,10 @@ function run(node:Expr,frame:Frame):Result{
     switch(node.kind){
         case 'unsupported':report(frame,'暂不支持此调用或参数 · '+node.name);throw unsupported;
         case 'literal':return node.value;
-        case 'read':return read(node.name,frame);
+        case 'read':return values.reads?observed(values.reads,node.name,read(node.name,frame)):read(node.name,frame);
         case 'write':return write(node,frame);
-        case 'call':return call(node,frame);
+        case 'call':return values.reads && !node.name.startsWith('math.')?
+            observed(values.reads,node.key??node.name,call(node,frame)):call(node,frame);
         case 'index':{
             const target=run(node.target,frame);
             const index=Math.trunc(numeric(run(node.index,frame)));
@@ -469,7 +483,15 @@ export function inspectProgram(source:string){return compile(source)}
 
 export function evaluateNumber(value:Value|undefined,time:number,state:State){
     const result=execute(value,time,state,false);
-    if(result===undefined)return;
+    if(result===undefined){
+        // A bare checkbox read projects to its unchecked state. Do not assign
+        // the variable: scripts, ?? defaults and unrelated scales stay intact.
+        if(typeof value==='string' && state.host?.checkboxVariables){
+            const {body}=compile(value);
+            if(body.kind==='read' && state.host.checkboxVariables.has(body.name))return 0;
+        }
+        return;
+    }
     const n=numeric(result);
     return Number.isFinite(n)?n:undefined;
 }

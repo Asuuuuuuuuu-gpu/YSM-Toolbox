@@ -13,17 +13,19 @@ export function fixture(path=fileURLToPath(new URL('../../../YesSteveModel/src/v
     const json=value=>strToU8(JSON.stringify(value));
     const geometry=json({'format_version':'1.12.0','minecraft:geometry':[{
         description:{identifier:'geometry.audio',texture_width:16,texture_height:16,ysm_width_scale:.46,ysm_height_scale:.9},
-        bones:[{name:'root',pivot:[0,0,0],cubes:[{origin:[-2,0,-2],size:[4,12,4],uv:[0,0]}]}]
+        bones:[{name:'root',pivot:[0,0,0],cubes:[{origin:[-2,0,-2],size:[4,12,4],uv:[0,0]}]},
+            {name:'mask',parent:'root',pivot:[0,0,0]}]
     }]});
     const media=readFileSync(join(path,'opus-long.ogg'));
     const entries={
         'model/ysm.json':json({spec:2,metadata:{name:'声音回归'},properties:{
-            preview_animation:'idle',thumbnail:'test.png',height_scale:1.25,merge_multiline_expr:true
+            preview_animation:'idle',thumbnail:'test.png',height_scale:1.25,merge_multiline_expr:true,
+            extra_animation_buttons:[{id:'view',name:'显示',config_forms:[{type:'checkbox',title:'遮罩',value:'v.mask'}]}]
         },files:{player:{model:{main:'test.json',arm:'test.json'},texture:['test.png'],
             animation:{main:'anim.json'},animation_controllers:['ctrl.json']}}}),
         'model/test.json':geometry,
         'model/test.png':pixel,
-        'model/anim.json':json({animations:{idle:{animation_length:3,loop:true,bones:{root:{position:[0,0,0]}},
+        'model/anim.json':json({animations:{idle:{animation_length:3,loop:true,bones:{root:{position:[0,0,0]},mask:{scale:'v.mask'}},
             timeline:{'0':['v.ready ? {','v.hit=1;','};']},
             sound_effects:{'0':{effect:'bell'},'0.25':[{effect:'alias'},{effect:'nested/提示'}]}}}}),
         'model/ctrl.json':json({animation_controllers:{'player.main':{initial_state:'start',states:{
@@ -45,7 +47,10 @@ export async function check(call,body,visit,compile){
         const response=compile?await compile(format):await call('export/'+format,body);
         const data=Buffer.from(await response.arrayBuffer());
         const bundle=await (await call('normalize',data)).json();
-        if(format==='ysm-v1'||format==='ysm-v2')await compareReaders(call,data,bundle);
+        if(format==='ysm-v1'||format==='ysm-v2'){
+            const local=await compareReaders(call,data,bundle);
+            assert.deepEqual(local.targets[0].checkboxVariables,new Set(['v.mask']));
+        }
         const {animations,controllers}=bundle.targets[0];
         assert.equal(bundle.soundCount,3,format);
         assert.equal(bundle.catalog.heightScale,1.25);

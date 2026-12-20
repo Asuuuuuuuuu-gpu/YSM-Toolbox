@@ -108,17 +108,30 @@ await withPreview(async(_call,url)=>{
         const pivot=await center(ball);
         await touch('touchStart',{...pivot,id:1});
         await touch('touchMove',{x:pivot.x+81,y:pivot.y-15,id:1});
+        // Stop the finger on the rotated view before lifting. Releasing a fast
+        // swipe immediately can suppress the browser click on the next tap.
+        await page.waitForFunction(({start,x})=>performance.now()-start>=150 &&
+            document.querySelector('.camera-ball .axis-X circle').getAttribute('cx')!==x,
+            {start:await page.evaluate(()=>performance.now()),x:before});
         await touch('touchEnd');
         assert.notEqual(await pose(),before,'拖出旋转球后仍应能转动');
         await expectMotion('idle');
         await page.getByRole('button',{name:'适应视图'}).tap();
+        // The rear view reverses yaw. Verify the actual reset before testing
+        // forward-facing touch input, independently of the angle readout.
+        await page.waitForFunction(x=>Math.abs(Number(document.querySelector('.camera-ball .axis-X circle')
+            .getAttribute('cx'))-x)<.001,Number(before));
         const follow=page.getByLabel('视角跟随鼠标');
-        await follow.check();
+        await follow.tap();
+        await page.locator('.look-angles span').first().waitFor();
         const canvas=await page.locator('.canvas canvas').boundingBox();
+        assert(await page.evaluate(({x,y,width,height})=>document.elementFromPoint(x+.84*width,y+.32*height)===document.querySelector('.canvas canvas'),canvas),
+            '触屏跟随落点被界面遮挡');
         await page.touchscreen.tap(canvas.x+.84*canvas.width,canvas.y+.32*canvas.height);
         await page.waitForFunction(()=>parseFloat(document.querySelector('.look-angles span').textContent.slice(3))>15);
         await page.waitForFunction(()=>document.querySelector('.look-angles span').textContent.includes(' 0.0°'));
-        await follow.uncheck();
+        await follow.tap();
+        assert.equal(await follow.isChecked(),false,'触屏关闭视角跟随失败');
         console.log('触屏旋转、轻点跟随、自动回正和摇杆隔离通过');
 
         const origin=await center(stick);

@@ -1,4 +1,4 @@
-import {scenarios,type Scenario} from './playback.ts';
+import {mainTransitionSeconds,scenarios,type Scenario} from './playback.ts';
 import {spring,worldToModel,type Motion,type Point} from './physics.ts';
 
 export type Medium='ground'|'water'|'air'|'glide'|'crawl';
@@ -52,24 +52,31 @@ export function input(previous:Driver,event:ControlEvent,age:number,boost=0):Dri
 
 // Interpolate between the positions reached on successive 20 Hz game ticks.
 // Re-evaluation from the takeoff time avoids accumulating per-frame error.
-export function jumpAt(age:number,boost=0,slow=false){
+function flight(age:number,boost=0,slow=false){
     let speed=.42+.1*Math.min(255,Math.max(0,boost)),height=0;
     const tick=Math.max(0,age*20);
+    let jump:{height:number;velocity:number}|null=null;
     for(let i=0;i<2048;i++){
         const next=height+speed;
-        if(i+1>tick){
+        if(!jump && i+1>tick){
             const y=height+speed*(tick-i);
-            return y<=0 && speed<0?null:{height:Math.max(0,y),velocity:20*speed};
+            if(y>0 || speed>=0)jump={height:Math.max(0,y),velocity:20*speed};
         }
-        if(next<=0)return null;
+        // Look ahead only through the exit blend. The same interpolated
+        // zero crossing handles boosted jumps, slow falling and late frames.
+        if(next<=0)return {jump,landingIn:(i-height/speed-tick)/20};
+        if(i+1>=tick+mainTransitionSeconds*20)break;
         height=next;
         speed=(speed-(slow && speed<0?.01:.08))*.98;
     }
-    return null;
+    return {jump,landingIn:Infinity};
+}
+export function jumpAt(age:number,boost=0,slow=false){
+    return flight(age,boost,slow).jump;
 }
 export function drive(input:Driver,scene:Scenario,age:number,slow=false){
     let driver=input;
-    const jump=driver.jumped===undefined?null:jumpAt(age-driver.jumped,driver.boost,slow);
+    const {jump,landingIn}=driver.jumped===undefined?{jump:null,landingIn:Infinity}:flight(age-driver.jumped,driver.boost,slow);
     const landed=driver.jumped!==undefined && !jump;
     if(landed){
         driver={...driver,jumped:undefined};
@@ -100,7 +107,7 @@ export function drive(input:Driver,scene:Scenario,age:number,slow=false){
     const speed=glide?scenarios.elytra_fly.speed:driver.manual?Math.min(1,length)*fullSpeed:config.speed;
     const vertical=jump?.velocity??(glide?config.vertical+y*5:
         driver.manual?y*(driver.medium==='water'?2:driver.medium==='air'?5:0):config.vertical);
-    return {scene,driver,jump,landed,speed,vertical,side:driver.manual?x/limit:0,
+    return {scene,driver,jump,landed,landingIn,speed,vertical,side:driver.manual?x/limit:0,
         forward:driver.manual?z/limit:+(speed>0),sneak:driver.manual&&sneak&&driver.medium==='ground',
         sprint:driver.manual && driver.sprint && moving && !(sneak&&driver.medium==='ground')};
 }

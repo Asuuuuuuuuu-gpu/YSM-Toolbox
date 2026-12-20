@@ -1,6 +1,6 @@
 {
   "name": "ysm-toolbox-web",
-  "version": "0.1.9",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "scripts": {

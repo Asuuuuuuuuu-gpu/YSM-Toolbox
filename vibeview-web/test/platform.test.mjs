@@ -89,3 +89,20 @@ test('a slow gallery card never blocks the next available preview slot',async()=
         assert.deepEqual(order,[2,3,4]);
     }finally{unblock();await first}
 });
+
+test('off-page waiting jobs cancel before either slot opens and do not consume future slots',async()=>{
+    const run=workQueue(),started=[],finish=[];
+    const jobs=[0,1].map(i=>run(()=>new Promise(resolve=>{started.push(i);finish.push(resolve)})));
+    const stale=new AbortController();
+    const abandoned=[2,3,4].map(i=>assert.rejects(run(async()=>started.push(i),stale.signal),{name:'AbortError'}));
+    const current=run(async()=>started.push(5));
+    stale.abort();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(started,[0,1]);
+    await Promise.race([Promise.all(abandoned),new Promise((_,reject)=>setImmediate(()=>reject(Error('waiting on an occupied slot'))))]);
+    finish[0]();
+    await current;
+    assert.deepEqual(started,[0,1,5]);
+    finish[1]();
+    await Promise.all(jobs);
+});

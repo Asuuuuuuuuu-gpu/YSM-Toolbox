@@ -1,7 +1,12 @@
-import {lazy,Suspense,useEffect,useRef,useState} from 'react';
+import {lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import './androidSave';
 import {Home} from './Home';
+import {WorkspacePreferences} from './usePreferences';
+import {Settings} from './Settings';
+import {replaceCustom} from './layerSettings';
+import {replacePosePreset} from './poseSettings';
+import {editing,keyOf,type PointerMode} from './bindings';
 import {useDocumentTree,hasModelService,modelAccept} from './platform';
 import {chooseTree} from './androidFolder';
 import {Backdrop,FlightProvider} from './Backdrop';
@@ -10,6 +15,7 @@ import {Icon,ToolboxMark} from './icons';
 import {evict,scanLibrary,refreshLibrary,readEntry,reconcile,single,type Collection,type Contents,type Entry} from './library';
 import {choose,defaultSettings,desktop,invoke,loadPreferences,modelPath,release,replacePreset,savePreferences,type FileGrant,type Preferences} from './desktop';
 import {revealModel} from './modelLocation';
+import {modelLabel} from './modelLabel';
 import {fromDrop,fromGrant,fromHandle,pickHandles,refreshedEntries,refreshedModel,scanSource,snapshot,type Source} from './sources';
 import {RefreshButton} from './RefreshButton';
 import type {Bundle} from './types';
@@ -34,8 +40,12 @@ type Tab={id:number;title:string;source:Source;origin?:number;archive?:string;re
 );
 const message=(reason:unknown)=>reason instanceof Error?reason.message:String(reason);
 const canceled=(reason:unknown)=>reason instanceof DOMException && reason.name==='AbortError';
+const workspaceBusy=()=>!!document.querySelector('dialog[open],[data-recording-active]');
 function App(){
     const [settings,setSettings]=useState<Preferences>(defaultSettings);
+    const [configuring,configure]=useState(false);
+    const [rail,expandRail]=useState(()=>matchMedia('(min-width:1700px)').matches);
+    const [activeMode,reportMode]=useState<PointerMode>();
     const day=settings.theme==='day';
     const scanning=useRef<AbortController|null>(null);
     const [progress,setProgress]=useState('');
@@ -70,6 +80,10 @@ function App(){
         changed.current=true;
         setSettings(prev=>({...prev,...patch}));
     }
+    const gpuFallback=useCallback(()=>{
+        changed.current=true;
+        setSettings(prev=>prev.preview.gpu==='default'?prev:{...prev,preview:{...prev.preview,gpu:'default'}});
+    },[]);
     useEffect(()=>{
         if(!changed.current)return;
         void savePreferences(settings).catch(e=>setError('设置未保存 · '+e.message));
@@ -101,7 +115,8 @@ function App(){
 
     function add(tab:Tab){
         setTabs(prev=>[...prev,tab]);
-        setActive(tab.id);
+        // A scan may finish while another tab is recording or saving.
+        if(!workspaceBusy())setActive(tab.id);
         setError('');
     }
     function replace(tab:Tab){
@@ -137,12 +152,12 @@ function App(){
     function open(entry:Entry,source:Source,contents?:Contents,origin?:Tab){
         const existing=tabs.find(tab=>tab.source===source && tab.entry?.path===entry.path &&
             tab.origin===origin?.id && (tab.type==='library'||!tab.error));
-        if(existing){setActive(existing.id);return}
+        if(existing){if(!workspaceBusy())setActive(existing.id);return}
         const id=++serial.current;
         const info={id,entry,source,origin:origin?.id,archive:entry.container?origin?.entry?.path:undefined};
         const resolve=(result?:Contents):Tab=>result && 'entries' in result?
             {...info,type:'library',title:result.pack?.name||entry.label,...result}:
-            {...info,type:'model',bundle:result,title:result?.name||entry.label};
+            {...info,type:'model',bundle:result,title:modelLabel(result?.name||'')||entry.label};
         add(resolve(contents));
         if(contents)return;
         readEntry(entry).then(result=>replace(resolve(result)),
@@ -181,6 +196,7 @@ function App(){
                 const existing=openTabs.current.find(t=>t.source.grant?.path===grant.path &&
                     (grant.type==='choose.folder'?t.type==='library'&&!t.entry:!t.origin && !!t.notice));
                 if(existing){
+                    if(workspaceBusy()){release(grant);continue}
                     setActive(existing.id);
                     await refresh(existing,fromGrant(grant));
                 }else await openSource(fromGrant(grant));
@@ -274,15 +290,30 @@ function App(){
     }
     useEffect(()=>{
         const tab=tabs.find(t=>t.id===active);
-        if(!tab)return;
         const shortcut=(e:KeyboardEvent)=>{
-            if(e.key!=='F5' || e.defaultPrevented || e.altKey || e.shiftKey || e.metaKey || e.ctrlKey)return;
-            e.preventDefault();
-            if(!e.repeat && !e.isComposing && !document.querySelector('dialog[open]'))void refresh(tab);
+            const {bindings}=settings,key=keyOf(e);
+            if(!key || e.defaultPrevented)return;
+            if(e.isComposing||workspaceBusy()||(key!=='F5'&&editing(e.target))){
+                if(tabs.length&&key==='F5')e.preventDefault();
+                return;
+            }
+            if(tab && key===bindings.refresh){
+                e.preventDefault();
+                if(!e.repeat)void refresh(tab);
+                return;
+            }
+            if(tab && key===bindings.close){e.preventDefault();if(!e.repeat)close(tab.id);return}
+            if(tabs.length && (key===bindings.next||key===bindings.previous)){
+                e.preventDefault();
+                if(e.repeat)return;
+                const order=[0,...tabs.map(t=>t.id)];
+                setActive(order[(order.indexOf(active)+(key===bindings.next?1:-1)+order.length)%order.length]);
+            }
+            if(tabs.length&&key==='F5')e.preventDefault();
         };
         window.addEventListener('keydown',shortcut);
         return ()=>window.removeEventListener('keydown',shortcut);
-    },[active,tabs]);
+    },[active,tabs,settings.bindings]);
     const items=[{id:0,type:'home',title:'起始页'} as const,...tabs];
     const renderedTabs=items.map((tab,i)=><div className="tab" key={tab.id} role="presentation"
         onAuxClick={e=>{if(e.button===1)close(tab.id)}}>
@@ -305,31 +336,50 @@ function App(){
         </button>
         {tab.id!==0&&<button className="tab-close" aria-label={'关闭 '+tab.title} onClick={()=>close(tab.id)}><Icon name="close"/></button>}
     </div>);
-    return <main data-theme={day?'day':'night'} data-landing={!tabs.length} onDragOver={e=>{e.preventDefault();setDrag(true)}}
+    return <WorkspacePreferences.Provider value={{settings,configuring,gpuFallback}}>
+      <main data-theme={day?'day':'night'} data-rail={rail?'open':'closed'} data-landing={!tabs.length} data-reduced={settings.preview.reduceMotion} onDragOver={e=>{
+            e.preventDefault();
+            if(workspaceBusy()){e.dataTransfer.dropEffect='none';return}
+            setDrag(true);
+        }}
         onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDrag(false)}}
         onDrop={e=>{
             e.preventDefault();setDrag(false);
+            if(workspaceBusy())return;
             const items=Array.from(e.dataTransfer.items).filter(item=>item.kind==='file');
             if(items.length)void Promise.all(items.map(dropped)).then(async sources=>{
                 for(const source of sources)if(source)await openSource(source);
             }).catch(e=>setError(message(e)));
             else for(const f of e.dataTransfer.files)openFile(f);
         }}>
-        <header className="topbar">
+        <header className="topbar" aria-label="工作区导航">
             <button className="wordmark" onClick={()=>setActive(0)} aria-label="YSM工具箱首页">
                 <ToolboxMark/>
+                <span className="rail-caption">工具箱</span>
+            </button>
+            <button type="button" className="rail-toggle" aria-label={rail?'收起导航':'展开导航'}
+                aria-expanded={rail} title={rail?'收起导航':'展开导航'} onClick={()=>expandRail(!rail)}>
+                <Icon name="rail"/><span className="rail-caption">收起导航</span>
             </button>
             <div className="tab-group" role="tablist" aria-label="工作标签页">
                 {renderedTabs[0]}
                 <div className="tabs" ref={bar}>{renderedTabs.slice(1)}</div>
             </div>
             <div className="quick-actions">
-                <button className="quick-open" aria-label={active?'选择文件夹':'快速打开文件夹'} title="选择文件夹" onClick={chooseFolder}><Icon name="folder"/></button>
-                <button className="quick-open" aria-label={active?'选择模型':'快速打开模型'} title="选择模型" onClick={chooseFile}><Icon name="cube"/></button>
+                <button className="quick-open" aria-label={active?'选择文件夹':'快速打开文件夹'} title="选择文件夹" onClick={chooseFolder}>
+                    <Icon name="folder"/><span className="rail-caption">打开文件夹</span>
+                </button>
+                <button className="quick-open" aria-label={active?'选择模型':'快速打开模型'} title="选择模型" onClick={chooseFile}>
+                    <Icon name="cube"/><span className="rail-caption">打开模型</span>
+                </button>
                 {hasModelService&&<PortraitGuide refresh={()=>setRevision(n=>n+1)}/>}
                 <button className="theme" title={day?'切换到深色':'切换到浅色'} aria-label="切换明暗主题" aria-pressed={day}
                     onClick={()=>updateSettings({theme:day?'night':'day'})}>
                     <Icon name={day?'sun':'moon'}/>
+                    <span className="rail-caption">{day?'深色主题':'浅色主题'}</span>
+                </button>
+                <button aria-label="设置" title="设置" aria-haspopup="dialog" onClick={()=>configure(true)}>
+                    <Icon name="settings"/><span className="rail-caption">设置</span>
                 </button>
             </div>
         </header>
@@ -352,11 +402,13 @@ function App(){
                 pack={tab.pack} back={tab.origin && tabs.some(t=>t.id===tab.origin)?()=>setActive(tab.origin!):undefined}
                 settings={settings} update={updateSettings} refresh={()=>void refresh(tab)} refreshing={tab.refreshing}
                 revision={tab.revision} summary={tab.summary} open={(entry,model)=>open(entry,tab.source,model,tab)}/>:
-             tab.bundle?<Viewer bundle={tab.bundle} active={active===tab.id} sourceName={tab.entry.label}
+             tab.bundle?<Viewer bundle={tab.bundle} active={active===tab.id} reportMode={reportMode} sourceName={tab.entry.label}
                 reveal={()=>void reveal(tab.source,tab.entry)} vanillaLighting={settings.vanillaLighting}
                 changeLighting={vanillaLighting=>updateSettings({vanillaLighting})}
                 refresh={()=>void refresh(tab)} refreshing={tab.refreshing} revision={tab.revision}
                 modelPath={modelPath(tab.entry.path,tab.source.grant)} presets={settings.presets}
+                storeLayers={(key,custom)=>updateSettings({animationLayers:replaceCustom(settings.animationLayers,key,custom)})}
+                storePose={(key,preset)=>updateSettings({posePresets:replacePosePreset(settings.posePresets,key,preset)})}
                 storePreset={(key,values)=>updateSettings({presets:replacePreset(settings.presets,key,values)})}
                 origin={tabs.find(t=>t.id===tab.origin)?.id} navigate={setActive}/>:
              tab.error?<div className="missing">{active===tab.id&&<Backdrop/>}<Icon name="cube"/><h2>无法打开 {tab.title}</h2>
@@ -370,7 +422,9 @@ function App(){
         {progress&&<div className="scan-progress" role="status"><span>{progress}</span><button onClick={cancel}>取消扫描</button></div>}
         {error&&<button className="notice" onClick={()=>setError('')}>{error} ×</button>}
         {drag&&<div className="drop">松开以打开文件夹或模型</div>}
-    </main>
+        {configuring&&<Settings mode={activeMode} close={()=>configure(false)} apply={updateSettings}/>}
+      </main>
+    </WorkspacePreferences.Provider>
 }
 createRoot(document.getElementById('root')!).render(<FlightProvider><App/></FlightProvider>);
 

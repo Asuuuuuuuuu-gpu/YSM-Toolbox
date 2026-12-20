@@ -1,5 +1,6 @@
 #pragma once
 #include "Bridge.hpp"
+#include "UiMonitor.hpp"
 #include "WebView2.h"
 #include <deque>
 
@@ -11,6 +12,7 @@ struct Window {
     fs::path directory = executableDirectory();
     bool test;
     Preferences prefs;
+    UiMonitor uiMonitor;
     Service service;
     HWND hwnd = nullptr;
     std::deque<JsonObject> requests;
@@ -23,6 +25,7 @@ struct Window {
     ULONGLONG started = GetTickCount64();
     wstring error;
     bool ready = false, busy = false, closing = false, checkSent = false, checkOK = false;
+    bool unsavedRecording = false, askingToClose = false;
     int requestedShow = SW_SHOWNORMAL;
 
     explicit Window(bool smoke) : test(smoke), prefs(smoke ? fs::current_path() / L"test-profile" :
@@ -152,6 +155,14 @@ struct Window {
             WaitForSingleObject(service.process.value, 0) != WAIT_TIMEOUT) return;
         JsonObject data;
         if (!JsonObject::TryParse(value.value, data)) return;
+        if (named(data,L"type") == L"ui.pulse") {
+            uiMonitor.pulse(data);
+            return;
+        }
+        if (named(data,L"type") == L"record.guard") {
+            unsavedRecording = object(data,L"data").GetNamedBoolean(L"unsaved",false);
+            return;
+        }
         auto id = named(data, L"id");
         if (id.empty() || id.size() > 128 || requests.size() > 64) return;
         if (named(data,L"type") == L"drop.item") {
@@ -192,6 +203,13 @@ struct Window {
             PostMessageW(hwnd,WM_CLOSE,0,0);
             return;
         }
+        if (test && named(input,L"type") == L"selftest.canClose") {
+            JsonObject response;
+            set(response,L"id",named(input,L"id"));
+            response.SetNamedValue(L"ok",JsonValue::CreateBooleanValue(canClose()));
+            send(response);
+            return;
+        }
         busy = true;
         Bridge bridge{hwnd,prefs,service,test};
         auto response = bridge.respond(input,pending);
@@ -204,8 +222,25 @@ struct Window {
     void protectView();
     void openView();
     void runChecks();
+    bool watchingUi() const noexcept {
+        // WebView2 throttles script timers in an occluded window. Give it
+        // the full grace period again when the user returns to the app.
+        return ready && !busy && !askingToClose && !IsIconic(hwnd) && IsWindowVisible(hwnd) && GetForegroundWindow() == hwnd;
+    }
+    bool canClose() {
+        if (askingToClose) return false;
+        if (!unsavedRecording || !error.empty()) return true;
+        // In the hidden self-test, take the same default as the user prompt.
+        if (test) return false;
+        askingToClose = true;
+        auto choice = MessageBoxW(hwnd,L"录制尚未保存。放弃录制并退出工具箱？",
+            L"YSM 工具箱",MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2);
+        askingToClose = false;
+        return choice == IDYES || !error.empty();
+    }
     void timer() {
         service.pump();
+        uiMonitor.check(prefs.directory, watchingUi());
         if (pending.valid() && pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             Bridge bridge{hwnd,prefs,service,test};
             send(bridge.complete(pending.get()));
@@ -245,6 +280,7 @@ struct Window {
         case handleRequest: dispatch(); return 0;
         case WM_CLOSE:
             if (!closing) {
+                if (!canClose()) return 0;
                 closing = true;
                 KillTimer(hwnd, 1);
                 if (ready) try { savePlacement(); } catch (...) { if (error.empty()) error = explain(); }

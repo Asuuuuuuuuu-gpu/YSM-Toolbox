@@ -23,6 +23,7 @@ export interface Target {
     matches?:string[];
     originVersion?:string;
     functions?:ModelFunctions;
+    checkboxVariables?:ReadonlySet<string>;
     id:string;
     physics?:{json?:string;compiled?:string;chains?:number;colliders?:number;error?:string};
     forceCulling?:boolean;

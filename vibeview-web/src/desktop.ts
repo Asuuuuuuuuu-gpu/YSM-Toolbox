@@ -1,7 +1,12 @@
 import {pageSize as defaultPageSize,pageSizes,orders,type Order} from './library.ts';
 import {hasModelService,useDocumentTree} from './platform.ts';
 import {releaseTree} from './androidFolder.ts';
+import {defaultPreview,readPreview,type PreviewSettings} from './previewSettings.ts';
+import {defaultCapture,readCapture,type CaptureSettings} from './captureUi.ts';
+import {defaults,readBindings,type Bindings} from './bindings.ts';
 import type {FileGrant} from './nativeFile.ts';
+import {readCustom,type LayerPresets} from './layerSettings.ts';
+import {readPosePresets,type PosePresets} from './poseSettings.ts';
 export {materialize,type FileGrant} from './nativeFile.ts';
 
 interface WebView {
@@ -11,6 +16,9 @@ interface WebView {
 }
 const bridge=hasModelService?(globalThis as typeof globalThis & {chrome?:{webview?:WebView}}).chrome?.webview:undefined;
 export const desktop=hasModelService && !!bridge;
+export function protectRecording(unsaved:boolean){
+    bridge?.postMessage({id:'',type:'record.guard',data:{unsaved}});
+}
 let seq=0;
 const callbacks=new Map<string,{success:(data:any)=>void;reject:(e:Error)=>void}>();
 bridge?.addEventListener('message',e=>{
@@ -44,11 +52,19 @@ export function release(grant?:FileGrant){
     if(hasModelService && grant)void fetch('/api/desktop/release',{method:'POST',headers:{'X-YSM-Grant':grant.id}}).catch(()=>{});
 }
 export interface Preferences {
+    bindings:Bindings;
+    preview:PreviewSettings;
+    capture:CaptureSettings;
+    wheelScale:number;
+    reverseWheel:boolean;
     vanillaLighting:boolean;
     theme:'day'|'night';pageSize:number;order:Order;recent:string[];
     presets:Record<string,Record<string,number>>;
+    animationLayers:LayerPresets;
+    posePresets:PosePresets;
 }
-export const defaultSettings:Preferences={theme:'day',pageSize:defaultPageSize,order:'path',recent:[],presets:{},vanillaLighting:false};
+export const defaultSettings:Preferences={theme:'day',pageSize:defaultPageSize,order:'path',recent:[],presets:{},vanillaLighting:false,
+    preview:defaultPreview,capture:defaultCapture,bindings:defaults,wheelScale:1,reverseWheel:false,animationLayers:{},posePresets:{}};
 export function preferences(raw:(Partial<Preferences>&{libraryLayout?:number})|undefined):Preferences{
     const recent=Array.isArray(raw?.recent)?raw.recent.filter(s=>typeof s==='string').slice(0,10):[];
     const presets:Preferences['presets']=Object.create(null);
@@ -60,6 +76,10 @@ export function preferences(raw:(Partial<Preferences>&{libraryLayout?:number})|u
     const legacyDefault=saved===8 && !raw?.libraryLayout;
     const pageSize=saved!==undefined && pageSizes.includes(saved) && !legacyDefault?saved:defaultPageSize;
     return {theme:raw?.theme==='night'?'night':'day',pageSize,vanillaLighting:raw?.vanillaLighting===true,
+        bindings:readBindings(raw?.bindings),preview:readPreview(raw?.preview),capture:readCapture(raw?.capture),reverseWheel:raw?.reverseWheel===true,
+        wheelScale:typeof raw?.wheelScale==='number'&&raw.wheelScale>=.25&&raw.wheelScale<=3?raw.wheelScale:1,
+        animationLayers:Object.fromEntries(Object.entries(raw?.animationLayers??{}).slice(0,80).map(([k,v])=>[k,readCustom(v)])),
+        posePresets:readPosePresets(raw?.posePresets),
         order:typeof raw?.order==='string'&&Object.hasOwn(orders,raw.order)?raw.order:'path',recent,presets};
 }
 export function modelPath(path:string,grant?:FileGrant){

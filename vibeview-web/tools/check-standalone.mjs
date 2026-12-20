@@ -83,7 +83,8 @@ try{
             const ack=state=>port1.postMessage(id+':'+state);
             if(command==='create'){
                 if(nextCancel){nextCancel=false;return ack('cancel')}
-                if(!/\.(ysm|mxc|zip)$/.test(name))return ack('error');
+                if(!/\.(ysm|mxc|zip|gif|png)$/.test(name))return ack('error');
+                if(window.cancelPicker){window.cancelPicker=false;return ack('cancel')}
                 window.blocks=[];
                 remaining=Number(payload);
                 return ack('ready');
@@ -93,6 +94,7 @@ try{
                 if(length!==Math.min(remaining,96*1024))return ack('error');
                 window.blocks.push(payload);
                 remaining-=length;
+                if(window.holdWrite){window.holdWrite=false;return}
                 ack(remaining?'next':'done');
             }
         };
@@ -339,6 +341,63 @@ try{
         console.log(kind,'saved',format,bytes.length,'bytes');
     }
     await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+    if(homewool){
+        const settings=page.getByRole('dialog',{name:'设置',exact:true});
+        await page.getByRole('button',{name:'设置',exact:true}).click();
+        await settings.getByRole('button',{name:'预览与性能',exact:true}).click();
+        await settings.getByLabel('绘制帧率上限').selectOption('30');
+        await settings.getByRole('button',{name:'键鼠操作',exact:true}).click();
+        await settings.getByLabel('搜索绑定').fill('录制窗口');
+        await settings.getByRole('button',{name:'改绑录制窗口内开始或停止'}).click();
+        await page.keyboard.press('F8');
+        await settings.getByRole('button',{name:'保存设置'}).click();
+        await page.getByRole('button',{name:'录制选模动画',exact:true}).click();
+        const take=page.locator('.card-recorder');
+        await page.waitForFunction(()=>document.querySelector('.card-recorder canvas')?.height===450);
+        const match=take.getByLabel('匹配动画时长');
+        if(await match.isChecked())await match.uncheck();
+        await take.getByRole('spinbutton').fill('0.75');
+        await take.getByRole('button',{name:/开始录制/}).focus();
+        await page.keyboard.press('F8');
+        const save=take.getByRole('button',{name:'保存 GIF'});
+        await save.waitFor({timeout:60000});
+        assert.match(await take.locator('.take-settings .stats').innerText(),/^15 帧/);
+        const gif=await saveExport(save);
+        assert.equal(gif.subarray(0,6).toString(),'GIF89a');
+        assert.equal(gif.at(-1),59);
+        assert.deepEqual([gif.readUInt16LE(6),gif.readUInt16LE(8)],[260,450]);
+        await take.getByAltText('录制成片').evaluate(img=>img.decode());
+        writeFileSync(join(output,kind+'-card.gif'),gif);
+        if(!touch)await take.getByRole('button',{name:'我已保存',exact:true}).click();
+        await take.getByRole('button',{name:'关闭',exact:true}).click();
+        const prefs=await page.evaluate(()=>JSON.parse(localStorage.getItem('ysm-toolbox')));
+        assert.equal(prefs.bindings.record,'F8');
+        assert.equal(prefs.preview.detailRate,30);
+        assert.equal(page.workers().filter(w=>w.url().includes('gifWorker-')).length,0);
+        console.log(kind,'saved settings and GIF',gif.length,'bytes');
+        if(touch){
+            await page.keyboard.press('F7');
+            const shot=page.getByRole('dialog',{name:'高清截图'});
+            const png=shot.getByRole('button',{name:'保存 PNG'});
+            const cancel=shot.getByRole('button',{name:'取消'});
+            await shot.getByLabel('输出尺寸').selectOption('custom');
+            await shot.getByLabel('输出宽度').fill('400');await shot.getByLabel('输出高度').fill('400');
+            await shot.getByRole('button',{name:'预览 PNG'}).click();
+            await png.waitFor();
+            await page.evaluate(()=>{window.cancelPicker=true});
+            await png.click();await shot.getByText('已取消保存').waitFor();
+            assert.equal(await shot.getByRole('alert').count(),0);
+            await page.evaluate(()=>{window.holdWrite=true});
+            await png.click();await page.waitForFunction(()=>!window.holdWrite);
+            await cancel.click();
+            await shot.getByRole('alert').filter({hasText:'可能留下不完整文件'}).waitFor();
+            const retry=await saveExport(png);
+            assert.equal(retry.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+            assert.deepEqual([retry.readUInt32BE(16),retry.readUInt32BE(20)],[400,400]);
+            await cancel.click();
+            console.log(kind,'PNG picker cancellation, interrupted write warning and retry passed');
+        }
+    }
     await page.locator('.tabs .tab-close').click();
     for(const [file,label] of saved){
         await openGame(file,label);

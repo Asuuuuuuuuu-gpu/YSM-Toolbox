@@ -88,6 +88,7 @@ class Shapes {
 }
 
 export class JoltSession {
+    completed=0;
     private readonly lifetime=new AbortController();
     private world?:PhysicsWorld;
     private nodes:T.Group[]=[];
@@ -198,6 +199,7 @@ export class JoltSession {
         const offset=7*world.dynamic.length;
         if(result.length!==offset+(debug?11*world.bodies:0))throw Error('物理帧长度异常');
         if(!result.every(Number.isFinite))throw Error('物理求解产生非有限数值');
+        this.completed++;
         this.result=result;
         if(debug)this.shapes?.update(result,offset);
         this.publishPose();

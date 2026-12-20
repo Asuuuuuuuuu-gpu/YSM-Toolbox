@@ -1,10 +1,14 @@
+/// <reference types="vite/client" />
 import {useEffect} from 'react';
-import {version} from '../package.json';
 import {Icon,ToolboxMark} from './icons';
 import {startShortcut} from './shortcuts';
+import {ariaKey,hint} from './bindings';
+import {usePreferences} from './usePreferences';
 import {Backdrop} from './Backdrop';
 import {Portraits} from './Portraits';
 import {desktopLink,edition,hasModelService} from './platform';
+
+declare const __TOOLBOX_VERSION__:string;
 
 type HomeProps={
     active:boolean;
@@ -19,9 +23,9 @@ type HomeProps={
 function Entry({type,open}:{type:'folder'|'cube';open:()=>void}){
     const folder=type==='folder';
     const title=folder?'选择文件夹':edition?'打开模型':'选择模型';
-    const shortcut=folder?'Control+Shift+O':'Control+O';
+    const shortcut=usePreferences().settings.bindings[folder?'folder':'file'];
     return <button type="button" className={'entry entry-'+type} onClick={open}
-        aria-label={title} aria-keyshortcuts={shortcut} title={title+' · '+shortcut.replace('Control','Ctrl')}>
+        aria-label={title} aria-keyshortcuts={ariaKey(shortcut)} title={hint(title,shortcut)}>
         <Icon name={type}/>
         <span><b>{title}</b><small>{folder?'浏览目录中的全部模型':edition?'YSM、MXC、ZIP 或 7Z':'在独立标签页中打开'}</small></span>
         <Icon name="open"/>
@@ -29,10 +33,11 @@ function Entry({type,open}:{type:'folder'|'cube';open:()=>void}){
 }
 
 export function Home({folder,file,recent,reopen,forget,active,revision}:HomeProps){
+    const {bindings}=usePreferences().settings;
     useEffect(()=>{
         if(!active)return;
         function open(event:KeyboardEvent){
-            const action=startShortcut(event);
+            const action=startShortcut(event,bindings);
             if(!action || document.querySelector('dialog[open]'))return;
             if(event.target instanceof HTMLElement &&
                 (event.target.isContentEditable || event.target.closest('input,textarea,select')))return;
@@ -41,7 +46,7 @@ export function Home({folder,file,recent,reopen,forget,active,revision}:HomeProp
         }
         window.addEventListener('keydown',open);
         return ()=>window.removeEventListener('keydown',open);
-    },[active,folder,file]);
+    },[active,folder,file,bindings]);
 
     return <section className="start">
         <div className="start-body">
@@ -67,7 +72,7 @@ export function Home({folder,file,recent,reopen,forget,active,revision}:HomeProp
                     </div>
                 </div>}
             </div>
-            <small className="start-version">{edition&&edition+' · '}v{version}</small>
+            <small className="start-version">{edition&&edition+' · '}v{__TOOLBOX_VERSION__}{import.meta.env.VITE_BUILD_SUFFIX}</small>
         </div>
     </section>;
 }

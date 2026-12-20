@@ -24,6 +24,7 @@
 .camera-ball button:active { cursor:grabbing }
 .stage .movement-pad:not(.touch-pad) { left:106px; max-width:calc(100% - 272px) }
 .view-options { display:flex; flex-wrap:wrap; align-items:center; gap:0 14px; padding:2px 0; border-bottom:1px solid var(--fine) }
+.view-options:last-child,.view-options:has(+.physics-panel) { border-bottom:0 }
 .view-options label.check { width:auto; margin:6px 0 }
 .look-angles { display:flex; flex-wrap:wrap; gap:4px 16px; width:100%; color:var(--sub); font:11px/1.6 var(--mono); margin:0 0 5px 2px }
 .look-angles span { min-width:85px }

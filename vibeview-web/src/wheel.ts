@@ -2,6 +2,8 @@ import {execute,evaluateNumber,inspectExpression,inspectProgram} from './express
 import {copyInputs,randomStream} from './molangHost.ts';
 import {feedback} from './feedback.ts';
 import {discover} from './controller.ts';
+import {firstPersonClip} from './modelDefaults.ts';
+import {modelLabel as label} from './modelLabel.ts';
 import type {Runtime} from './runtime';
 import type {Target,Value,Wheel,WheelEntry,WheelForm} from './types';
 
@@ -31,13 +33,11 @@ export function readWheel(data:Raw):Wheel{
     };
 }
 export function resolveExtra(target:Target,key:string){
-    if(Object.hasOwn(target.animations,key))return key;
+    if(Object.hasOwn(target.animations,key) && !firstPersonClip(target,key))return key;
     return discover(target).aliases.get(key);
 }
 
-export function label(text:string){
-    return text.replace(/§[a-z0-9]/gi,'').trim();
-}
+export {label};
 export function wheelPage(wheel:Wheel,path:string[],requested:number){
     const group=path.length?wheel.groups.find(g=>g.id===path.at(-1)):undefined;
     const rows=group?.entries??(wheel.entries.length?wheel.entries:defaultEntries);

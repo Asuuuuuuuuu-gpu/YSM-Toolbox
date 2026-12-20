@@ -1,6 +1,6 @@
 # YSM 3.0 物理模块
 
-开发时先按[技术说明](../TECHNICAL.md)从同版发行包恢复依赖。日常运行使用工程内的 `vibeview-core/libs/ysm-jolt-physics.jar` 和 `vibeview-core/native/toolbox-physics.dll`。只需启动 [YSM工具箱](../README.md)。以下命令用于开发、复测和升级，均从 `VibeView` 目录运行。
+开发时先按[技术说明](../TECHNICAL.md)从同版发行包恢复依赖。日常运行使用工程内的 `vibeview-core/libs/ysm-jolt-physics.jar` 和 `vibeview-core/native/toolbox-physics.dll`。只需启动 [YSM工具箱](../README.md)。以下命令用于开发、复测和升级，均从 `YSM-Tools` 目录运行。
 
 ## 构建共用物理模块
 

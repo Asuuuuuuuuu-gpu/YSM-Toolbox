@@ -91,7 +91,8 @@ await withPreview(async(_call,url)=>{
                     ['起始页','[role=tab][aria-label="起始页"]'],
                     ['选择文件夹','button[title="选择文件夹"]'],
                     ['选择模型','button[title="选择模型"]'],
-                    ['切换明暗主题','button[aria-label="切换明暗主题"]']
+                    ['切换明暗主题','button[aria-label="切换明暗主题"]'],
+                    ['设置','button[aria-label="设置"]']
                 ];
                 let bottom=bar.top;
                 for(const [name,selector] of controls){

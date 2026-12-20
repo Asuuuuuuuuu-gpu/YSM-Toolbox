@@ -68,6 +68,12 @@
 .diagnostics code { font:12px/1.5 var(--mono); max-height:120px; overflow:auto; white-space:pre-wrap }
 .diagnostics i { display:inline-block; width:10px; height:10px; margin-right:6px; border:1px solid var(--line) }
 .diagnostics details { max-height:280px; overflow:auto }
+.cadence dl { margin:6px 0 12px }
+.cadence dl div { display:flex; justify-content:space-between; gap:6px; padding:4px 0; border-bottom:1px solid var(--fine) }
+.cadence dt { color:var(--sub) }
+.cadence dd { margin:0; font:12px/1.65 var(--mono); text-align:right }
+.cadence [data-stat=draws],.cadence [data-stat=changes] { color:var(--signal) }
+.cadence input[type=search] { margin-top:5px }
 .movement-pad { position:absolute; left:20px; bottom:15px; z-index:2; user-select:none; max-width:calc(100% - 40px); font:11px/1.45 var(--display); color:var(--sub); text-shadow:0 0 4px var(--ground); pointer-events:none }
 .movement-pad button { display:inline-flex; gap:4px; align-items:center; padding:0; min-width:0; height:21px; background:none; border:0; font:inherit; text-shadow:inherit; pointer-events:auto; touch-action:none }
 .movement-pad :is(button:hover,button[aria-pressed=true]) { color:var(--signal) }

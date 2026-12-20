@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {catalogActions,CatalogPreview} from '../src/catalog.ts';
 import {initialRuntime,runtime} from '../src/runtime.ts';
-import {openFile} from '../src/raw.ts';
+import {bindCheckboxes,openFile} from '../src/raw.ts';
 import {soundFiles} from '../src/audio.ts';
 
 const keys=value=>Object.keys(value??{}).sort();
@@ -75,11 +75,13 @@ export async function compareReaders(call,packed,desktop){
     for(const key of ['name','authors','previewAnimation','defaultTexture'])equal(local[key],desktop[key],key);
     for(const key of ['disableRotation','displayName','widthScale','heightScale'])
         equal(local.catalog?.[key],desktop.catalog?.[key],'catalog.'+key);
-    const native={...desktop,targets:desktop.targets.map(t=>({...t,functions:desktop.functions,originVersion:desktop.originVersion}))};
+    // Bind only the wheel metadata decoded by the independent Java reader.
+    const native=bindCheckboxes({...desktop,targets:desktop.targets.map(t=>({...t,functions:desktop.functions,originVersion:desktop.originVersion}))});
     let trace;
     for(const target of local.targets){
         const other=native.targets.find(t=>t.id===target.id);
         const id=target.id;
+        assert.deepEqual(target.checkboxVariables,other.checkboxVariables,id+'.checkboxVariables');
         for(const key of ['animations','geometry','textures','controllers','functions'])
             assert.deepEqual(keys(target[key]),keys(other[key]),id+'.'+key);
         for(const key of ['kind','matches','forceCulling','originVersion'])

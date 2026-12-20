@@ -12,7 +12,7 @@ BEGIN
     BLOCK "080404B0"
     BEGIN
       VALUE "FileDescription", "YSM工具箱\0"
-      VALUE "FileVersion", "@version@.0\0"
+      VALUE "FileVersion", "@fileVersion@\0"
       VALUE "InternalName", "YSMToolbox\0"
       VALUE "OriginalFilename", "YSMToolbox.exe\0"
       VALUE "ProductName", "YSM Toolbox\0"

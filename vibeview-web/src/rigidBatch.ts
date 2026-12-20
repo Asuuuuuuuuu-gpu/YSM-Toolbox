@@ -1,5 +1,5 @@
 import {BufferAttribute,DataTexture,DynamicDrawUsage,FloatType,Frustum,Matrix4,Mesh,RGBAFormat,
-    type Camera,type MeshBasicMaterial,type Scene} from 'three';
+    type Camera,type MeshBasicMaterial,type Object3D,type Scene} from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 // A YSM vertex belongs to exactly one bone. Keep the original local positions
@@ -52,7 +52,7 @@ class RigidBatch {
         scene.add(this.mesh);
     }
 
-    update(frustum:Frustum){
+    update(frustum:Frustum,attached:WeakMap<Object3D,number>,frame:number){
         const {sources,visible,indices,mesh}=this;
         let changed=false;
         for(let i=0;i<sources.length;i++){
@@ -63,9 +63,7 @@ class RigidBatch {
             const individual=source.material!==source.userData.baseMaterial || matrix.determinant()<0;
             if(individual)source.layers.enable(0);
             else source.layers.disable(0);
-            let draw=!individual && source.visible;
-            for(let parent=source.parent;draw && parent;parent=parent.parent)draw=parent.visible;
-            if(draw)draw=frustum.intersectsObject(source);
+            const draw=!individual && attached.get(source)===frame && frustum.intersectsObject(source);
             if(draw)matrix.toArray(this.data,i*16);
             if(visible[i]!==+draw){visible[i]=+draw;changed=true}
         }
@@ -104,8 +102,15 @@ export class RigidBatches {
     private readonly batches:RigidBatch[]=[];
     private readonly frustum=new Frustum();
     private readonly projection=new Matrix4();
+    private scene?:Scene;
+    private readonly attached=new WeakMap<Object3D,number>();
+    private frame=0;
+    private markVisible=(node:Object3D)=>{
+        if('isMesh' in node)this.attached.set(node,this.frame);
+    };
 
     build(scene:Scene,sources:Map<MeshBasicMaterial,Mesh[]>,maxTextureSize:number){
+        this.scene=scene;
         for(const [material,group] of sources){
             // Avoid a second geometry and texture for very small partitions.
             if(group.length>=8 && group.length<=64*maxTextureSize)
@@ -117,11 +122,16 @@ export class RigidBatches {
         if(!this.batches.length)return;
         this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
         this.frustum.setFromProjectionMatrix(this.projection,camera.coordinateSystem,camera.reversedDepth);
-        for(const batch of this.batches)batch.update(this.frustum);
+        // Only submit meshes reachable from the actual scene. Walking up
+        // from every mesh can loop forever on a detached, cyclic branch.
+        this.frame++;
+        this.scene!.traverseVisible(this.markVisible);
+        for(const batch of this.batches)batch.update(this.frustum,this.attached,this.frame);
     }
 
     clear(){
         for(const batch of this.batches)batch.dispose();
         this.batches.length=0;
+        this.scene=undefined;
     }
 }

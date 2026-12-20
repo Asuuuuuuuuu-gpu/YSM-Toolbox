@@ -1,0 +1,43 @@
+.recording-dialog .capture-body { grid-template-columns:minmax(0,1fr) 310px }
+.recording-dialog .capture-fields { gap:12px }
+.recording-dialog .capture-fields>small { line-height:1.55; white-space:normal }
+.recording-dialog .capture-fields input[type=range] { flex:1; min-width:0 }
+.recording-dialog .capture-fields .capture-pair { align-items:center }
+.recording-dialog .capture-fields .capture-pair output { text-align:right }
+.recording-dialog .capture-fields .capture-region { padding-top:10px; border-top:1px solid var(--line) }
+.recording-dialog .take-modes { gap:0; flex-wrap:nowrap }
+.recording-dialog .take-modes button { flex:1 }
+.recording-dialog .export-buttons { align-items:center }
+.recording-dialog .export-buttons output { white-space:normal }
+.recording-dialog .capture-fields label:has(input[type=checkbox]) { justify-content:start }
+.capture-result video { flex:1; width:100%; height:100%; object-fit:contain }
+.replay-controls { display:flex; align-items:center; gap:10px; padding:9px var(--pad); border-top:1px solid var(--line) }
+.replay-controls button { display:grid; place-items:center; padding:4px }
+.replay-controls input[type=range] { flex:1; min-width:0 }
+.recording-dialog .replay-controls label { display:flex; margin:0 0 0 auto; gap:3px; align-items:center; white-space:nowrap; cursor:pointer }
+.record-hud { position:fixed; inset:4px auto auto 50%; transform:translateX(-50%); display:flex; align-items:center; z-index:150;
+    padding:3px 3px 3px 12px; background:var(--panel); color:var(--ink); border:1px solid var(--signal);
+    box-shadow:var(--shadow); gap:12px; width:max-content; max-width:98vw }
+.record-hud output { color:var(--ink); white-space:normal }
+.record-hud button { padding:6px 10px; display:flex; gap:6px; align-items:center; font-size:13px; white-space:nowrap }
+.record-hud .icon { width:15px; height:15px }
+.record-hud kbd,.recording-dialog kbd { font:11px var(--mono); opacity:.78; border:1px solid #ffffff55; padding:1px 3px }
+.recording-dialog .interactive-card { padding:0; border:none; aspect-ratio:52/90; width:min(100cqw,57.7778cqh) }
+.interactive-card>canvas { display:block; width:100%; height:100% }
+.interactive-card .capture-stage { height:100%; padding:0; background:transparent }
+@media(max-width:730px),(max-height:510px){
+    .recording-dialog .capture-body { grid-template-columns:minmax(0,1fr) 255px }
+    .recording-dialog .capture-fields { gap:10px }
+    .record-hud kbd,.recording-dialog kbd { display:none }
+    .recording-dialog .export-buttons output { font:11px var(--mono) }
+}
+@media(max-width:630px) {
+    .recording-dialog .capture-body { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) minmax(0,46%) }
+    .recording-dialog .capture-fields { gap:9px }
+    .replay-controls { gap:5px }
+    .recording-dialog .export-buttons output { flex:1; min-width:0 }
+}
+@container (max-width:270px){
+    .viewport-actions button { width:23px; padding-inline:2px }
+    .viewport-actions .pose-tool { padding-inline:3px }
+}

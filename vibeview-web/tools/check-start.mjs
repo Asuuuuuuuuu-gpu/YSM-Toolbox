@@ -5,6 +5,7 @@ import {cpSync,mkdirSync,mkdtempSync,renameSync,writeFileSync} from 'node:fs';
 import {join,resolve,basename} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {pixel,withPreview} from './preview.mjs';
+import {version as buildVersion} from '../../tools/project.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright-core');
 const out=resolve(process.argv[2]||'.build-tools/browser/check-start');
 const release=process.env.YSM_TEST_PACKAGE;
@@ -78,7 +79,7 @@ await withPreview(async(_call,url)=>{
                     version,buttons,overflow:el.scrollWidth>el.clientWidth+1 || el.scrollHeight>el.clientHeight+1};
             });
             assert(!overflow,'首页入口布局不应需要滚动');
-            assert.equal(version?.text,'v'+createRequire(import.meta.url)('../package.json').version,'首页应显示当前版本号');
+            assert.equal(version?.text,'v'+buildVersion,'首页应显示当前版本号');
             assert(version.width>0 && version.height>0 && version.right<=panel.right && version.bottom<=panel.bottom &&
                 panel.right-version.right<=Math.max(48,panel.width*.06) && panel.bottom-version.bottom<=Math.max(48,panel.height*.06),
                 '版本号应位于首页可视区域右下角');

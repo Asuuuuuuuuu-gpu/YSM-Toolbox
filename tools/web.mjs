@@ -1,6 +1,7 @@
-import {lstatSync,readdirSync} from 'node:fs';
+import {readdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {root,web,text} from './project.mjs';
+import {verifyWebBuild} from './web-build.mjs';
 
 const checkout=root.replaceAll('\\','/').toLowerCase()+'/';
 export function checkWebContent(path,content){
@@ -14,15 +15,9 @@ export function checkWebContent(path,content){
 }
 
 // Only compiled application assets can enter a package, never local portraits.
-export function webAssets(mode=''){
-    const dir=join(web,mode?'dist-'+mode:'dist');
-    const files=new Map([['index.html',join(dir,'index.html')]]);
-    for(const name of readdirSync(join(dir,'assets'))){
-        if(!/^[\w-]+\.(css|svg|js)$/.test(name))throw Error('意外前端资源 '+name);
-        files.set('assets/'+name,join(dir,'assets',name));
-    }
+export function webAssets(mode='',dir=join(web,mode?'dist-'+mode:'dist')){
+    const files=verifyWebBuild(dir,mode||'local');
     for(const [name,path] of files){
-        if(!lstatSync(path).isFile())throw Error('无效前端资源 '+path);
         checkWebContent(name,text(path));
     }
     const html=text(files.get('index.html')).replaceAll('&#39;',"'");

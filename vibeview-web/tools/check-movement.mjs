@@ -3,7 +3,7 @@
 import {withPreview} from './preview.mjs';
 import {createRequire} from 'node:module';
 import {resolve,join} from 'node:path';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync,statSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)('playwright-core');
@@ -29,7 +29,10 @@ await withPreview(async(_call,url)=>{
                 };
             });
             await page.goto(url);
-            await page.locator('input[accept]').setInputFiles(resolve(model));
+            if(statSync(model).isDirectory()){
+                await page.locator('input[webkitdirectory]').setInputFiles(resolve(model));
+                await page.locator('.model-card').first().click();
+            }else await page.locator('input[accept]').setInputFiles(resolve(model));
             await page.locator('.canvas canvas').waitFor({timeout:60000});
             await page.getByRole('radio',{name:'游戏模式'}).check();
             await page.locator('.movement-pad').waitFor();
@@ -55,7 +58,18 @@ await withPreview(async(_call,url)=>{
                         left=Math.min(left,x);right=Math.max(right,x);
                         top=Math.min(top,y);bottom=Math.max(bottom,y);
                     }
-                    window.playerBounds={left,right,top,bottom,w,h};
+                    // A moving tail can change the outer box by tens of
+                    // pixels without moving the player. Compare the median
+                    // scanline center while retaining the full clip bounds.
+                    const centers=[];
+                    for(let y=top;y<=bottom;y+=2){
+                        let a=left,b=right;
+                        while(a<=b && data[(y*w+a)*4+3]<170)a+=2;
+                        while(b>=a && data[(y*w+b)*4+3]<170)b-=2;
+                        if(a<=b)centers.push((a+b)/2);
+                    }
+                    centers.sort((a,b)=>a-b);
+                    window.playerBounds={left,right,top,bottom,w,h,center:centers[Math.floor(centers.length/2)]};
                     requestAnimationFrame(measure);
                 }
                 requestAnimationFrame(measure);
@@ -83,7 +97,13 @@ await withPreview(async(_call,url)=>{
             for(let i=0;i<19;i++)trace.push(await tick());
             const times=trace.filter(r=>r.name==='main/jump').map(r=>r.clip);
             console.log('跳跃进度',times.join(','));
-            assert(times.length && times.every((v,i)=>!i||v>=times[i-1]) && times.at(-1)===.75);
+            // The 0.75 s loop stays folded through its endpoint. Ground
+            // contact occurs between ticks 17 and 18 (0.561 s, 0.594 s).
+            assert(times.length && times.every((v,i)=>!i||v>=times[i-1]));
+            assert(times.at(-1)>=.49 && times.at(-1)<=.57,'跳跃应持续到接近触地，不能在地面继续播放');
+            const contact=trace.slice(18-9);
+            assert(contact.every(r=>r.name==='main/idle'),'触地时没有切回待机');
+            assert(contact.slice(1).every(r=>Math.abs(r.bottom-origin.bottom)<=8),'触地后脚底未回到站立高度');
             await page.keyboard.down('d');
             const walk=await sample('walk',20);
             await page.keyboard.press('r');
@@ -101,7 +121,7 @@ await withPreview(async(_call,url)=>{
             await page.keyboard.up('w');
             await page.keyboard.press('g');
             const returned=await sample('rest',35);
-            const center=r=>(r.left+r.right)/2;
+            const center=r=>r.center;
             console.log('横向中心',...[origin,walk,run,fly,held,returned].map(center));
             assert(center(walk)<center(origin)-15 && center(run)<center(walk)-5 && center(fly)<center(run)-5);
             assert(Math.abs(center(fly)-center(held))<15,'持续按键时未停在有限距离内');
@@ -175,7 +195,7 @@ await withPreview(async(_call,url)=>{
             for(const [key,expected] of [['f','fly'],['F','elytra_fly'],['f','idle'],['c','climbing'],['c','idle']]){
                 await page.evaluate(key=>{
                     for(const type of ['keydown','keyup']){
-                        window.dispatchEvent(new KeyboardEvent(type,{key,code:'',cancelable:true}));
+                        document.body.dispatchEvent(new KeyboardEvent(type,{key,code:'',cancelable:true,bubbles:true}));
                     }
                 },key);
                 await check(expected);
@@ -185,4 +205,4 @@ await withPreview(async(_call,url)=>{
             await page.close();
         }
     }finally{await browser.close()}
-});
+},process.env.YSM_TEST_WEB_ROOT);

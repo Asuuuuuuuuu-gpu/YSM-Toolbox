@@ -1,4 +1,4 @@
-# YSM 工具箱 v0.1.9 所用项目与第三方声明
+# YSM 工具箱所用项目与第三方声明
 
 本文列出各端使用的组件。`lib/`、`native/`、`web/`、`runtime/` 和 `licenses/` 均相对 Windows 安装目录或便携包根目录。用户无需另行安装构建工具。
 
@@ -143,7 +143,7 @@ This software is based in part on the work of the Independent JPEG Group.
 
 ### 仅由前端工具和类型声明引入的包
 
-完整依赖树、各平台可选二进制包和完整性校验记录在 `vibeview-web/package-lock.json`。下列版本按 v0.1.9 的锁文件列出。相同版本的 esbuild 和 Rollup 平台包归入对应项目。
+完整依赖树、各平台可选二进制包和完整性校验记录在 `vibeview-web/package-lock.json`。下列依赖版本与 v0.2.1 的锁文件一致。相同版本的 esbuild 和 Rollup 平台包归入对应项目。
 
 | 分组 | 锁定版本 |
 | --- | --- |

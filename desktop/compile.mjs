@@ -1,6 +1,6 @@
 import {existsSync,realpathSync,writeFileSync} from 'node:fs';
 import {basename,join,relative} from 'node:path';
-import {capture,dependency,run,temp,text,tools,version} from '../tools/project.mjs';
+import {baseVersion,capture,dependency,revision,run,temp,text,tools,version} from '../tools/project.mjs';
 import {architecture} from './package.mjs';
 
 const src=import.meta.dirname;
@@ -32,8 +32,10 @@ export function compile(arch,armTools,offline){
     const cwd=temp('desktop',arch+'-'),env=compilerEnv(arch,armTools);
     run('tar.exe',['-xf',archive,'-C',cwd,'build/native','LICENSE.txt','NOTICE.txt']);
     const native=join(cwd,'build/native');
-    const manifest=text(join(src,'app.manifest')).replace('@arch@',arch==='x64'?'amd64':arch).replace('@version@',version);
-    const rc=text(join(src,'App.rc')).replaceAll('@versionNumbers@',version.replaceAll('.',',')+',0').replaceAll('@version@',version);
+    const fileVersion=baseVersion+'.'+revision;
+    const manifest=text(join(src,'app.manifest')).replace('@arch@',arch==='x64'?'amd64':arch).replace('@fileVersion@',fileVersion);
+    const rc=text(join(src,'App.rc')).replaceAll('@versionNumbers@',fileVersion.replaceAll('.',','))
+        .replace('@fileVersion@',fileVersion).replaceAll('@version@',version);
     writeFileSync(join(cwd,'app.manifest'),manifest);
     writeFileSync(join(cwd,'App.rc'),rc);
     run('rc.exe',['/nologo','/I',src,'/fo','App.res','App.rc'],{cwd,env});

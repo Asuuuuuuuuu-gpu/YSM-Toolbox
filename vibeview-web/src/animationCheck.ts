@@ -1,4 +1,5 @@
 import {historicalInstructions,parseProgram,type Expr} from './molangParser.ts';
+import {firstPersonClip,previewKey} from './modelDefaults.ts';
 import type {Bundle,Target} from './types';
 
 // A finite result at the end of a clip is insufficient. The AOT engine
@@ -75,8 +76,7 @@ export function animationBindings(target:Target){
     const body=index(main);
     const arm=target.geometry.arm?index('arm'):body;
     return Object.entries(target.animations).map(([key,clip])=>{
-        // ExpressionSet routes only fp_arm to the first-person rig.
-        const rig=target.id==='player'&&/^fp[_.]arm\//.test(key)?arm:body;
+        const rig=firstPersonClip(target,key)?arm:body;
         const matched:string[]=[],missing:string[]=[];
         for(const [bone,track] of Object.entries(clip.bones)){
             if(!track.rotation?.length&&!track.position?.length&&!track.scale?.length)continue;
@@ -110,10 +110,8 @@ export function inspectAnimations(bundle:Pick<Bundle,'previewAnimation'|'targets
     for(const target of bundle.targets){
         const isPlayer=target.id==='player';
         const preview=isPlayer?bundle.previewAnimation||'idle':'';
-        const keys=Object.keys(target.animations);
-        const previewKey=isPlayer&&(keys.find(k=>k===preview||k==='main/'+preview)
-            ??keys.find(k=>k.slice(k.indexOf('/')+1)===preview));
-        if(isPlayer&&bundle.previewAnimation&&!previewKey)
+        const selected=isPlayer&&previewKey(target,preview);
+        if(isPlayer&&bundle.previewAnimation&&!selected)
             messages.push('找不到选择界面动画「'+preview+'」，请核对 properties.preview_animation。');
         for(const row of animationBindings(target)){
             const {key,missing}=row,short=key.slice(key.indexOf('/')+1);
@@ -121,7 +119,7 @@ export function inspectAnimations(bundle:Pick<Bundle,'previewAnimation'|'targets
                 messages.push('动画名 '+JSON.stringify(short)+' 含首尾空白，游戏可能无法触发。');
             if(!missing.length||!row.geometry)continue;
             affected++;unbound+=missing.length;
-            if(key===previewKey)messages.unshift('选择界面 · '+describeMissing(row));
+            if(key===selected)messages.unshift('选择界面 · '+describeMissing(row));
             else {
                 const rank=isPlayer?priority(key):mainActions.length+1;
                 if(examples.length===5&&examples[4].rank<=rank)continue;
@@ -136,7 +134,7 @@ export function inspectAnimations(bundle:Pick<Bundle,'previewAnimation'|'targets
     return {
         summary:affected?affected+' 个动画中的 '+unbound+' 条轨道未匹配模型骨骼':
             divisions.length?'发现可能为零的动画除数':'选择界面动画可能无法触发',
-        divisions,details:[...messages.slice(0,8),...examples.map(e=>e.line)],
+        unbound,divisions,details:[...messages.slice(0,8),...examples.map(e=>e.line)],
     };
 }
 export type AnimationNotice=NonNullable<ReturnType<typeof inspectAnimations>>;

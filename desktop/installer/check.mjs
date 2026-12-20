@@ -14,7 +14,9 @@ mkdir(join(target,'web/portraits'));
 const custom='web/portraits/用户测试文件.txt',marker='.ysm-test-marker';
 writeFileSync(join(target,custom),'keep');
 writeFileSync(join(target,marker),'isolated');
-const install=()=>run(setup,['/S'],{cwd:work,timeout:120000});
+const {YSM_APK_PASSWORD,...env}=process.env;
+const isolated={cwd:work,timeout:120000,env:{...env,YSM_INSTALL_TEST:'',YSM_INSTALL_LOG:'1'}};
+const install=()=>run(setup,['/S'],isolated);
 if(incompatible){
     // NSIS Abort in .onInit returns 2. A refused install must not copy any files.
     assert.throws(install,err=>err.status===2);
@@ -24,7 +26,7 @@ if(incompatible){
     assert.equal(filesIn(target).length,files.size+3);
     console.log('隔离安装验证通过',files.size,'个文件');
     // NSIS may return from the launcher before its temporary uninstaller exits.
-    run(join(target,'Uninstall.exe'),['/S'],{cwd:work,timeout:120000});
+    run(join(target,'Uninstall.exe'),['/S'],isolated);
     for(let i=0;i<100 && filesIn(target).length>2;i++)await delay(100);
 }
 assert.deepEqual(filesIn(target),[marker,custom]);

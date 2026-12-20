@@ -1,6 +1,6 @@
 # YSM 工具箱技术说明
 
-本文说明 **v0.1.9 源码**。Windows x64 的构建示例从已发布的 v0.1.7-r2 恢复相同的运行库。面向需要编译、调试或扩展工具箱的开发者。使用方法见 [README](README.md)，上游项目和许可见 [第三方项目清单](THIRD_PARTY.md)。
+本文说明 **YSM-Tools v0.2.1 源码**。Windows x64 的构建示例从已发布的 v0.1.7-r2 恢复相同的运行库。使用方法见 [README](README.md)，上游项目和许可见 [第三方项目清单](THIRD_PARTY.md)。
 
 ## 各端如何共用核心
 
@@ -91,7 +91,7 @@ $sample = (Resolve-Path -LiteralPath '.\sample.ysm').Path
 还需 Visual Studio 的 x64 C++ 桌面开发工具、Windows SDK 和本机 WebView2 运行时。先完成上节编译并停止开发服务。使用未占用的输出名称。
 
 ```powershell
-$name = 'YSMToolbox-v0.1.9-Windows-x64-local'
+$name = 'YSMToolbox-v0.2.1-Windows-x64-local'
 node .\desktop\build.mjs --java-home $env:JAVA_HOME --name $name
 $built = (Resolve-Path -LiteralPath ".\releases\$name").Path
 node .\desktop\test.mjs --package $built --registration --recovery
@@ -99,7 +99,7 @@ node .\desktop\test.mjs --package $built --registration --recovery
 
 [打包脚本](desktop/build.mjs)使用已生成的 `vibeview-core/build/install/vibeview-core/lib` 与 `vibeview-web/dist`，通过 MSVC 编译 C++20 宿主，链接 WebView2 Loader，再用 `jlink` 生成裁剪的 Java 17 运行时。首次运行会下载并校验指定版本的 WebView2 SDK。已有缓存时可追加 `--offline`。同名目录或 ZIP 已存在时脚本会停止。产物包括可运行目录、目录内的 `SHA256SUMS.txt`、ZIP 及其 `.sha256` 文件。
 
-需要安装程序时，可在便携版自检通过后单独生成安装 EXE。[安装包脚本](desktop/installer/build.mjs)按便携包校验清单验证输入，首次运行通过 `curl.exe` 获取并核验 NSIS 3.13。输出需使用包目录以外、尚不存在的绝对路径。
+需要安装程序时，可在便携版自检通过后单独生成安装 EXE。[安装包脚本](desktop/installer/build.mjs)按便携包校验清单验证输入，使用系统 .NET Framework 的 64 位 `csc.exe` 编译安装助手，首次运行通过 `curl.exe` 获取并核验 NSIS 3.13。输出需使用包目录以外、尚不存在的绝对路径。下次发版前需复核并登记上一版清单的 SHA-256，详见[安装、原位升级和隔离验收](desktop/installer/README.md)。
 
 ```powershell
 $installer = Join-Path (Resolve-Path -LiteralPath '.\releases').Path "$name-setup.exe"
@@ -184,9 +184,37 @@ ZIP 标明 UTF-8 的文件名由 fflate 解码。未标记编码的文件名优�
 
 **合并绘制**　[rigidBatch.ts](vibeview-web/src/rigidBatch.ts) 按材质合并至少八个可合批的刚性网格。顶点带有骨骼索引，每个世界矩阵占用浮点纹理中的四个像素。渲染前更新可见骨骼的矩阵，只有可见集合改变时才重排提交的索引。脚本独立着色、淡出或变换翻转绕序的网格保留单独绘制，避免影响相邻骨骼的材质或面朝向。
 
-**相机操作**　[canvas 事件处理](vibeview-web/src/scene.ts) 在按下鼠标时抵消 OrbitControls 对修饰键的左右键交换。右键始终旋转。左键在物理模式下抓取模型，其余模式平移。[旋转球](vibeview-web/src/CameraBall.tsx) 根据相机姿态投影三个坐标点，沿坐标轴对齐时保留目标点和轨道半径。
+**键鼠设置**　[Settings](vibeview-web/src/Settings.tsx) 默认展开当前工作模式，搜索跨全部模式，清空后恢复原分组。[bindings.ts](vibeview-web/src/bindings.ts) 保留旧操作标识，按同一事件能到达的操作范围检查冲突。自由录制保留模型操作，暂时停用工作区命令。「同步鼠标到各模式」只复制平移、旋转、拖动缩放对应的三项，键盘和旋转球保持原绑定。见[偏好和冲突用例](vibeview-web/test/settings.test.mjs)及[设置回归](vibeview-web/tools/check-settings.mjs)。
+
+**相机操作**　[canvas 事件处理](vibeview-web/src/scene.ts) 在按下时匹配当前模式和修饰键，优先使用明确指定的组合。默认右键旋转。左键在物理模式下抓取模型，在姿态模式下拖动骨骼或平移，其余模式平移。[旋转球](vibeview-web/src/CameraBall.tsx) 根据相机姿态投影三个坐标点，沿坐标轴对齐时保留目标点和轨道半径。
 
 **原版光照近似**　[scene.ts](vibeview-web/src/scene.ts) 在透明裁剪前用世界坐标的屏幕导数求几何面法线。两束方向光与固定环境光在显示色空间调制 RGB，保留贴图 Alpha、骨骼染色、UV 边界和深度规则。开关使用视口独立的 uniform，预览卡片与导出缩略图保持原样。它不模拟全局光照、区块遮挡或第三方光影。
+
+### 姿态编辑
+
+[PoseRig](vibeview-web/src/poseRig.ts) 从绑定姿势、名称与层级识别人体。识别不足时，[姿态面板](vibeview-web/src/PosePanel.tsx) 回退到完整骨架，提供手动指派入口。[高级设置](vibeview-web/src/PoseAdvanced.tsx) 可逐项修改和恢复自动指派。[poseSettings.ts](vibeview-web/src/poseSettings.ts) 在 `posePresets` 中保存手工对应关系和四肢角度参数，按模型路径、目标 ID、几何键和骨架拓扑标识组合索引，保留最近修改的 80 组。姿势、显隐和关节锁仅随本次姿态编辑保留。见[界面和同名异骨架回归](vibeview-web/tools/check-pose-controls.mjs)。
+
+[PoseEditor](vibeview-web/src/poseEditor.ts)在进入时复制当前局部变换及层级，包括已合成的动画、转头和物理结果。编辑期间视口停止推进动画，阻止迟到的 Jolt 结果覆盖编辑。退出后重绘原运行时。显隐只改变实际部件网格，避免隐藏单组时连带隐藏子组。[叠加层](vibeview-web/src/poseOverlay.ts)按相机投影到 CSS 坐标并自行拾取，不插入模型节点。
+
+[骨骼树](vibeview-web/src/PoseBrowser.tsx)分开记录部件显隐和骨架范围。搜索可从完整层级加选，恢复预设保留部件显隐。[姿态布局](vibeview-web/src/posePanel.css)按面板实际高度切换滚动方式，达到 480px 时微调区可单独滚动。较矮的面板可用「骨骼树」跳到搜索框。窄视口下端点菜单折叠计数或移到底部，拾取测试需在切换名称、IK 或镜头后重新读取投影坐标。
+
+FK 只旋转近端。开启 IK 和人体限角后，[关节求解器](vibeview-web/src/poseJoints.ts)对已映射、层级相连且两段有效的肩肘腕、髋膝踝在肩或髋的父坐标系内解三角形。相邻两段的夹角在伸直时为 0°，默认范围为 0° 至 150°。肘默认向后、膝向前，可绕上段轴调节方向。接近伸直时沿用上一帧弯曲平面。肩髋的摆动锥和轴向扭转以绑定姿为基准。负缩放通过矩阵换算，拖动只改旋转。祖先有非等比缩放时，世界坐标中的段长可随朝向改变。
+
+人体限角下，屈膝取小腿在弯曲平面内的有符号投影角，侧摆为偏离该平面的角度，转向绕小腿轴旋转并保持踝点不动。侧摆和转向各允许 ±10°。FK 正面横拖小腿可侧摆，按住 Alt 横拖可转向。近正面横拖超过侧摆边界后，求解器逐渐减弱横移引起的额外屈膝，拖回起点可恢复原姿势。IK 保留转向，接近完全伸直、折叠或自定义夹角边界时会减小侧摆。屈膝和侧摆同时接近极限时，为保持踝点跟手，膝部角度可能随很小的位移快速变化。
+
+定格或自由摆放后，数字框显示当前角度，包括负的屈膝角和超限值。滑块停在可调范围内，输入边界值可将该项调回边界。编辑单项保留其他超限角，回正只清除侧摆和转向。当前选中的膝部超限时，恢复人体限角会提示保留姿势。原本在范围内的侧摆仍受自定义两段夹角限制。
+
+切换 IK、限角或骨架预设保留当前姿势。选择“取消角度锁定”后，FK 和 IK 都解除人体限角。手动锁定仍保留当前局部四元数，未锁的上级可带动整段，按“全部解锁”可一次清除手动锁。重新开启限角会保留原始角度，后续拖动按当前约束求解，负屈膝角可能在首次拖动时回到 0°。每次拖动从按下时的几何姿态求解，连续跟踪目标方向和角度，避免重复输入相同目标时漂移。目标过近时按弯曲上限保持最小可达距离。关闭限角、缺失映射或自选较长链时沿用通用求解，跳过重合枢轴，长链交替做前向和后向距离约束。视口或滑块的一次拖动只产生一条撤销记录。
+
+在工程根目录执行 `node --test vibeview-web/test/pose-editor.test.mjs vibeview-web/test/pose-joints.test.mjs vibeview-web/test/pose-rig.test.mjs`。可先将环境变量 `YSM_POSE_SAMPLES` 设为含人体源模型目录或 ZIP 绝对路径的 JSON 数组。[实模用例](vibeview-web/test/pose-joints.test.mjs)读取 `main/idle` 的 0.37 秒帧，检查四肢伸直回弯、局部段长、膝部侧摆与转向、自由摆姿后恢复限角、未编辑关节、锁定及撤销重做。另见[真实视口验收](vibeview-web/tools/check-pose.mjs)。
+
+### 截图与动画录制
+
+[取景面板](vibeview-web/src/CaptureFraming.tsx)按视口比例存储选区。[LastDraw](vibeview-web/src/capture.ts)在绘制完成后保留相机、矩阵、材质、部件显隐和物理姿势。截图从该帧离屏分块渲染，读回后转换透明度，不调用时间轴或物理步进。卡片按 52∶90 合成，人物区域为 52∶70。
+
+[单动画](vibeview-web/src/captureTimeline.ts)使用独立采样器，按输出帧号计算时间。终点可执行脚本，不写重复帧。[自由录制](vibeview-web/src/captureSource.ts)只接收完成绘制的画面，使用实际时间戳。[编码器](vibeview-web/src/recordEncoder.ts)限制待处理帧，繁忙时统计跳过的画面。PNG 序列 ZIP 包含时间表。GIF 按厘秒计时。支持 WebCodecs 的设备还会检查 H.264 与 VP8 的编码和播放能力，分别封装无声 MP4 和 WebM。
+
+两种录制窗口共用[回放保护](vibeview-web/src/RecordingActions.tsx)。Windows 检查本机页面的 `record.guard`，网页使用离开页面提示。两端发起下载后继续保护回放，直到用户点「我已保存」或确认放弃。安卓返回键检查相同状态，文档分块写入成功后自动清除保护。选位后中断写入会提示检查不完整文件，回放或截图预览保留供重试。
 
 ### 选模动画
 
@@ -205,7 +233,7 @@ ZIP 标明 UTF-8 的文件名由 fflate 解码。未标记编码的文件名优�
 1. `travel.ts`、`gameplay.ts` 和 `world.ts` 建立移动、装备、状态效果与环境查询。手动覆盖值优先。新建玩家模拟时执行一次 `@player_init`，随后执行 `@player_update`，其第一个参数指示该步是否推进。
 2. [controller.ts](vibeview-web/src/controller.ts)按目标发现控制器。玩家主要顺序为前置并行层、主动作、持物及交互叠加层、额外动作与界面层、后置并行层、护甲层。后面的控制器能读到本步前面控制器写入的变量。载具和投射物有独立的控制器顺序。
 3. 先用上一采样状态计算 `query.any_animation_finished` 与 `query.all_animations_finished`，再按声明顺序选择首个命中的过渡条件。切换时先退出子状态，再运行旧状态的 `on_exit` 与新状态的 `on_entry`。同一次求值记录已访问状态，避免空状态反复跳转，`ysm-entry-` 子控制器最多进入五层。
-4. `scheduler.ts` 为每条轨道记录进入时刻、混合时长、循环方式和请求标识。普通入场混合延后轨道时间轴，内置起跳允许动作与混合同时开始。落地后若短动作仅余最多 0.2 秒，可继续采样收势，地面查询已经恢复。自定义主控制器按自身规则处理。
+4. `scheduler.ts` 为每条轨道记录进入时刻、混合时长、循环方式和请求标识。普通入场混合延后轨道时间轴，内置起跳允许动作与混合同步开始。`travel.ts` 用同一条跳跃轨迹预测触地时刻，最后 0.1 秒逐渐淡出空中姿势，触地即由地面动作接管。若首轮跳跃还剩不超过 0.2 秒，仅保留原时钟上的时间轴指令和音效，再次起跳时中断。自定义主控制器与手动点播按自身规则处理。
 5. [layers.ts](vibeview-web/src/layers.ts)二分查找关键帧，使用前一帧的 `post` 和后一帧的 `pre`，支持线性与 Catmull–Rom 插值。[pose.ts](vibeview-web/src/pose.ts)逐骨骼、逐轴混合，跟踪已写入的通道和过渡起点。动画轨道按骨骼原名精确绑定，找不到的骨骼跳过。支持固定时长和分段 `blend_transition` 曲线。循环边界先采样末帧，越过边界再进入下一轮。
 6. `timeline.ts` 根据已跨过的时间区间触发脚本和声音。拖动进度时从运行时检查点重算，跳过补播音效。详情音效默认关闭，开启后由 `SoundPanel.tsx`、`audio.ts` 按需载入，音效入口统一为 `SoundBank`。源模型和现代 v1/v2 直接读本地文件，桌面服务解析的模型由 `PreviewAudio` 按需读取媒体。
 
@@ -217,6 +245,14 @@ ZIP 标明 UTF-8 的文件名由 fflate 解码。未标记编码的文件名优�
 - 手动覆盖与脚本写值分开保存。未定义的 `v.size` 直接作为缩放时，该轴沿用输入姿势，初始值为 1。表达式 `v.size ?? 2` 显式指定缺省值，手动覆盖的 0 仍为有效数值。取消覆盖后使用脚本最近写入的值。 未赋值的 `v.roaming.*` 与 `roaming.*` 均按模组的数值槽位读取为 0，空值合并 `??` 保留此值。
 - `perlin.ts` 提供 Perlin 噪声，`dynamics.ts` 管理一阶与二阶响应。它们独立于 Jolt。Java 的 `PreviewExpression` 优先使用表达式源码，缺少源码时尝试从已编码程序恢复。无法还原的字节码保留格式和载荷，由 `diagnostics.ts` 标记，前端不直接执行这类载荷。
 - `wheel.ts`、`WheelPanel.tsx` 和 `wheelLayout.ts` 处理 `extra_animation`、分类和按钮表单。动作通过 `player.cap` 进入叠加层。表单读写使用同一 Molang 环境，八边形分区的空位与分隔缝不触发动作。
+
+### 详情动画调试
+
+[animationDebug.ts](vibeview-web/src/animationDebug.ts) 按目标和播放方式组合自定义层与原有调度顺序。前置层排在主动作之前，后置层排在模型原有轨道之后。后续控制器可能调用的动作根据声明保守避重，允许用户显式覆盖。每个自定义层持有独立的槽名和播放器时钟。保存配置只写入来源、名称、前后位置、顺序与允许重复的选择。
+
+[controller.ts](vibeview-web/src/controller.ts) 使用同一个状态推进函数处理自动、切换和锁定。通过当前根槽和子控制器名称区分锁定范围，退出顺序从子到父。跟踪只读取解释器已经返回的值，记录每条边最先读到的 32 个不同键，命中即停止。函数指令日志每次调用最多显示 64 项。
+
+详情页 [PoseMixer](vibeview-web/src/pose.ts) 留存当前轨道采样。调整倍率、静音、独播或重排时重用已采样值。新加入的轨道从编辑时刻启动，显式拖动时间轴后按调整后的队列从起点重建。总览、选模录制和导出不接收调试配置。见[调试回归](vibeview-web/test/animation-debug.test.mjs)及[实际画面检查](vibeview-web/tools/check-animation-debug.mjs)。
 
 ## 7. 两种移动输入与物理求解
 
@@ -252,6 +288,10 @@ Vite 只在用户进入相应模式时加载独立 Worker。TeaVM 编译的 `Phy
 源模型依赖 `ysm.json`、含子目录，或缺少根层 `main.json`、`arm.json` 时，[legacyLayout](vibeview-web/src/exportCompatibility.ts) 会提示旧版读取限制。用户可以选择编译格式或明确确认仅封装。源文件保留原目录，不会自动改写为老版本模型。
 
 网页版使用下载。Android 的 [页面](vibeview-web/src/androidSave.ts) 通过专用消息端口连接 [系统保存对话框](android/src/DocumentSave.java)。用户选择文档后，页面每次发送最多 96 KiB 的数据并等待确认，最后一块写入且输出流关闭后才报告成功。页面不接收设备路径或文档 URI。
+
+**操作反馈**　[详情](vibeview-web/src/Viewer.tsx)和[总览](vibeview-web/src/LibraryPanel.tsx)分别持有 [useFeedback](vibeview-web/src/FeedbackNotice.tsx)。切换标签或模式会清除旧消息。弹窗内通过 Portal 显示，关窗后沿用原起始时间。绿色成功提示 1500 ms，黄色警告和红色失败提示各 5200 ms。[底部细条](vibeview-web/src/feedback.css)从左侧固定，按剩余时间线性收缩。相同消息在有效期内不会重新计时。
+
+[保存流程](vibeview-web/src/exportShared.ts)区分 `requested`、`saved`、`cancelled`。[导出提示](vibeview-web/src/exportFeedback.ts)区分下载请求和写入完成，取消选址时不发成功消息。部分失败、舍弃内容或未完成时，后续下载仍保留警告。短提示只概括失败原因，路径及原始诊断留在导出窗口。
 
 编译格式走 [共享写入器](vibeview-web/src/packed/produce.ts)。网页和 Android 可直接生成、校验并保存，Windows 会额外调用 [ModelExport.java](vibeview-core/src/main/java/vibeview/core/ModelExport.java) 回读。
 

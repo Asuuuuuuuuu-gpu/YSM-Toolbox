@@ -4,7 +4,7 @@ import {fileHash,gradle,inside,jdk,options,root,run,version,web} from '../tools/
 import {packageDir,packageNames,sums,tag} from '../tools/packages.mjs';
 import {hostInfo,manifest} from './package.mjs';
 
-const args=options(['java-home','arm64-toolchain','keystore','alias'],['offline','release']);
+const args=options(['java-home','arm64-toolchain','keystore','alias','version-code'],['offline','release']);
 const {release,offline}=args,java=jdk(args['java-home']);
 const arm=args['arm64-toolchain']?['--arm64-toolchain',realpathSync(args['arm64-toolchain'])]:[];
 if(release && (!args.keystore||!args.alias||!process.env.YSM_APK_PASSWORD||inside(root,realpathSync(args.keystore))))
@@ -28,7 +28,7 @@ for(const mode of ['production','android','pages']){
     run(node,['node_modules/vite/bin/vite.js','build','--mode',mode],{cwd:web});
     const assets=join(web,mode==='production'?'dist':'dist-'+mode,'assets');
     const files=readdirSync(assets);
-    for(const module of ['physicsWorker','unpackWorker','ysm-compiler','ysm-solver','ysm-codec','ysm-programs','ysm-sound']){
+    for(const module of ['physicsWorker','unpackWorker','gifWorker','ysm-compiler','ysm-solver','ysm-codec','ysm-programs','ysm-sound']){
         const chunks=files.filter(file=>file.startsWith(module+'-'));
         if(chunks.length!==1)throw Error(mode+' 缺少或重复打包 '+module+'，请先运行 node tools/build-shared.mjs');
         const hash=fileHash(join(assets,chunks[0]));
@@ -36,9 +36,10 @@ for(const mode of ['production','android','pages']){
         shared.set(module,hash);
     }
 }
-console.log('桌面、安卓、网页共用格式和物理模块',Object.fromEntries(shared));
+console.log('桌面、安卓、网页共用格式、物理和录制模块',Object.fromEntries(shared));
 run(node,['pages/build.mjs',...(release?['--matrix']:[])]);
-run(node,['android/build.mjs',...common,...signing],release?{env:process.env}:{});
+const code=args['version-code']===undefined?[]:['--version-code',args['version-code']];
+run(node,['android/build.mjs',...common,...signing,...code],release?{env:process.env}:{});
 for(const [arch,name] of windows){
     const folder=join(dir,name);
     run(node,['desktop/build.mjs','--arch',arch,'--name',name,...common,...(arch==='arm64'?arm:[])]);

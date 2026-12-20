@@ -115,6 +115,24 @@ public final class MainActivity extends Activity {
         });
         web.loadUrl(ORIGIN + "index.html");
     }
+    private boolean checkingBack;
+    @Override public void onBackPressed() {
+        if (checkingBack || isFinishing() || isDestroyed()) return;
+        checkingBack = true;
+        web.evaluateJavascript("!!document.querySelector('[data-unsaved-recording]')", value -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (!"true".equals(value)) {
+                checkingBack = false;
+                super.onBackPressed();
+                return;
+            }
+            new android.app.AlertDialog.Builder(this)
+                .setMessage("录制尚未保存。放弃录制并退出工具箱？")
+                .setNegativeButton("返回录制", null)
+                .setPositiveButton("放弃并退出", (dialog, which) -> finish())
+                .setOnDismissListener(dialog -> checkingBack = false).show();
+        });
+    }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == DocumentSave.REQUEST) {

@@ -1,4 +1,5 @@
 import {resolveExtra,writeForm} from './wheel.ts';
+import {adjust,canRequest,layerId,startDebug,type AdjustmentStep,type CustomLayer,type DebugEvent,type DebugState} from './animationDebug.ts';
 import {drive,input,integrate,preset,stationary,travelOffset,type ControlEvent,type Driver} from './travel.ts';
 import {effects} from './world.ts';
 import {feedback,type Feedback} from './feedback.ts';
@@ -17,6 +18,7 @@ import type {Target,Value} from './types';
 
 type Values=ReadonlyMap<string,number>;
 interface Checkpoint extends Simulation {
+    custom?:CustomLayer[];
     feedback:Feedback;
     position:readonly number[];
     velocity:Point;
@@ -25,6 +27,8 @@ interface Checkpoint extends Simulation {
     dynamics:Dynamics;
 }
 export interface Runtime extends Checkpoint {
+    debug?:DebugState;
+    tracing?:string;
     target?:Target;
     motion?:Motion;
     follow:boolean;
@@ -40,8 +44,9 @@ export interface Runtime extends Checkpoint {
     checkpoint:Checkpoint;
     duration:number;
 }
-type RuntimeEvent=ControlEvent|(PlaybackEvent & {look?:HeadAngles})|{type:'extra';key?:string}|{type:'config';program:Value;value?:number} | {type:'equipment';equipment:Equipment} | {type:'target';target:Target} | {type:'edit';name:string;value:number|null}
+type RuntimeEvent=DebugEvent|{type:'resetDebug'}|ControlEvent|(PlaybackEvent & {look?:HeadAngles})|{type:'extra';key?:string}|{type:'config';program:Value;value?:number} | {type:'equipment';equipment:Equipment} | {type:'target';target:Target;custom?:CustomLayer[]} | {type:'edit';name:string;value:number|null}
     | {type:'preset';values:Readonly<Record<string,number>>} | {type:'world';world:Surroundings} | {type:'hurt'}
+    | {type:'trace';name?:string}
     | {type:'follow';enabled:boolean} | {type:'physics'} | {type:'motion';delta:number;goal?:Point;look?:HeadAngles} | {type:'reload';target:Target};
 
 const initialCheckpoint:Checkpoint={...emptySimulation(),feedback:feedback(),position:[0,0,0],velocity:[0,0,0],distance:0,variables:new Map(),dynamics:new Map()};
@@ -59,7 +64,7 @@ function publish(state:Runtime,{variables,inputs,dynamics,feedback}:ScriptContex
             && state.values.host?.previous===values.host?.previous && sameValues(values,state.values)?state.values:values};
 }
 
-function simulate(state:Runtime,session:Playback,context:ScriptContext,seeking:boolean,movement:ReturnType<typeof drive>,equipment:Equipment){
+function simulate(state:Runtime,session:Playback,context:ScriptContext,seeking:boolean,movement:ReturnType<typeof drive>,equipment:Equipment,adjusting?:AdjustmentStep){
     const target=state.target!;
     const starting=state.session.mode!=='simulation';
     const previous=starting?emptySimulation():seeking?state.checkpoint:state;
@@ -69,7 +74,7 @@ function simulate(state:Runtime,session:Playback,context:ScriptContext,seeking:b
     const dt=seeking?0:Math.max(0,clock-previous.clock);
     const potions=effects(state.game.world);
     const factor=Math.max(0,1+.2*(potions.get('minecraft:speed')??0)-.15*(potions.get('minecraft:slowness')??0));
-    const {position,velocity,distance}=state.motion
+    const {position,velocity,distance}=adjusting?state:state.motion
         ?{position:modelToWorld(state.motion.position,state.overrides.get('query.body_y_rotation')),
             velocity:modelToWorld(state.motion.delta.map(v=>v/state.motion!.seconds),state.overrides.get('query.body_y_rotation')),distance:0}
         :integrate(movement,seeking?state.position:origin.position,seeking?state.distance:origin.distance,dt,inputs,state.overrides,
@@ -89,10 +94,10 @@ function simulate(state:Runtime,session:Playback,context:ScriptContext,seeking:b
     for(const [key,value] of state.overrides)if(/^(query|ctrl|ysm)\./.test(key))inputs.set(key,value);
     inputs.set('ctrl.playing_extra_animation',Number(!!state.game.extra));
     const player=!state.motion && target.id==='player';
-    const travel=player?travelOffset(starting?initialRuntime.travel:state.travel,movement,velocity,
+    const travel=adjusting?state.travel:player?travelOffset(starting?initialRuntime.travel:state.travel,movement,velocity,
         inputs.get('query.body_y_rotation')??0,dt):initialRuntime.travel;
-    const frame=stepSimulation({context,clock,previous,target,action,seek:seeking,equipment,game:state.game,
-        takeoff:movement.driver.jumped,landed:movement.landed});
+    const frame=stepSimulation({context,clock,previous,target,action,seek:seeking,equipment,game:state.game,debug:state.debug,detail:true,adjusting,
+        takeoff:movement.driver.jumped,landingIn:movement.landingIn,tracing:state.tracing});
     if(state.game.extra){
         const active=frame.layers.some(l=>l.track?.slot==='player.cap' && l.endingAt===undefined);
         if(!active){
@@ -120,12 +125,12 @@ function simulate(state:Runtime,session:Playback,context:ScriptContext,seeking:b
     return publish({...state,...frame,travel,position,velocity,distance,session,mainTime,duration,checkpoint},context);
 }
 
-function manual(state:Runtime,session:Playback,context:ScriptContext,fresh:boolean,seeking:boolean){
+function manual(state:Runtime,session:Playback,context:ScriptContext,fresh:boolean,seeking:boolean,adjusting?:AdjustmentStep){
     const target=state.target!;
     const previous=fresh?emptySimulation():seeking?state.checkpoint:state;
     const frame=stepSimulation({target,context,previous,clock:session.age,action:session.action,
-        manual:{loop:session.loop},seek:seeking,game:state.game,equipment:state.equipment});
-    const checkpoint=fresh?{...initialCheckpoint,...frame,feedback:context.feedback!,
+        manual:{loop:session.loop},seek:seeking,game:state.game,equipment:state.equipment,debug:state.debug,detail:true,adjusting,tracing:state.tracing});
+    const checkpoint=fresh || (adjusting && session.age===0)?{...initialCheckpoint,...frame,custom:state.debug?.custom,feedback:context.feedback!,
         variables:context.variables,dynamics:context.dynamics}:state.checkpoint;
     return publish({...state,...frame,session,mainTime:session.age,
         duration:target.animations[session.action]?.duration??0,checkpoint},context);
@@ -136,7 +141,7 @@ function manual(state:Runtime,session:Playback,context:ScriptContext,fresh:boole
 function reload(state:Runtime,target:Target):Runtime {
     if(state.target?.id!==target.id)return runtime(state,{type:'target',target});
     const {session,driver}=state;
-    let next=runtime({...state,target},{type:'reset'});
+    let next=runtime({...state,target,debug:startDebug(state.debug?.custom)},{type:'reset'});
     if(state.motion)return runtime(next,{type:'physics'});
     if(session.mode==='simulation'){
         next=runtime(next,{type:'simulate',scene:driver.manual?'idle':session.scene,available:true});
@@ -160,10 +165,39 @@ export function runtime(state:Runtime,event:RuntimeEvent):Runtime {
         const target=event.type==='target'?event.target:state.target;
         const overrides=event.type==='target'?new Map<string,number>():state.overrides;
         return {...initialRuntime,target,overrides,values:overrides,follow:event.type==='reset' && state.follow,
+            debug:event.type==='target'?startDebug(event.custom):state.debug,
             game:event.type==='target'?defaultGame:{...defaultGame,world:state.game.world},
             equipment:event.type==='target'?emptyEquipment:state.equipment,session:playback(state.session,{type:'reset'})};
     }
     if(!state.target)return state;
+    if(event.type==='trace')return state.tracing===event.name?state:{...state,tracing:event.name,decision:undefined};
+    if(event.type==='seek' && state.session.mode==='manual' && state.checkpoint.custom!==state.debug?.custom){
+        // An edited queue needs a new time-zero checkpoint on the next
+        // explicit scrub. Live edits themselves leave existing clocks alone.
+        const {action,loop}=state.session;
+        const start=runtime(state,{type:'manual',action,clip:state.target.animations[action]});
+        if(start.session.mode!=='manual')return start;
+        return runtime(runtime(start,{type:'loop',loop}),event);
+    }
+    if(event.type==='resetDebug'){
+        const fresh=runtime({...state,debug:undefined},{type:'reset'});
+        if(state.motion)return runtime(fresh,{type:'physics'});
+        const {mode,scene,action,loop,playing}=state.session;
+        if(mode==='static')return fresh;
+        let next=mode==='simulation'?runtime(fresh,{type:'simulate',scene,available:true}):
+            runtime(fresh,{type:'manual',action,clip:state.target.animations[action]});
+        if(mode==='manual')next=runtime(next,{type:'loop',loop});
+        if(!playing)return runtime(next,{type:'pause'});
+        return next.session.playing?next:runtime(next,{type:'toggle',duration:next.duration});
+    }
+    let adjusting:AdjustmentStep|undefined;
+    if(event.type==='layers' || event.type==='state' || event.type==='mix'){
+        if(event.type==='state' && !canRequest(state.target,state.controllers,event))return state;
+        if(event.type==='mix' && event.id && !state.layers.some(l=>layerId(l)===event.id))return state;
+        adjusting={previous:state.debug,request:event.type==='state'?event:undefined};
+        state={...state,debug:adjust(state.debug,event)};
+        if(state.session.mode==='static')return state;
+    }
     if(event.type==='physics'){
         const fresh=runtime(state,{type:'reset'});
         return runtime({...fresh,motion:rest},{type:'simulate',scene:'idle',available:true});
@@ -175,7 +209,7 @@ export function runtime(state:Runtime,event:RuntimeEvent):Runtime {
         return runtime(moved,{type:'tick',delta,duration:state.duration,realTime:true,look:event.look});
     }
     if(event.type==='follow'){
-        if(state.target.id!=='player' || state.session.mode!=='simulation' || state.follow===event.enabled)return state;
+        if(state.target?.id!=='player' || state.session.mode!=='simulation' || state.follow===event.enabled)return state;
         // Static models also need a clock while tracking. Preserve an explicit pause on animated ones.
         const wake=event.enabled && !state.layers.length && !state.controllers.size && !state.motion;
         state={...state,follow:event.enabled,look:state.session.playing?state.look:centerLook,
@@ -228,7 +262,7 @@ export function runtime(state:Runtime,event:RuntimeEvent):Runtime {
     if(event.type==='simulate')state={...state,driver:preset(event.scene,previous.mode==='simulation'?state.clock:0,
         effects(state.game.world).get('minecraft:jump_boost'))};
     if(event.type==='tick' && !previous.playing)return state;
-    let session=event.type==='follow'||event.type==='extra'||event.type==='config'||event.type==='preset'?previous:event.type==='control' && 'reset' in event?{...previous,scene:'idle' as const}:event.type==='control'||event.type==='edit'||event.type==='equipment'||event.type==='world'||event.type==='hurt'?previous:playback(previous,
+    let session=event.type==='mix'||event.type==='layers'||event.type==='state'||event.type==='follow'||event.type==='extra'||event.type==='config'||event.type==='preset'?previous:event.type==='control' && 'reset' in event?{...previous,scene:'idle' as const}:event.type==='control'||event.type==='edit'||event.type==='equipment'||event.type==='world'||event.type==='hurt'?previous:playback(previous,
         event.type==='tick' && previous.mode==='simulation'?{...event,duration:0}:event);
     if(event.type==='pause' || event.type==='speed')return {...state,session};
     if(event.type==='loop')return {...state,session,mainTime:session.time};
@@ -252,7 +286,7 @@ export function runtime(state:Runtime,event:RuntimeEvent):Runtime {
         }
     }
     const movement=drive(state.driver,session.scene,session.age+session.parallelOffset,!!effects(state.game.world).get('minecraft:slow_falling'));
-    if(session.mode==='simulation'){
+    if(session.mode==='simulation' && !adjusting){
         state={...state,driver:movement.driver};
         session={...session,scene:movement.scene};
         if((event.type==='control'||event.type==='simulate') && (movement.jump || movement.driver.manual)
@@ -274,7 +308,7 @@ export function runtime(state:Runtime,event:RuntimeEvent):Runtime {
     }
     writeLook(inputs,state.overrides,state.look,player);
     const context={inputs,feedback:log,variables:new Map(source.variables),dynamics:new Map(source.dynamics),overrides:state.overrides};
-    if(session.mode==='simulation')return simulate(state,session,context,seeking,movement,equipment);
-    if(session.mode==='manual')return manual(state,session,context,event.type==='manual'||restart,event.type==='seek');
+    if(session.mode==='simulation')return simulate(state,session,context,seeking,movement,equipment,adjusting);
+    if(session.mode==='manual')return manual(state,session,context,event.type==='manual'||restart,event.type==='seek',adjusting);
     return publish({...state,session},context);
 }

@@ -1,4 +1,6 @@
-import {useMemo,useState,type Dispatch} from 'react';
+import {useEffect,useMemo,useState,type Dispatch} from 'react';
+import {blocked,hint,keyOf} from './bindings';
+import {usePreferences} from './usePreferences';
 import {wheelCells} from './wheelLayout';
 import {MovementPad} from './MovementPad';
 import {inspectExpression} from './expression';
@@ -50,6 +52,17 @@ const standard=readWheel({});
 
 export function GameControls({wheel=standard,state,dispatch,active}:Session&{wheel?:Wheel;active:boolean}){
     const [open,setOpen]=useState(false);
+    const key=usePreferences().settings.bindings.wheel;
+    useEffect(()=>{
+        if(!active||!key)return;
+        function toggle(e:KeyboardEvent){
+            if(blocked(e)||keyOf(e)!==key)return;
+            e.preventDefault();
+            if(!e.repeat)setOpen(value=>!value);
+        }
+        document.addEventListener('keydown',toggle);
+        return ()=>document.removeEventListener('keydown',toggle);
+    },[active,key]);
     return <>
         <WheelPanel wheel={wheel} state={state} dispatch={dispatch} open={open} setOpen={setOpen}/>
         <MovementPad driver={state.driver} scene={state.session.scene} velocity={state.velocity}
@@ -58,6 +71,7 @@ export function GameControls({wheel=standard,state,dispatch,active}:Session&{whe
 }
 
 function WheelPanel({wheel,state,dispatch,open,setOpen}:Session&{wheel:Wheel;open:boolean;setOpen:(open:boolean)=>void}){
+    const key=usePreferences().settings.bindings.wheel;
     const [levels,setLevels]=useState<Level[]>([root]);
     const [config,setConfig]=useState<WheelButton>();
     const [hover,setHover]=useState<Item>();
@@ -96,7 +110,7 @@ function WheelPanel({wheel,state,dispatch,open,setOpen}:Session&{wheel:Wheel;ope
     return <div className={'wheel-pane'+(open?' open':'')} onKeyDown={e=>{
         if(open&&e.key==='Escape'){e.preventDefault();back()}
     }}>
-        <button type="button" className="wheel-launch" aria-expanded={open} aria-label="动画轮盘" title={open?'收起动画轮盘':'展开动画轮盘'}
+        <button type="button" className="wheel-launch" aria-expanded={open} aria-label="动画轮盘" title={hint(open?'收起动画轮盘':'展开动画轮盘',key)}
             onClick={()=>{setHover(undefined);setOpen(!open)}}>
             {open?<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" stroke="currentColor" strokeWidth="1.8">
                 <path d="M5 5l14 14M19 5 5 19"/>

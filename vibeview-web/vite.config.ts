@@ -3,6 +3,8 @@ import {readdir} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {sevenZipPlugin} from './tools/sevenz.mjs';
+import {version} from '../tools/project.mjs';
+import {webSourceDigest,writeWebBuild} from '../tools/web-build.mjs';
 
 // Worker and window fallbacks reference the same large, self-contained
 // generated modules. Keep those assets byte-identical across both bundles.
@@ -25,14 +27,22 @@ export default defineConfig(({mode})=>{
         '@toolbox/physics':join(import.meta.dirname,'src',portable?'browserPhysics.ts':'physicsBackend.ts')
     };
     if(!formats)for(const name of ['portable','produce'])aliases['./packed/'+name+'.ts']=join(import.meta.dirname,'src/serviceOnly.ts');
+    let source:string;
     return {
         base:standalone?'./':'/',
         publicDir:standalone?false:'public',
-        define:{__TOOLBOX_PLATFORM__:JSON.stringify(platform),__TOOLBOX_JOLT__:portable,__TOOLBOX_FORMATS__:formats},
+        define:{__TOOLBOX_VERSION__:JSON.stringify(version),__TOOLBOX_PLATFORM__:JSON.stringify(platform),
+            __TOOLBOX_JOLT__:portable,__TOOLBOX_FORMATS__:formats},
         resolve:{alias:aliases},
         worker:{format:'es',plugins:()=>[sevenZipPlugin()],rollupOptions:{output:{manualChunks:modulesChunk}}},
         optimizeDeps:{exclude:['sevenz-rust']},
-        plugins:[sevenZipPlugin(),{name:'standalone-privacy',transformIndexHtml(){
+        plugins:[sevenZipPlugin(),{name:'web-build-stamp',apply:'build',
+            buildStart(){source=webSourceDigest()},
+            writeBundle({dir}){
+                if(!dir||webSourceDigest()!==source)this.error('前端源码在构建中发生变化，请重新构建');
+                writeWebBuild(dir,platform,source);
+            }
+        },{name:'standalone-privacy',transformIndexHtml(){
             if(!standalone)return;
             // The APK has no INTERNET permission. Its WebView serves the two
             // local directory operations below from the user's SAF selection.

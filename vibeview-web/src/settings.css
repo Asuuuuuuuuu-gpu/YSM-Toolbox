@@ -1,0 +1,139 @@
+main[data-reduced=true] *,main[data-reduced=true] *::before,main[data-reduced=true] *::after { transition:none!important; scroll-behavior:auto!important }
+.settings-dialog {
+    width:min(680px,96vw); max-width:96vw; height:min(622px,94dvh); max-height:94dvh;
+    padding:0; color:var(--ink); background:var(--panel); border:1px solid var(--line);
+    box-shadow:0 16px 56px #0003; overflow:hidden; font-size:13px; --gutter:24px;
+}
+.settings-dialog[open] { display:flex; flex-direction:column }
+.settings-layout,.settings-page { display:flex; flex-direction:column; flex:1; min-height:0; min-width:0 }
+.settings-dialog::backdrop { background:rgba(13,30,56,.32); backdrop-filter:blur(8px) }
+.settings-title,.settings-footer,.settings-dialog nav,.binding-search,.binding-conflict,.settings-dialog h3,
+.settings-checks,.settings-checks label,.wheel-prefs,.wheel-prefs label { display:flex; align-items:center }
+.settings-title { padding:15px var(--gutter) 10px; gap:10px; color:var(--signal) }
+.settings-title h2 { margin:0; font-size:19px; color:var(--ink) }
+.settings-title button,.binding-row button:not(.binding),.binding-group h3 button:not(.binding-toggle) {
+    display:grid; place-items:center; padding:6px; color:var(--sub); border:none; background:none;
+}
+.settings-title button { margin-left:auto }
+.settings-dialog button:not(.accent):enabled:hover { color:var(--signal); background:var(--soft) }
+.settings-dialog nav { gap:18px; border-bottom:1px solid var(--line); padding-inline:var(--gutter) }
+.settings-dialog nav button { display:flex; align-items:center; gap:7px; padding:9px 3px; border:none; background:none; color:var(--sub); white-space:nowrap }
+.settings-dialog nav button[aria-pressed=true] { color:var(--signal); font-weight:600; box-shadow:inset 0 -2px var(--signal) }
+.settings-body { flex:1; overflow-y:auto; overscroll-behavior:contain; padding:0 var(--gutter) 18px }
+.settings-dialog h3 { margin:19px 0 10px; font-size:14px; gap:8px }
+.settings-dialog h3::before { content:""; width:3px; height:13px; background:var(--signal) }
+.settings-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px }
+.settings-grid.pair { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.settings-advanced { margin-top:20px; padding:0 }
+.settings-advanced summary { padding:14px 0; color:var(--ink); font-weight:600 }
+.settings-advanced>small { display:block; margin:8px 0 12px }
+.settings-advanced>label { display:flex; align-items:center; gap:14px }
+.settings-advanced>label select { width:auto; padding:6px }
+.settings-grid label { font-size:12px; color:var(--sub) }
+.settings-grid select { margin-top:6px; background:var(--field); color:var(--ink); padding:7px 6px }
+.settings-grid+small { display:block; margin-top:10px; line-height:1.6 }
+.settings-checks { gap:9px 20px; flex-wrap:wrap; margin:19px 0 }
+.settings-checks label,.wheel-prefs label { cursor:pointer; gap:7px }
+.settings-checks input,.wheel-prefs input { margin:0 }
+.capture-checks input[type=color] { width:40px; height:26px; padding:1px; cursor:pointer }
+.settings-dialog .capture-pair { display:flex; gap:12px; color:var(--sub) }
+.settings-dialog .capture-pair label { flex:1; font-size:12px }
+.settings-dialog .capture-pair select { padding:6px; margin-top:6px }
+.renderer-info { background:var(--field); border:1px solid var(--fine); padding:12px 14px; font-size:12px; overflow-wrap:anywhere }
+.renderer-info p { margin:6px 0 0; color:var(--sub) }
+.renderer-info [role=alert],.binding-conflict[role=alert] { color:var(--danger) }
+.settings-footer { gap:10px; padding:14px var(--gutter); border-top:1px solid var(--line) }
+.settings-footer button:first-child { margin-right:auto }
+.settings-dialog .icon { width:16px; height:16px }
+.settings-title>.icon { width:21px; height:21px }
+.binding-search { padding:12px var(--gutter); gap:10px; background:var(--field); border-bottom:1px solid var(--line) }
+.binding-search label { display:flex; flex:1; min-width:0; align-items:center; position:relative }
+.binding-search .icon { position:absolute; left:9px; color:var(--sub); pointer-events:none }
+.binding-search input { width:100%; background:var(--panel); padding:7px 8px 7px 31px }
+.binding-search select { width:auto; background:var(--panel); padding:7px }
+.binding-group+.binding-group { border-top:1px solid var(--line) }
+.binding-group h3 { margin:0; min-height:44px; gap:6px }
+.binding-group h3::before { display:none }
+.binding-group h3 button { font-size:12px; white-space:nowrap }
+.binding-group h3 .binding-toggle { display:flex; align-items:center; gap:7px; flex:1; font-size:14px; font-weight:600; padding:12px 0; background:none; border:none }
+.binding-toggle:disabled { opacity:1 }
+.binding-toggle[aria-expanded=true] { color:var(--signal) }
+.binding-toggle[aria-expanded=false] .icon { transform:rotate(-90deg) }
+.binding-toggle small { font-weight:400; margin-left:4px; color:var(--muted) }
+.binding-row { display:grid; align-items:center; grid-template-columns:1fr minmax(92px,32%) 30px 30px; gap:6px; padding:4px 0; border-top:1px solid var(--fine) }
+.binding-row span { display:flex; align-items:center; gap:9px; min-width:0 }
+.binding-row span .icon { color:var(--sub) }
+.binding-row .binding { padding:6px; font:13px var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.binding-row[data-custom=true] .binding { color:var(--signal); border-color:color-mix(in srgb,var(--signal) 38%,var(--line)) }
+.binding-row:hover { background:color-mix(in srgb,var(--soft) 44%,transparent) }
+.binding-row .binding[aria-pressed=true] { background:var(--soft); color:var(--signal); border-color:var(--signal) }
+.binding-row button:disabled { opacity:.32 }
+.binding-conflict { padding:8px var(--gutter); flex-wrap:wrap; gap:6px; background:var(--field); border-top:1px solid var(--line) }
+.binding-conflict span { margin-right:auto; overflow-wrap:anywhere; min-width:0 }
+.binding-conflict button { padding:5px 9px }
+.binding-picker div { display:flex; gap:7px; flex-wrap:wrap; width:100% }
+.binding-picker select { width:auto; max-width:34%; padding:6px }
+.wheel-prefs { padding:8px 0 13px; gap:12px 24px; flex-wrap:wrap }
+.wheel-prefs label:first-child { flex:1; white-space:nowrap }
+.wheel-prefs input[type=range] { flex:1; min-width:60px }
+@media(min-width:800px) and (min-height:500px){
+    .settings-dialog { width:min(94vw,clamp(820px,65vw,994px)); height:min(90dvh,clamp(655px,77dvh,830px)) }
+    .settings-title { border-bottom:1px solid var(--line); padding-block:14px }
+    .settings-layout { flex-direction:row }
+    .settings-dialog nav {
+        flex:0 0 clamp(150px,13vw,178px); flex-direction:column; gap:5px; padding:16px 10px;
+        border:0; border-right:1px solid var(--line); align-items:stretch; background:var(--field);
+    }
+    .settings-dialog nav button { padding:13px 10px; gap:10px; font-size:14px }
+    .settings-dialog nav button[aria-pressed=true] { background:var(--soft); box-shadow:inset 3px 0 var(--signal) }
+    .settings-dialog nav .icon { width:19px; height:19px }
+    .settings-dialog .binding-search { background:var(--panel); padding-block:16px }
+    .binding-search :is(input,select) { height:36px; background:var(--field) }
+    .binding-search select { min-width:132px }
+    .settings-body { scroll-padding-top:50px }
+    .binding-group h3 { position:sticky; top:0; background:var(--panel); z-index:1; border-bottom:1px solid var(--fine) }
+    .binding-group+.binding-group { border-top:none }
+    .binding-group h3 button:not(.binding-toggle) { font-weight:400 }
+    .settings-checks label { padding-block:4px }
+    .settings-grid select { font-size:13px }
+}
+@media(min-width:1440px) and (min-height:850px){
+    .settings-dialog { --gutter:28px; font-size:14px }
+    .settings-dialog .binding-row { min-height:46px }
+    .settings-dialog .binding-row button { min-height:32px }
+    .settings-dialog h3 { font-size:15px }
+    .settings-grid label,.settings-dialog .capture-pair label { font-size:13px }
+}
+@media(pointer:coarse){
+    .settings-dialog :is(button,select,.check,.settings-checks label,.wheel-prefs label,input[type=search]) { min-height:38px }
+}
+@media(max-width:560px){
+    .settings-dialog nav .icon { display:none }
+    .settings-dialog { --gutter:13px; font-size:12px }
+    .settings-title { padding-block:9px 4px }
+    .settings-dialog nav { gap:clamp(2px,2vw,12px); justify-content:space-between }
+    .settings-dialog nav button { padding-inline:2px; justify-content:center; flex:1 }
+    .settings-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px }
+    .settings-grid:not(.pair) label:first-child { grid-column:1/-1 }
+    .settings-checks { display:grid; grid-template-columns:1fr 1fr; gap:12px 6px }
+    .settings-footer { padding-block:10px; gap:6px }
+    .settings-footer button,.settings-footer button.accent { padding:8px }
+    .binding-search { gap:6px }
+    .binding-search select,.binding-search input { font-size:12px }
+    .binding-search select { padding-inline:4px }
+    .binding-row { grid-template-columns:1fr 33% 32px 32px; gap:2px }
+    .binding-row span { gap:4px }
+    .binding-group h3 { gap:2px; flex-wrap:wrap }
+    .binding-group h3 .binding-toggle { font-size:13px; gap:3px }
+    .binding-toggle small { font-size:11px }
+    .binding-row .binding { font-size:12px; padding:8px 2px }
+    .wheel-prefs { gap:5px 12px }
+    .wheel-prefs input[type=range] { max-width:39vw }
+}
+@media(max-height:420px){
+    .settings-title { padding-block:4px 0 }
+    .settings-dialog nav button,.binding-search,.settings-footer { padding-block:6px }
+    .settings-dialog h3 { margin-block:8px 6px }
+    .settings-dialog:has(.binding-conflict) .settings-title { display:none }
+    .binding-group h3 { margin:0 }
+}

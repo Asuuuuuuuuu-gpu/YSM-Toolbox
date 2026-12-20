@@ -62,10 +62,16 @@ void Window::protectView() {
     winrt::check_hresult(view->add_ProcessFailed(Callback<ICoreWebView2ProcessFailedEventHandler>(
         [this](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* args) -> HRESULT {
             COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
-            if (SUCCEEDED(args->get_ProcessFailedKind(&kind)) &&
-                (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED ||
-                 kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED))
+            if (closing || FAILED(args->get_ProcessFailedKind(&kind))) return S_OK;
+            if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE) {
+                if (!uiMonitor.reported && watchingUi())
+                    uiMonitor.record(prefs.directory,"renderer_unresponsive");
+            } else if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED ||
+                       kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) {
+                uiMonitor.record(prefs.directory,kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED ?
+                    "browser_exited" : "renderer_exited");
                 failWindow(L"界面渲染进程意外退出，请重启工具箱。");
+            }
             return S_OK;
         }).Get(), &token));
     winrt::check_hresult(view->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
@@ -75,7 +81,9 @@ void Window::protectView() {
                 winrt::check_hresult(args->get_IsSuccess(&succeeded));
                 if (!succeeded && !ready) fail(L"无法载入本机界面。请检查 web 目录与 Java 服务。");
                 if (succeeded) {
+                    unsavedRecording = false;
                     ready = true;
+                    view->ExecuteScript(UiMonitor::script,nullptr);
                     fit();
                     if (!test) controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
                 }
@@ -138,6 +146,11 @@ void Window::runChecks() {
                 const gl = document.createElement('canvas').getContext('webgl2');
                 if (!gl) throw Error('WebGL 2 未启动');
                 gl.getExtension('WEBGL_lose_context')?.loseContext();
+                for (const unsaved of [false,true,false]) {
+                    host.postMessage({id:'',type:'record.guard',data:{unsaved}});
+                    const response = await invoke('selftest.canClose');
+                    if (response.ok !== !unsaved) throw Error('录制关闭保护状态异常');
+                }
                 if (selectedPath) {
                     const waitFor = async (selector) => {
                         const end = Date.now()+16000;
@@ -152,6 +165,31 @@ void Window::runChecks() {
                     };
                     const recent = await waitFor('.recent-folders button[title]');
                     if (recent.title !== selectedPath) throw Error('最近目录与测试目录不一致');
+                    const initial = (await invoke('settings.get')).data;
+                    const restored = !!initial.desktopTest;
+                    (await waitFor('button[aria-label="设置"]')).click();
+                    (await waitFor('.settings-dialog nav button[aria-label="预览与性能"]')).click();
+                    const rate = await waitFor('.settings-dialog select[name="detailRate"]');
+                    if (rate.value !== (restored ? '30' : '0')) throw Error('未恢复视口帧率');
+                    rate.value = '30';
+                    rate.dispatchEvent(new Event('change',{bubbles:true}));
+                    (await waitFor('.settings-dialog nav button[aria-label="键鼠操作"]')).click();
+                    const reverse = await waitFor('.settings-dialog .wheel-prefs input[type="checkbox"]');
+                    if (reverse.checked !== restored) throw Error('未恢复滚轮方向');
+                    if (!reverse.checked) reverse.click();
+                    (await waitFor('.binding-toggle[aria-label="截图与录制快捷键"]')).click();
+                    const record = await waitFor('[aria-label="改绑录制窗口内开始或停止"]');
+                    if (record.textContent !== (restored ? 'F8' : 'F9')) throw Error('未恢复录制快捷键');
+                    record.click();
+                    const capture = await waitFor('.binding[aria-pressed="true"]');
+                    capture.dispatchEvent(new KeyboardEvent('keydown',{key:'F8',code:'F8',bubbles:true,cancelable:true}));
+                    (await waitFor('.settings-dialog nav button[aria-label="截图与录制"]')).click();
+                    const fps = await waitFor('.settings-dialog select[aria-label="录制帧率"]');
+                    if (fps.value !== (restored ? '60' : '30')) throw Error('未恢复录制帧率');
+                    fps.value = '60';
+                    fps.dispatchEvent(new Event('change',{bubbles:true}));
+                    (await waitFor('.settings-footer .accent:enabled')).click();
+                    await waitFor('main:not(:has(.settings-dialog))');
                     recent.click();
                     (await waitFor('.model-card')).click();
                     await waitFor('.canvas canvas');
@@ -162,6 +200,15 @@ void Window::runChecks() {
                     await waitFor('.inspector[hidden]');
                     (await waitFor('[aria-label="展开面板"]')).click();
                     await waitFor('.inspector:not([hidden])');
+                    (await waitFor('.modes input[value="pose"]')).click();
+                    (await waitFor('.pose-tools [aria-label="切换 IK"]')).click();
+                    await waitFor('.pose-tools [aria-label="切换 IK"][aria-pressed="true"]');
+                    (await waitFor('.pose-tools [aria-label="显示骨骼名"]')).click();
+                    await waitFor('.pose-tools [aria-label="显示骨骼名"][aria-pressed="true"]');
+                    (await waitFor('.pose-tools [aria-label="定位骨骼搜索"]')).click();
+                    await waitFor('.pose-browser input[aria-label="搜索骨骼"]');
+                    if (document.querySelector('.viewport-actions .pose-tool')) throw Error('视口仍有重复的姿态工具');
+                    (await waitFor('.modes input[value="viewer"]')).click();
                     (await waitFor('.modes input[value="game"]')).click();
                     await waitFor('.movement-pad');
                     (await waitFor('.viewer-title button')).click();
@@ -169,6 +216,10 @@ void Window::runChecks() {
                 }
                 const settings = await invoke('settings.get');
                 if (!settings.ok) throw Error('设置读取失败');
+                if (selectedPath && (settings.data.preview?.detailRate !== 30 || settings.data.bindings?.record !== 'F8' ||
+                        settings.data.capture?.fps !== 60 || settings.data.bindings?.capture !== 'F7' ||
+                        settings.data.reverseWheel !== true))
+                    throw Error('未保存键鼠、视口、截图或录制设置');
                 const next = {...settings.data, theme:'day', desktopTest:'目录 · 物理模型', pageSize:12};
                 const saved = await invoke('settings.set',next);
                 if (!saved.ok) throw Error(saved.error);

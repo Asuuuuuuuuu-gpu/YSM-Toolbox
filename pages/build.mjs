@@ -4,10 +4,11 @@ import {options,repo,root,temp,text,version,web} from '../tools/project.mjs';
 import {notices,webAssets} from '../tools/web.mjs';
 
 const {matrix}=options([],['matrix']);
+const assets=webAssets('pages');
 const out=temp('pages','site-');
 mkdirSync(join(out,'viewer','assets'),{recursive:true});
 // The public download page stays on the current stable tag during local previews.
-const tag=matrix?'v'+version:'v0.1.9';
+const tag=matrix?'v'+version:'v0.2.1';
 const download='https://github.com/'+repo+'/releases/download/'+tag+'/YSMToolbox-'+tag+'-';
 function option(name,description,suffix){
     const target=download+suffix;
@@ -25,6 +26,6 @@ writeFileSync(join(out,'index.html'),landing);
 copyFileSync(join(root,'pages','site.css'),join(out,'site.css'));
 copyFileSync(join(web,'src','mark.svg'),join(out,'mark.svg'));
 writeFileSync(join(out,'.nojekyll'),'');
-for(const [name,path] of webAssets('pages'))copyFileSync(path,join(out,'viewer',name));
+for(const [name,path] of assets)copyFileSync(path,join(out,'viewer',name));
 writeFileSync(join(out,'viewer','licenses.txt'),notices());
 console.log(out);

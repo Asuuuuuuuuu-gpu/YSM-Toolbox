@@ -8,8 +8,12 @@ export const root=resolve(import.meta.dirname,'..'),web=join(root,'vibeview-web'
 export const tools=join(root,'.build-tools'),releases=join(root,'releases');
 export const repo='Asuuuuuuuuu-gpu/YSM-Toolbox';
 export const text=file=>readFileSync(file,'utf8');
-export const {version}=JSON.parse(text(join(web,'package.json')));
-if(!/^\d+\.\d+\.\d+$/.test(version))throw Error('请使用三段版本号');
+const metadata=JSON.parse(text(join(web,'package.json')));
+export const {version:baseVersion,revision=0}=metadata;
+const revisionTag=metadata.revisionTag??'r';
+if(!/^\d+\.\d+\.\d+$/.test(baseVersion) || !Number.isInteger(revision) || revision<0 || revision>65535 ||
+    !['r','rc'].includes(revisionTag))throw Error('请使用三段版本号，修订号可选 r 或 rc 加数字');
+export const version=baseVersion+(revision?revisionTag+revision:'');
 
 export function options(strings=[],flags=[],required=[]){
     const spec=Object.fromEntries([...strings,...flags,...required].map(name=>[name,{type:flags.includes(name)?'boolean':'string'}]));

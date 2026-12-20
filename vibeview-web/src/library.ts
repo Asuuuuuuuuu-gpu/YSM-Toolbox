@@ -1,6 +1,7 @@
 import {isLegacyMain,isManifest,MiB,parent} from './archive.ts';
 import {packJson,packPng,readPack,type ModelPack} from './modelPack.ts';
-import type {Bundle,Target} from './types';
+import type {Bundle} from './types';
+export {previewKey} from './modelDefaults.ts';
 
 const readers=()=>import('./raw.ts');
 const sort=new Intl.Collator('zh-CN',{numeric:true});
@@ -272,33 +273,45 @@ export function pageOf(entries:Entry[],query:string,requested:number,size=pageSi
     return {page,pages,total:matches.length,items:matches.slice((page-1)*perPage,page*perPage)};
 }
 
-export function previewKey(target:Target,action:string,base=false) {
-    const animations=target.animations;
-    // The manifest names an animation, not necessarily the "main" file.
-    const resolve=(name:string)=>[name,'main/'+name,'extra/'+name].find(k=>Object.hasOwn(animations,k))
-        ??Object.keys(animations).find(key=>key.slice(key.indexOf('/')+1)===name);
-    const name=typeof action==='string'?action.trim():'';
-    return (name && resolve(name)) || (base && resolve('idle')) || '';
-}
-
-const running=new Map<Entry,{task:Promise<Contents>;controller:AbortController}>();
+interface PendingRead {task:Promise<Contents>;controller:AbortController;users:number}
+const running=new Map<Entry,PendingRead>();
 const recent=new Map<Entry,Contents>();
-// FIFO: the next card uses whichever slot frees up first. A gallery job can
-// await a model read, so gallery rendering and shared decoding use separate queues.
-export function workQueue(){
-    let slots=2;
+// Keep decoding and display preparation in separate FIFO queues. An item
+// that leaves the page while waiting must not hold its model or take a slot.
+export function workQueue(parallelism=2){
+    if(!Number.isInteger(parallelism)||parallelism<1)throw Error('任务并发数须为正整数');
+    let slots=parallelism;
     const waiting:Array<()=>void>=[];
-    return async function run<T>(job:()=>Promise<T>,current?:()=>boolean){
-        const queued=!slots;
-        if(queued)await new Promise<void>(resume=>waiting.push(resume));
+    return async function run<T>(job:()=>Promise<T>,signal?:AbortSignal){
+        signal?.throwIfAborted();
+        if(!slots)await new Promise<void>((resolve,reject)=>{
+            const start=()=>{signal?.removeEventListener('abort',cancel);resolve()};
+            const cancel=()=>{
+                const index=waiting.indexOf(start);
+                if(index!==-1)waiting.splice(index,1);
+                reject(signal?.reason);
+            };
+            waiting.push(start);
+            signal?.addEventListener('abort',cancel,{once:true});
+        });
         else slots--;
-        try{
-            if(queued && current && !current())throw new DOMException('已取消读取','AbortError');
-            return await job();
-        }finally{
+        // File and texture providers may complete after cancellation. Pass
+        // the slot on immediately and never release it a second time.
+        let released=false;
+        const release=()=>{
+            if(released)return;
+            released=true;
             const next=waiting.shift();
             if(next)next();
             else slots++;
+        };
+        try{
+            signal?.throwIfAborted();
+            signal?.addEventListener('abort',release,{once:true});
+            return await job();
+        }finally{
+            signal?.removeEventListener('abort',release);
+            release();
         }
     };
 }
@@ -312,14 +325,10 @@ export function evict(entries?:Iterable<Entry>){
         request?.controller.abort();
     }
 }
-export function readEntry(entry:Entry):Promise<Contents>{
-    const pending=running.get(entry);
-    if(pending)return pending.task;
-    const cached=recent.get(entry);
-    if(cached){recent.delete(entry);recent.set(entry,cached);return Promise.resolve(cached)}
+function startRead(entry:Entry):PendingRead{
     const controller=new AbortController();
     const current=()=>!controller.signal.aborted;
-    const task=decode(()=>entry.load(controller.signal),current).then(bundle=>{
+    const task=decode(()=>entry.load(controller.signal),controller.signal).then(bundle=>{
         if(!('entries' in bundle) && !bundle.targets?.length)throw Error('模型没有可显示的目标');
         // Closing or rescanning while a decode is in flight invalidates it.
         // Never cache late results or erase a newer request for the same entry.
@@ -330,8 +339,31 @@ export function readEntry(entry:Entry):Promise<Contents>{
         }
         return bundle;
     }).finally(()=>{if(current())running.delete(entry)});
-    running.set(entry,{task,controller});
-    return task;
+    const request={task,controller,users:0};
+    running.set(entry,request);
+    return request;
+}
+// An unscoped request (for example, opening a detail tab) owns the read
+// until completion or explicit eviction. Keep readEntry usable as a map callback.
+export function readEntry(entry:Entry){return readFor(entry)}
+export function readFor(entry:Entry,signal?:AbortSignal):Promise<Contents>{
+    if(signal?.aborted)return Promise.reject(signal.reason);
+    const cached=recent.get(entry);
+    if(cached){recent.delete(entry);recent.set(entry,cached);return Promise.resolve(cached)}
+    const request=running.get(entry)??startRead(entry);
+    request.users++;
+    if(!signal)return request.task;
+    return new Promise<Contents>((resolve,reject)=>{
+        const cancel=()=>{
+            if(--request.users===0 && running.get(entry)===request){
+                running.delete(entry);
+                request.controller.abort();
+            }
+            reject(signal.reason);
+        };
+        signal.addEventListener('abort',cancel,{once:true});
+        request.task.then(resolve,reject).finally(()=>signal.removeEventListener('abort',cancel));
+    });
 }
 function cacheBundle(entry:Entry,bundle:Contents){
     recent.set(entry,bundle);

@@ -48,6 +48,28 @@ export function emptyPose(clock=0):PoseFrame {
     return {clock,bones:new Map(),sources:new Map(),samples:new Map(),releases:new Map()};
 }
 
+// The last airborne sample may predate the entire exit blend (a long frame
+// or a seek). Don't use its folded limbs as the source of a second blend or
+// release. Leave unrelated channels and the Molang history untouched.
+export function landedPose(previous:PoseFrame,jump:Track):PoseFrame {
+    const samples=previous.samples.get(jump);
+    if(!samples)return previous;
+    const bones=new Map(previous.bones);
+    for(const [name,{mask}] of samples){
+        const old=bones.get(name);
+        if(!old)continue;
+        const value={...old,mask:old.mask&~mask};
+        if(!value.mask){bones.delete(name);continue}
+        if(mask&axes)value.beforeAdd=undefined;
+        for(let i=0;i<channels.length;i++){
+            const key=channels[i],bits=(mask>>(3*i))&axes;
+            if(bits)value[key]=old[key].map((x,axis)=>bits&(1<<axis)?bind[key][axis]:x);
+        }
+        bones.set(name,value);
+    }
+    return {...previous,bones};
+}
+
 const euler=new Euler(0,0,0,'ZYX'),qa=new Quaternion(),qb=new Quaternion();
 export function interpolate(start:number[],end:number[],progress:number,initial?:number[]){
     if(progress===0)return start.slice();
@@ -77,8 +99,10 @@ export class PoseMixer {
     private readonly previous:PoseFrame;
     private readonly skeleton:Map<string,Bone>;
     private readonly unresolved=new Map<string,number>();
+    private readonly retain:boolean;
 
-    constructor(target:Target,previous:PoseFrame,clock:number){
+    constructor(target:Target,previous:PoseFrame,clock:number,retain=false){
+        this.retain=retain;
         this.frame=emptyPose(clock);
         this.previous=previous;
         this.skeleton=skeleton(target);
@@ -88,7 +112,7 @@ export class PoseMixer {
         return rotation?this.skeleton.get(name)?.rotation??rest:undefined;
     }
 
-    add(layers:Layer[],state:ReadonlyMap<string,number>){
+    add(layers:Layer[],state:ReadonlyMap<string,number>,reuse=false,cacheFrom=this.previous.samples){
         if(!layers.length)return;
         const {frame,previous}=this,clock=frame.clock;
         const first=layers[0],track=first.track!;
@@ -99,7 +123,7 @@ export class PoseMixer {
         if(beginning)frame.sources.set(track,sources);
         // A lone full-weight layer is already the complete queue. Keep its
         // cached samples immutable when combining it with later slots.
-        const single=layers.length===1 && first.endingAt===undefined && (first.weight??1)===1;
+        const single=layers.length===1 && first.endingAt===undefined && (first.weight??1)===1 && first.gain===undefined;
         let queue:Bones=new Map();
         const ending=layers.some(l=>l.endingAt!==undefined)?new Map<string,number[]>():undefined;
         for(const layer of layers){
@@ -107,15 +131,15 @@ export class PoseMixer {
             const elapsed=layerElapsed(layer,0,clock);
             const time=localTime(layer,elapsed);
             const ended=layer.endingAt!==undefined;
-            const weight=layer.weight??1;
-            const cache=player.mode==='once' || !layer.controller;
-            const prior=previous.samples.get(player);
+            const weight=(layer.weight??1)*(layer.gain??1);
+            const cache=this.retain || player.mode==='once' || !layer.controller;
+            const prior=cacheFrom.get(player);
             if(layer.applied===false){
                 if(prior)frame.samples.set(player,prior);
                 continue;
             }
             let samples:Bones;
-            if(ended){
+            if(ended || reuse){
                 if(!prior)continue;
                 samples=prior;
             }else{
@@ -137,6 +161,7 @@ export class PoseMixer {
                 }
             }
             if(cache)frame.samples.set(player,samples);
+            if(layer.gain===0)continue;
             if(single){queue=samples;continue}
             for(const [name,pose] of samples){
                 const target=boneAt(queue,name);
@@ -187,8 +212,9 @@ export class PoseMixer {
         }
     }
 
-    finish(){
+    finish(release=true){
         const {frame,previous}=this;
+        if(!release)return frame;
         for(const [name,old] of previous.bones){
             const active=(frame.bones.get(name)?.mask??0)|(this.unresolved.get(name)??0);
             if(!(old.mask&~active))continue;
