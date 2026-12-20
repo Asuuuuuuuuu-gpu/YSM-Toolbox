@@ -2,15 +2,15 @@
 
 在电脑或手机上打开 **Yes Steve Model（YSM）** 模型，看动作、试物理、调参数，也能把自己做的模型打包。无需启动 Minecraft，模型文件在本机处理。
 
-**[打开网页版](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/viewer/)**　·　[下载 v0.2.1](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/tag/v0.2.1)　·　[使用手册](GUIDE.md)　·　[项目主页](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/)
+**[打开网页版](https://asu.pugua.net/Asu/YSM-Tools/)**　·　[下载 v0.2.1](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/tag/v0.2.1)　·　[使用手册](GUIDE.md)　·　[项目主页](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/)
 
-**[v0.2.1 更新简介](docs/v0.2.1.md)**　新版支持定格摆姿、逐层调试动画、高清截图和录制。[开源仓库](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox) · [备用网页入口](https://asu.pugua.net/Asu/YSM-Tools/)
+**[v0.2.1 更新简介](docs/v0.2.1.md)**　新版支持定格摆姿、逐层调试动画、高清截图和录制。[开源仓库](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox) · [备用网页入口](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/viewer/)
 
 ## 先选一个版本
 
 | 平台 | 入口 | 运行要求 |
 | --- | --- | --- |
-| 网页 | [直接打开](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/viewer/) | 支持 WebGL 2 和 WebAssembly 的新版浏览器 |
+| 网页 | [直接打开](https://asu.pugua.net/Asu/YSM-Tools/) | 支持 WebGL 2 和 WebAssembly 的新版浏览器 |
 | Windows x64 · v0.2.1 | [安装包](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.2.1/YSMToolbox-v0.2.1-Windows-x64-Setup.exe) · [便携 ZIP](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.2.1/YSMToolbox-v0.2.1-Windows-x64.zip) | Windows 10 或 11，需 WebView2 |
 | Windows ARM64 · v0.2.1 | [安装包](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.2.1/YSMToolbox-v0.2.1-Windows-arm64-Setup.exe) · [便携 ZIP](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.2.1/YSMToolbox-v0.2.1-Windows-arm64.zip) | Windows 11 ARM64，界面为 ARM64，模型服务依赖系统的 x64 仿真 |
 | Android · v0.2.1 | [下载 APK](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.2.1/YSMToolbox-v0.2.1-Android.apk) | Android 9 及以上，需较新的系统 WebView |
