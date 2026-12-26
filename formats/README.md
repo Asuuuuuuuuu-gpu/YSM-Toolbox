@@ -14,7 +14,7 @@ npm.cmd --prefix vibeview-web test
 npm.cmd --prefix vibeview-web run build:pages
 ```
 
-`$package` 指向解压后的 v0.1.7-r2 Windows x64 发行包根目录，详见[恢复运行库](../TECHNICAL.md#21-准备开发环境)。仅在首次还原时运行第一条。没有设置 `EMSDK` 时，给共享构建脚本传入 `--emscripten` 和包含 `emcmake.py` 的目录。依赖已缓存后可用 `--offline`。
+`$package` 指向解压后含相同物理模块的 Windows x64 发行包根目录。只有旧版包时用 `--base-only` 恢复基础库，另按[物理模块说明](../physics/README.md)重建物理库，详见[恢复运行库](../TECHNICAL.md#21-准备开发环境)。仅在首次还原时运行第一条。没有设置 `EMSDK` 时，给共享构建脚本传入 `--emscripten` 和包含 `emcmake.py` 的目录。依赖已缓存后可用 `--offline`。
 
 [构建入口](../tools/build-shared.mjs) 先核对内置动作索引，再生成以下模块。中间产物保留在本机，前端打包时由 Vite 生成带摘要的脚本。
 

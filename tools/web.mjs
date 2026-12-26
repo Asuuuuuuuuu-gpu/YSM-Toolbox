@@ -31,7 +31,8 @@ const {project,common}=JSON.parse(text(join(web,'licenses.json')));
 export function licenseFiles(){
     const files=common.map(name=>[name,join(web,'node_modules',name,'LICENSE')]);
     const physics=join(root,'physics/licenses');
-    for(const name of ['YesSteveModel','YesSteveModel-Native','JoltPhysics','yalantinglibs','yalantinglibs-NOTICE'])
+    for(const name of ['YesSteveModel','YesSteveModel-NOTICE','YesSteveModel-Native','YesSteveModel-Native-NOTICE',
+        'JoltPhysics','yalantinglibs','yalantinglibs-NOTICE'])
         files.push([name,join(physics,name+'.txt')]);
     for(const dir of [join(physics,'browser'),join(root,'formats/licenses')]){
         for(const file of readdirSync(dir).sort())if(file.endsWith('.txt'))

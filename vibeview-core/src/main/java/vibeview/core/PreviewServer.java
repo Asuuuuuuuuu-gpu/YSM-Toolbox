@@ -254,9 +254,12 @@ public final class PreviewServer {
                 }
                 var physics = new PhysicsSource[1];
                 var model = view.getFileView().readProtoBlob(() -> false, source, target.descriptor().blobId(), input -> {
-                    if ("player".equals(target.id())) physics[0] = raw != null ? raw : PhysicsSource.fromModel(input);
+                    boolean player = "player".equals(target.id());
+                    physics[0] = player && raw != null ? raw : PhysicsSource.fromModel(input, player);
                     return com.elfmcys.ysm.proto.mixel.asset.model.ModelDataProto.parseFrom(input);
                 });
+                if (physics[0] != null && physics[0].compiled() != null && !model.geoModels().containsKey("main"))
+                    physics[0] = new PhysicsSource(null, null, null, null, "物理配置读取失败 · 缺少 main 几何");
                 targets.add(PreviewBundle.target(target.id(), target.descriptor().settings().forceCulling(),
                     skins, model, physics[0], target.descriptor().kind().name(), target.descriptor().match()));
             }

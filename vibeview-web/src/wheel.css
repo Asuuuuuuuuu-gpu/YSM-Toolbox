@@ -14,6 +14,15 @@
 .wheel-launch { border:1px solid var(--edge-ink); display:flex; align-items:center; justify-content:center; gap:9px; height:35px; font-size:12px; font-weight:600; padding:7px 12px }
 .wheel-launch span { margin-left:8px }
 .wheel-launch svg { color:var(--signal) }
+/* Share the top row with all six viewport tools on a narrow stage. */
+@container (max-width:350px){
+  .wheel-pane:not(.open) .wheel-launch { padding-inline:5px; gap:3px; font-size:11px }
+  .wheel-pane:not(.open) .wheel-launch svg { width:16px }
+  .wheel-pane:not(.open) .wheel-launch span { display:none }
+}
+@container (max-width:279px){
+  .wheel-pane:not(.open) .wheel-launch { width:35px; padding:0; gap:0; font-size:0 }
+}
 .wheel-pane i { background:var(--signal); width:6px; height:6px; display:inline-block }
 .wheel-pane.open .wheel-launch {
   position:absolute; right:0; top:0; padding:0; width:36px; height:36px; z-index:3;

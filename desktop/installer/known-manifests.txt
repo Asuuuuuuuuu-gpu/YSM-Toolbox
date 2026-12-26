@@ -1,4 +1,4 @@
-# SHA-256 of SHA256SUMS.txt from verified v0.1.9 packages.
+# SHA-256 of SHA256SUMS.txt from verified Windows packages.
 # Do not discover files in releases/ at build time. New release fingerprints
 # must be reviewed and added explicitly before the next update is shipped.
 181c8d635572fb122475a92c8911b9204a995b906a0cdf357aa16d43e2d2221c arm64 0.1.9
@@ -15,3 +15,5 @@ d779de1f23a6659689481bad60da806788a2ef975f8cde930f84dea4954b927c arm64 0.1.9rc3-
 be2f45e1876bce1781c0546bd9ffde90ff3930752742b5a8cf0177dc8833edda x64 0.1.9rc3-preview-155802
 6115310c9fe366e5e8ada75647ab78e5e42906530eb5d9ae362d77ff7e134930 arm64 0.1.9rc3-preview-161508
 c2a76b1bfcc86c176a92c9d4765477539ce720e4079c45cd5faba4a29d93b4c9 x64 0.1.9rc3-preview-161508
+f01e9fd64f1c39c34380538925322034a77f44602085eef29bad316ce460b28d arm64 0.2.1
+fd796c2fb7b58123081f832e6defb58e07a800ba28ef099dfb7abdb251c3a870 x64 0.2.1

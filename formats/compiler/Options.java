@@ -5,5 +5,6 @@ package org.joml;
 public final class Options {
     public static final boolean DEBUG = false, FASTMATH = false, SIN_LOOKUP = false, USE_MATH_FMA = false;
     public static final int SIN_LOOKUP_BITS = 14;
+    public static final java.text.NumberFormat NUMBER_FORMAT = null;
     private Options() {}
 }

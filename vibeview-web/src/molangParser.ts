@@ -192,6 +192,7 @@ export function parseProgram(source:string,accept:(name:string,args:Expr[])=>boo
             if(filters.every(a=>a.kind==='literal' && typeof a.value==='string'))
                 key=name+'('+filters.map(a=>a.kind==='literal'?"'"+a.value+"'":'').join(',')+')';
         }else if(!args.length && !/^(math\.|fn\.|query\.debug_output|ysm\.(dimension_name|entity_type|projectile_owner)|ctrl\.(state_|loop|play_once|hold_on_last_frame|indicate_reload|reset)|query\.(anim_time|life_time)$)/.test(name))key=name;
+        if(key==='ysm.fx_age'||key==='ysm.fx_duration'||key==='ysm.fx_progress')key=undefined;
         if(key)names.add(key);
         return {kind:'call',name,args,key};
     }

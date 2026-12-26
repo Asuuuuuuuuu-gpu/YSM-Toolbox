@@ -56,6 +56,19 @@ public final class PreviewExpressionCheck {
         if (!"(v.bv=(math.cos(query.anim_time)*2.0))".equals(PreviewExpression.read(EncodedProgramMapper.toProto(channel))))
             throw new AssertionError("Lost assignment in a bone channel");
         var write = frontend.compile("v.x=8;", MolangFrontend.SourceMode.INSTRUCTION, location).program();
+        for (String statement : List.of("ysm.fx_pulse('impact',1.2,1);", "ysm.camera_fx('tint',0.2);",
+                "ysm.camera_pulse('flash',1,0.5);", "ysm.bone_bloom('arm',0.6);", "ysm.bone_distortion('arm',0.4);")) {
+            var command = frontend.compile(statement, MolangFrontend.SourceMode.INSTRUCTION, location).program();
+            Object visual = PreviewExpression.instructions(List.of(EncodedProgramMapper.toProto(command))).get(0);
+            if (!(visual instanceof String text) || !text.startsWith(statement.substring(0, statement.indexOf(','))))
+                throw new AssertionError("Lost visual instruction: " + statement);
+        }
+        for (String query : List.of("ysm.fx_age()", "ysm.fx_progress()", "ysm.fx_duration()", "ysm.fx_arg(1)")) {
+            var expression = frontend.compile(query, MolangFrontend.SourceMode.EXPRESSION, location).program();
+            if (!(PreviewExpression.read(EncodedProgramMapper.toProto(expression)) instanceof String visual)
+                || !visual.startsWith(query.substring(0, query.indexOf('(') + 1)))
+                throw new AssertionError("Lost visual query: " + query);
+        }
         if (!"(v.x=8.0)".equals(PreviewExpression.read(EncodedProgramMapper.toProto(write))))
             throw new AssertionError("Lost a single assignment");
         var timeline = frontend.compile("t.h=q.health/q.max_health;v.x=t.h;roaming.last=v.x;",

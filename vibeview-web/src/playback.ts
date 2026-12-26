@@ -45,7 +45,7 @@ export type PlaybackEvent =
     | {type:'reset'|'pause'}
     | {type:'manual'; action:string; clip?:Clip}
     | {type:'simulate'; scene:Scenario; available:boolean; blend?:boolean}
-    | {type:'toggle'; duration:number}
+    | {type:'toggle'; duration:number; effectClock?:boolean}
     | {type:'tick'; duration:number; delta:number; realTime?:boolean}
     | {type:'seek'; time:number}
     | {type:'speed'; speed:number}
@@ -64,14 +64,14 @@ export function playback(state:Playback, event:PlaybackEvent):Playback {
                 transitionLeft:event.blend?mainTransitionSeconds:0};
         case 'pause': return {...state, playing:false};
         case 'toggle': {
-            if (state.mode==='static') return state;
-            const restart=state.mode==='manual' && !state.playing && !state.loop &&
+            if (state.mode==='static'&&!event.effectClock) return state;
+            const restart=state.mode!=='simulation' && !state.playing && !state.loop &&
                 event.duration>0 && state.time>=event.duration;
             return {...state, playing:!state.playing, time:restart ? 0 : state.time,
                 age:restart ? 0 : state.age};
         }
         case 'seek':
-            return {...state, time:event.time, age:state.mode==='manual' ? event.time : state.age, transitionLeft:0,playing:false,
+            return {...state, time:event.time, age:state.mode==='simulation' ? state.age : event.time, transitionLeft:0,playing:false,
                 parallelOffset:state.mode==='simulation' ? Math.max(-state.age,state.parallelOffset+event.time-state.time) : 0};
         case 'speed': return {...state, speed:event.speed};
         case 'loop': return {...state, loop:event.loop};

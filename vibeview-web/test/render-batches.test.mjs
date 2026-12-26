@@ -111,6 +111,18 @@ test('batch visibility follows the bone hierarchy, camera, script effects and mi
     update(0);
     camera.position.z=5;camera.updateMatrixWorld();
     update(70);
+    // Hiding a mesh directly (leaving its bone Group visible) excludes only that mesh
+    // from the batch drawRange while keeping visible child bone meshes rendered.
+    const parentBone=nodes[10].parent,childBone=nodes[11].parent;
+    parentBone.add(childBone);
+    nodes[10].visible=false;
+    update(69);
+    nodes[11].visible=false;
+    update(68);
+    nodes[10].visible=true;
+    nodes[11].visible=true;
+    scene.add(childBone);
+    update(70);
     batches.clear();
     assert.equal(batch.parent,null);
     cube.dispose();material.dispose();

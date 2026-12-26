@@ -14,15 +14,15 @@
 | --- | --- | --- |
 | [Yes Steve Model](https://github.com/YesSteveModel/YesSteveModel) | `3.0-snap2-forge+mc1.20.1`。使用模型解析器、媒体处理、Molang 编译、旧格式导入、MXC 写入与校验。公开版由 `desktop/runtime.mjs` 裁剪上游 JAR，处理范围见下文 | YS Group、TartaricAcid、TomatoPuddin、AryochiL 及贡献者。上游代码 Apache-2.0，内嵌组件另列 |
 | [YesSteveModel-Native](https://github.com/YesSteveModel/YesSteveModel-Native) | Windows `ysm.dll` 取自上述 JAR 的 `META-INF/native/ysm.dll`，SHA-256 一致。容器、媒体与底层缓冲区接口来自这份构建。历史封装算法移植到 `vibeview-core/src/main/java/vibeview/core/v3/` 的 `V3Envelope.java`、`V3Hash.java` | Apache-2.0。见 `licenses/YesSteveModel-Native.txt`、Java 源码头和上游原生库声明 |
-| [Yes Steve Model 物理分支](https://github.com/YesSteveModel/YesSteveModel/tree/967b8cd089b8c5e9b80975d2995fb9b3903f5d57) | `967b8cd`。从物理配置解析、简单规格展开、绑定姿势、校验及编译代码生成 `ysm-jolt-physics.jar`。适配独立环境下的骨骼输入和 QuickBuffers 包名，移除游戏资源创建入口 | Apache-2.0，`licenses/YesSteveModel.txt` 及物理 JAR 内 `META-INF/LICENSE-YesSteveModel.txt` |
-| [YesSteveModel-Native 物理分支](https://github.com/YesSteveModel/YesSteveModel-Native/tree/f8947a263be820384f9520fc3bdebb7190b90af6) | `f8947a2`。取物理模块、规格解码器及依赖补丁。改用独立 JNI 接口和异常边界，编入 `toolbox-physics.dll` | Apache-2.0，`licenses/YesSteveModel-Native.txt` |
-| [Jolt Physics 5.7.0](https://github.com/jrouwe/JoltPhysics/tree/cf16769bb0ede9c45d57d06068ff0689e9702f5c) | 刚体、碰撞与关节求解，采用上游物理分支锁定的补丁和编译选项 | MIT，`licenses/JoltPhysics.txt` |
+| [Yes Steve Model 物理模块](https://github.com/YesSteveModel/YesSteveModel/tree/9f11443f7262b5173316fcd84850b70ba7be7ff2) | `9f11443`。从物理配置解析、简单规格展开、绑定姿势、校验及编译代码生成 `ysm-jolt-physics.jar`。保留上游的物理参数展开、初值与运行时限值检查。用工具箱的动画求值结果替代游戏绑定，适配骨骼输入与 QuickBuffers 包名 | Apache-2.0，`licenses/YesSteveModel.txt`、`licenses/YesSteveModel-NOTICE.txt` 及物理 JAR 内 `META-INF/LICENSE-YesSteveModel.txt` 与 `META-INF/NOTICE.md` |
+| [YesSteveModel-Native 物理模块](https://github.com/YesSteveModel/YesSteveModel-Native/tree/6d67a180ee4d8027008aa6f4202426449d8c6dda) | `6d67a18`。取物理模块、规格解码器及依赖补丁。改用独立 JNI 接口和异常边界，编入 `toolbox-physics.dll`，同一物理核心也编入 WebAssembly | Apache-2.0，`licenses/YesSteveModel-Native.txt` 与 `licenses/YesSteveModel-Native-NOTICE.txt` |
+| [Jolt Physics 5.7.0](https://github.com/jrouwe/JoltPhysics/tree/cf16769bb0ede9c45d57d06068ff0689e9702f5c) | 刚体、碰撞与关节求解，采用上游物理模块锁定的补丁和编译选项 | MIT，`licenses/JoltPhysics.txt` |
 | [TeaVM 0.17.1](https://github.com/konsoletyper/teavm/blob/0.17.1/LICENSE) | 将模型与物理编译器、Gson、QuickBuffers、JOML 等所需代码构建为独立浏览器模块。适配 QuickBuffers 字节访问、JOML 反射探测、数值转换和摘要计算 | Apache-2.0，依赖许可见下文及 [浏览器许可](physics/licenses/browser/) |
 | [Emscripten 4.0.19](https://github.com/emscripten-core/emscripten/tree/4.0.19) | 编译物理求解器、模型封装、音频及其浏览器接口。模块中包含运行时和 C/C++ 库代码 | [Emscripten](physics/licenses/browser/Emscripten.txt)、[musl](physics/licenses/browser/musl.txt)、[libc++](physics/licenses/browser/libcxx.txt)、[libc++abi](physics/licenses/browser/libcxxabi.txt) |
 | [yaLanTingLibs 0.6.1](https://github.com/alibaba/yalantinglibs/tree/8c1f2ea927a5a879046067a686599f825a370858) | 物理规格协议解码，套用上游补丁 | Apache-2.0 及上游 NOTICE，`licenses/yalantinglibs.txt`、`licenses/yalantinglibs-NOTICE.txt` |
 | [mimalloc 3.6.0](https://github.com/microsoft/mimalloc/tree/v3.6.0) | 静态链接到物理库的内存分配器 | MIT，`licenses/mimalloc.txt` |
 
-物理分支的两个提交只固定增量物理模块。原始 snap2 的主 JAR 与 `ysm.dll` 通过文件指纹识别。原生库的精确提交无法仅由 JAR 清单推出。
+物理模块的两个提交只固定增量物理模块。原始 snap2 的主 JAR 与 `ysm.dll` 通过文件指纹识别。原生库的精确提交无法仅由 JAR 清单推出。
 
 ### 共用模型与音频模块
 
@@ -50,8 +50,8 @@
 | --- | --- |
 | `lib/ysm-3.0-snap2.jar` | `d76cadadcfbaf54f7dbc9b6d8c2d322393016d2cba4e59486b214e0101b66511` |
 | `native/ysm.dll` | `47c4c89e2fe6bf484ef5c40bc8f246b4b46dece3bf8991b2afd8dab48594d711` |
-| `lib/ysm-jolt-physics.jar` | `4886b623fad5bbce97c1ad48a85a8e0e5393df91a8af8fcbd53a937596b985b2` |
-| `native/toolbox-physics.dll` | `7062f0859c92ea00a7d3918f063bf4eccdd97f212e07099910320fdb56e0b28b` |
+| `lib/ysm-jolt-physics.jar` | `fd318ebec7ab77431d1872b8174f7403c3dcbe3ed97eb2170492ad3f2c8616b8` |
+| `native/toolbox-physics.dll` | `f04e55afc2f8d280bb41be5e2e300c18fd0cece9f5f67345c13fa0ce3958a9d9` |
 
 Node.js 打包工具用 fflate 重新压缩 `ysm-3.0-snap2.jar`，v0.1.9 桌面包中该文件的 SHA-256 为 `1502570a0d2332b424e94485c07320b57bed41639841b08e5a91fcc851201503`。解压后 3,926 个文件与上表版本逐项相同。`desktop/restore-dependencies.mjs` 接受这两个已验证的摘要。修改源码或重建物理库后，产物摘要可能不同。其余逐文件摘要可查包内 `SHA256SUMS.txt`。
 
@@ -107,7 +107,7 @@ FML Core 与 NightConfig 作为独立 JAR 使用。对应源码可从 [Forge Mav
 | [Concentus](https://github.com/lostromb/concentus)、[VorbisJava / Gagravarr](https://github.com/Gagravarr/VorbisJava) | 音频编解码与容器 | BSD 风格、Apache-2.0，分别见 `licenses/concentus`、`licenses/vorbis-java-core` |
 | [GeckoLib](https://github.com/bernie-g/geckolib)、[McLib](https://github.com/mchorse/mclib)、[Mocha](https://github.com/unnamed/mocha) | 上游的模型、动画与 Molang 代码，含修改 | MIT，`licenses/geckolib`、`licenses/mclib`、`licenses/molang` |
 | [QuickBuffers](https://github.com/HebiRobotics/QuickBuffers) | 上游定制 runtime，重定位到 `com.elfmcys.quickbuf`。配套生成器 1.4.1-ysm | Apache-2.0，`licenses/quickbuffers` |
-| [Semaweave](https://github.com/YesSteveModel/YesSteveModel/tree/967b8cd089b8c5e9b80975d2995fb9b3903f5d57/libs) | 表达式引擎，构建收据指向 `e959a9cda2a5e610d6c54fd40b98ecb244a4fd30`，制品 ABI 0.1.0 | 随 snap2 嵌入。该 JAR 内未找到 Semaweave 的独立许可证标识 |
+| [Semaweave](https://github.com/YesSteveModel/YesSteveModel/tree/9f11443f7262b5173316fcd84850b70ba7be7ff2/libs) | 表达式引擎，构建收据指向 `e959a9cda2a5e610d6c54fd40b98ecb244a4fd30`，制品 ABI 0.1.0 | 随 snap2 嵌入。该 JAR 内未找到 Semaweave 的独立许可证标识 |
 | [Janino 与 commons-compiler](https://github.com/janino-compiler/janino) | 表达式代码生成。定制 Janino 上游基线 `bc44da6fc90340221de28a68d2a71603358e5104` | BSD 风格，见 `META-INF/LICENSE` |
 | [JetBrains Java Annotations](https://github.com/JetBrains/java-annotations) | `org.jetbrains.annotations` 和 `org.intellij.lang.annotations` 类型标注 | Apache-2.0，公开包另附 `licenses/JetBrains-annotations.txt` |
 
@@ -143,7 +143,7 @@ This software is based in part on the work of the Independent JPEG Group.
 
 ### 仅由前端工具和类型声明引入的包
 
-完整依赖树、各平台可选二进制包和完整性校验记录在 `vibeview-web/package-lock.json`。下列依赖版本与 v0.2.1 的锁文件一致。相同版本的 esbuild 和 Rollup 平台包归入对应项目。
+完整依赖树、各平台可选二进制包和完整性校验记录在 `vibeview-web/package-lock.json`。下列依赖版本与 v0.2.2 的锁文件一致。相同版本的 esbuild 和 Rollup 平台包归入对应项目。
 
 | 分组 | 锁定版本 |
 | --- | --- |

@@ -118,7 +118,7 @@ await withPreview(async(_,url)=>{
             return {x:r.left+Number(l.getAttribute('x2')),y:r.top+Number(l.getAttribute('y2'))};
         });
         await page.mouse.move(point.x,point.y);
-        await page.mouse.down();await page.mouse.move(point.x+95,point.y-10,{steps:6});await page.mouse.up();
+        await page.mouse.down({button:'right'});await page.mouse.move(point.x+95,point.y-10,{steps:6});await page.mouse.up({button:'right'});
         await click('撤销');await click('重做');await silent();
         await panel.getByRole('radio',{name:'人体限角'}).check();
         await check('warning',/膝盖.*保留/,'pose-warning');

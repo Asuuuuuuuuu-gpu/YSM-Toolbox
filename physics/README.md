@@ -46,8 +46,8 @@ node physics/test-portable.mjs "$sample" "$trace"
 
 | 来源 | 版本 | 用途 |
 | --- | --- | --- |
-| YesSteveModel | `967b8cd089b8c5e9b80975d2995fb9b3903f5d57` | PhysicsRawParser、PhysicsSimpleExpander、PhysicsBindPose、定义校验、PhysicsSpecCompiler 和物理协议 |
-| YesSteveModel-Native | `f8947a263be820384f9520fc3bdebb7190b90af6` | modules/physics、编译规格解码和依赖补丁 |
+| YesSteveModel | `9f11443f7262b5173316fcd84850b70ba7be7ff2` | PhysicsRawParser、PhysicsSimpleExpander、PhysicsBindPose、定义校验、PhysicsSpecCompiler、PhysicsParameterPlan 和物理协议 |
+| YesSteveModel-Native | `6d67a180ee4d8027008aa6f4202426449d8c6dda` | modules/physics、编译规格解码和依赖补丁 |
 | JoltPhysics | 5.7.0 | 使用上游补丁和构建选项 |
 | yalantinglibs | 0.6.1 | 上游 C++ 协议解码依赖 |
 | mimalloc | 3.6.0 | 优先使用已有 Conan 静态库，无缓存时从源码构建 |
@@ -61,12 +61,12 @@ node .\physics\prepare.mjs
 .\vibeview-core\gradlew.bat -p vibeview-core check installDist
 ```
 
-`node physics/prepare.mjs` 验证依赖提交、补丁合并结果和 protoc 校验和。可用 `--offline --check` 离线重建并逐项对照物理 JAR 和许可证，保留原有文件。临时编译目录位于 `.build-tools/physics`，C++ 构建输入保存在 `native-cache`。适配层把游戏的 GeoBone 输入替换为相同顺序的绑定姿势骨骼，移除游戏端资源创建入口，复用现有 Quickbuf 包名。`CMakeLists.txt` 对上游规格解码器替换异常返回方式，JNI 在边界捕获错误。第三方许可保存在 [licenses](licenses/)。
+`node physics/prepare.mjs` 验证依赖提交、补丁合并结果和 protoc 校验和。可用 `--offline --check` 离线重建并逐项对照物理 JAR 和许可证，保留原有文件。临时编译目录位于 `.build-tools/physics`，C++ 构建输入保存在 `native-cache/upstream-physics` 和 `native-cache/JoltPhysics-main`。这两个目录与旧分支缓存隔离。Jolt 组合补丁 SHA-256 为 `5019a9f42ec7af9991312f8d8da1d125fbb61796e74494dd0dd79b21e585af70`。工具箱独立 Windows 构建沿用 mimalloc 3.6.0，上游整套 Conan 工程改用 3.7.2。WebAssembly 继续使用对应版本 Jolt 自带的分配器。适配层把游戏的 GeoBone 输入替换为相同顺序的绑定姿势骨骼，移除游戏端资源创建入口，复用现有 Quickbuf 包名。`CMakeLists.txt` 对上游规格解码器替换异常返回方式，JNI 在边界捕获错误。第三方许可保存在 [licenses](licenses/)。
 
 ## 数据流与诊断
 
 1. 从源清单或 MXC `ModelData` 第 4 号字段取得物理配置。使用主几何的绝对枢轴和绑定旋转编译规格，按上游前序建立动态骨骼映射。
-2. 视口先采样动画，向本机 `/api/physics/step/` 会话提交小端浮点帧。头部为时间步长（秒）、根位置 XYZ 和调试开关，每根骨骼沿用上游 14 个浮点数的布局。拖动时根旋转恒为单位四元数。
+2. 视口先采样动画，向本机 `/api/physics/step/` 会话提交小端浮点帧。头部为时间步长（秒）、根位置 XYZ 和调试开关，每根骨骼沿用上游 14 个浮点数的布局。存在表达式时在帧尾按声明顺序追加每个物理源的一个求值结果。后端使用上游参数计划展开、换算和校验，向求解器分别传递初始参数与逐帧参数。拖动时根旋转恒为单位四元数。
 3. 每根动态骨骼返回 3 个局部平移分量和 4 个旋转四元数分量。前端在当前动画姿势上合成，下一帧重新采样动画，避免将物理增量反复累加。首次采样、显式重置、时间间隔达到 0.25 秒、相邻帧位移达到 16 格或从无效输入恢复时，按当前动画姿势零速复位。前端暂停时复用上帧结果，重置时主动发送零时间步。
 4. 线框使用模型局部坐标下的形状、尺寸与刚体姿态，不参与取景边界计算。切换模式和销毁视口时关闭会话。服务最多保留 8 个物理世界，每 30 秒清理闲置超过 120 秒的会话。打开响应发送失败或求解发生不可恢复错误时，服务回收对应世界。
 5. 负缩放、越界缩放、Mode 1 非等比缩放或非有限输入会返回带 `X-YSM-Physics-Recoverable: 1` 的 HTTP 422。前端在当前帧显示纯动画，下一有效帧自动复位。零缩放仅停用对应分支，其他分支保持运行。

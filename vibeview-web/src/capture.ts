@@ -1,5 +1,7 @@
 import * as T from 'three';
 import {axisPosition,type Axis} from './cameraAxes.ts';
+import type {EffectSample} from './effectAssets.ts';
+import {EffectRenderer} from './effectRenderer.ts';
 
 export const maxCaptureEdge=8192,maxCapturePixels=16*1024*1024;
 export interface CaptureRect { x:number;y:number;width:number;height:number }
@@ -165,7 +167,8 @@ function createTile(width:number,height:number,samples:number){
     return {target,tile,bytes};
 }
 interface TilePool { buffer?:ReturnType<typeof createTile> }
-function renderCapture(renderer:T.WebGLRenderer,scene:T.Scene,camera:CaptureCamera,options:CaptureOptions,pool?:TilePool){
+function renderCapture(renderer:T.WebGLRenderer,scene:T.Scene,camera:CaptureCamera,options:CaptureOptions,pool?:TilePool,
+    sample?:EffectSample,effects?:EffectRenderer){
     const {width,height,background}=options;
     checkCaptureSize(width,height);
     const crop=captureCrop(camera.width,camera.height,width,height,options.crop);
@@ -182,8 +185,11 @@ function renderCapture(renderer:T.WebGLRenderer,scene:T.Scene,camera:CaptureCame
 
     // A full 4K multisample framebuffer alone would need hundreds of MiB.
     // Bound the temporary GPU and readback storage independently of output.
-    const tw=Math.min(width,1024),th=Math.min(height,1024);
-    const samples=options.antialias===false?0:Math.min(4,renderer.capabilities.maxSamples);
+    // A screen pass must sample its neighbours across any tile boundary.
+    // Render the entire view once; multisampling belongs to the source pass.
+    if(sample)effects!.checkSize(renderer,width,height,sample);
+    const tw=sample?width:Math.min(width,1024),th=sample?height:Math.min(height,1024);
+    const samples=sample||options.antialias===false?0:Math.min(4,renderer.capabilities.maxSamples);
     let buffer=pool?.buffer;
     if(!buffer || buffer.target.width!==tw || buffer.target.height!==th || buffer.target.samples!==samples){
         buffer?.target.dispose();
@@ -205,7 +211,8 @@ function renderCapture(renderer:T.WebGLRenderer,scene:T.Scene,camera:CaptureCame
                 x:crop.x+crop.width*x/width,y:crop.y+crop.height*y/height,
                 width:crop.width*tw/width,height:crop.height*th/height,
             });
-            renderer.render(scene,view);
+            if(sample)effects!.render(renderer,scene,view,sample,tw,th,options.antialias!==false);
+            else renderer.render(scene,view);
             renderer.readRenderTargetPixels(target,0,0,tw,th,bytes);
             if(gl.isContextLost())throw Error('渲染中断，请降低分辨率后重试');
             unpackCapture(bytes,tw,th);
@@ -224,6 +231,7 @@ function renderCapture(renderer:T.WebGLRenderer,scene:T.Scene,camera:CaptureCame
 // particular, intervening capped simulation ticks, Jolt replies, editor
 // changes and OrbitControls updates must not change the displayed sample.
 export class LastDraw {
+    private effects?:EffectSample;
     private camera?:CaptureCamera;
     private size=new T.Vector2();
     private lighting=false;
@@ -250,8 +258,9 @@ export class LastDraw {
 
     record(renderer:T.WebGLRenderer,model:T.Group,view:View,
         controls:{target:T.Vector3;minDistance:number;maxDistance:number},
-        lighting:boolean,center:T.Vector3,radius:number,gridSpan:number,grid:Grid,streaks?:Lines){
+        lighting:boolean,center:T.Vector3,radius:number,gridSpan:number,grid:Grid,streaks?:Lines,effects?:EffectSample){
         this.serial++;
+        this.effects=effects;
         this.count=0;
         model.traverseVisible(this.remember);
         renderer.getSize(this.size);
@@ -289,6 +298,7 @@ export class LastDraw {
         const scene=new T.Scene();
         const original=this.lighting,lighting={value:original};
         const pool:TilePool|undefined=tracking?{}:undefined;
+        let effects:EffectRenderer|undefined,sample:EffectSample|undefined;
         const cache=new Map<T.MeshBasicMaterial,{materials:T.MeshBasicMaterial[];serial:number;opaque:boolean}>();
         const bodies=new Map<T.BufferGeometry,T.Mesh[]>();
         const floor=new T.Mesh(grid.geometry,displayMaterial(grid.material,lighting));
@@ -299,6 +309,7 @@ export class LastDraw {
         const sync=()=>{
             if(serial===this.serial)return;
             serial=this.serial;
+            sample=this.effects;
             for(const group of bodies.values())for(const mesh of group)mesh.visible=false;
             const surfaces=this.surfaces.slice(0,this.count).sort((a,b)=>a.source.id-b.source.id||a.id-b.id);
             for(const surface of surfaces){
@@ -364,13 +375,15 @@ export class LastDraw {
                 lighting.value=options.lighting??(tracking?this.lighting:original);
                 floor.visible=!!(options.background&&options.grid&&camera.view instanceof T.PerspectiveCamera);
                 if(lines)lines.visible=hasLines&&!!options.effects;
-                return renderCapture(renderer,scene,options.camera??(tracking?this.camera!:camera),options,pool);
+                if(sample)effects??=new EffectRenderer();
+                return renderCapture(renderer,scene,options.camera??(tracking?this.camera!:camera),options,pool,sample,effects);
             },
             dispose:()=>{
                 if(!this.frames.delete(frame))return;
                 for(const entry of cache.values())for(const material of entry.materials)material.dispose();
                 cache.clear();bodies.clear();
                 if(pool){pool.buffer?.target.dispose();pool.buffer=undefined}
+                effects?.dispose();sample=undefined;
                 floor.material.dispose();
                 lines?.geometry.dispose();lines?.material.dispose();
                 scene.clear();
@@ -385,6 +398,7 @@ export class LastDraw {
     clear(){
         for(const frame of this.frames)frame.dispose();
         this.surfaces.length=this.count=0;
+        this.effects=undefined;
         this.camera=undefined;
         this.lines?.geometry.dispose();
         this.lines=undefined;

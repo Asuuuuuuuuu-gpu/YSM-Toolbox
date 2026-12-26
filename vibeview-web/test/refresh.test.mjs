@@ -3,11 +3,38 @@ import assert from 'node:assert/strict';
 import {strToU8,zipSync} from 'fflate';
 import {initialRuntime,runtime} from '../src/runtime.ts';
 import {fromHandle,refreshedEntries,refreshedModel,scanSource} from '../src/sources.ts';
+import {modelTitle} from '../src/modelLabel.ts';
+import {readEntry,single} from '../src/library.ts';
 
 const clip={duration:1,loop:true,bones:{}};
 const target={id:'player',animations:{'main/idle':clip,'main/climb':clip,'main/climbing':clip}};
 const loaded=()=>runtime(initialRuntime,{type:'target',target});
 const reload=(s,replacement)=>runtime(s,{type:'reload',target:replacement});
+
+test('opening and refreshing a ZIP use the same plain tab title and keep the authored metadata',async()=>{
+    const signal=new AbortController().signal;
+    const path='04 Rossi.zip',name='§6终末地\n§c<Rossi>',author='§a作者';
+    const metadata={name,authors:[{name:author}]};
+    const archive=label=>new File([zipSync({'ysm.json':strToU8(JSON.stringify({
+        metadata:{...metadata,name:label},files:{player:{}}
+    }))})],path);
+    const first=single(archive(name)),bundle=await readEntry(first);
+    const initial=modelTitle(bundle.name,first.label);
+    assert.equal(initial,'终末地 <Rossi>');
+    for(const [raw,expected] of [[name,initial],['终末地 <Rossi>',initial],['§A终末地   §C<Rossi>',initial],
+        [' §r§0 ',path],['§6另一角色','另一角色']]){
+        const files=new Map([[path,archive(raw)]]);
+        const entries=await refreshedEntries(files,undefined,signal);
+        const refreshed=await refreshedModel(entries,path,signal);
+        assert.equal(refreshed.title,expected);
+        assert.equal(refreshed.bundle.name,raw);
+        assert.deepEqual(refreshed.bundle.authors,[author]);
+        assert.equal(refreshed.entry.path,path);
+    }
+    assert.equal(bundle.name,name);
+    assert.equal(modelTitle(undefined,'§d目录名'),'目录名');
+    assert.equal(modelTitle(' \t ','§0'),'模型');
+});
 
 test('reload rebinds manual playback to the edited clip, clamps a paused seek and clears removed actions',()=>{
     let s=runtime(loaded(),{type:'manual',action:'main/idle',clip});

@@ -3,6 +3,7 @@ import {captureCrop,checkCaptureSize,moveCapture,type CaptureCamera,type Capture
 import {aspect,fullFrame,moveCrop,outputSize,ratios,resizeCrop,resolutions,type CaptureSettings,type Corner,type Ratio} from './captureUi';
 import {drawCapture,type CardLayers} from './captureSave';
 import {CaptureQuality} from './CaptureOptions';
+import {guardDragMenu} from './dragMenu';
 import {Icon} from './icons';
 
 export type CapturePlan={
@@ -70,13 +71,24 @@ export function CaptureStage({frame,plan,change,card}:Props){
     const {camera,locked,crop,quality}=plan;
     const [tool,select]=useState<keyof typeof tools>('move');
     const drag=useRef<Drag>(undefined);
+    const clearMenu=useRef<(()=>void)|undefined>(undefined);
+    useEffect(()=>{
+        const cancel=()=>{drag.current=undefined};
+        window.addEventListener('blur',cancel);
+        return ()=>{window.removeEventListener('blur',cancel);clearMenu.current?.()};
+    },[]);
     const ratio=card?52/90:frame.width/frame.height;
     function start(e:PointerEvent<HTMLDivElement>){
-        if(!e.isPrimary||card)return;
+        if(!e.isPrimary||card||e.button<0||e.button>2)return;
+        e.preventDefault();
+        if(e.button===2)clearMenu.current=guardDragMenu(e.pointerId);
         const handle=(e.target as HTMLElement).dataset.corner as Corner|undefined;
-        const action=e.button===2?'orbit':e.button===1?'pan':handle||tool;
+        const action=e.button===2?'pan':e.button===1?'orbit':handle||tool;
         e.currentTarget.setPointerCapture(e.pointerId);
         drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,tool:action,camera,crop};
+    }
+    function end(e:PointerEvent<HTMLDivElement>){
+        if(drag.current?.id===e.pointerId)drag.current=undefined;
     }
     function move(e:PointerEvent<HTMLDivElement>){
         const gesture=drag.current;
@@ -94,7 +106,8 @@ export function CaptureStage({frame,plan,change,card}:Props){
         <div className="capture-mat">
             <div className="capture-frame" style={{aspectRatio:String(ratio),width:'min(100cqw, '+100*ratio+'cqh)'}}
                 data-tool={card?'card':tool} onContextMenu={e=>e.preventDefault()} onPointerDown={start} onPointerMove={move}
-                onLostPointerCapture={()=>{drag.current=undefined}}
+                onAuxClick={e=>{if(!card&&(e.button===1||e.button===2))e.preventDefault()}}
+                onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
                 onWheel={e=>{if(!card)zoom(Math.exp(Math.max(-1,Math.min(1,e.deltaY*.001))))}}>
                 <FramingImage frame={frame} camera={camera} quality={quality} card={card}/>
                 {!card&&!locked&&<div className="capture-box" style={{

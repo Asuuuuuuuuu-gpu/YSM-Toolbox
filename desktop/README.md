@@ -2,11 +2,11 @@
 
 ## 使用
 
-Windows 10 / 11 x64 可使用[对应架构的安装程序](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/tag/v0.2.1)，按中文向导安装。安装目录为 `%LOCALAPPDATA%\Programs\YSMToolbox`，配置目录为 `%LOCALAPPDATA%\YSMToolbox`。v0.2.1 安装包支持直接升级已识别的安装版。先关闭程序，再核对向导中的版本和位置。详见[升级与恢复说明](installer/README.md)。
+Windows 10 / 11 x64 可使用[对应架构的安装程序](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/tag/v0.2.2)，按中文向导安装。安装目录为 `%LOCALAPPDATA%\Programs\YSMToolbox`，配置目录为 `%LOCALAPPDATA%\YSMToolbox`。v0.2.2 安装包支持直接升级已识别的安装版。先关闭程序，再核对向导中的版本和位置。详见[升级与恢复说明](installer/README.md)。
 
-Windows 11 ARM64 可在[发行页](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/tag/v0.2.1)选择文件名含 `Windows-arm64` 的安装包或便携包。窗口和 WebView2 加载器为 ARM64，内置的 x64 模型服务使用系统仿真运行。
+Windows 11 ARM64 可在[发行页](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/tag/v0.2.2)选择文件名含 `Windows-arm64` 的安装包或便携包。窗口和 WebView2 加载器为 ARM64，内置的 x64 模型服务使用系统仿真运行。
 
-在 Windows 10 或 11 x64 上，将[v0.2.1 便携包](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.2.1/YSMToolbox-v0.2.1-Windows-x64.zip)完整解压到新目录，打开 `YSMToolbox.exe`。请保留 `runtime`、`native`、`lib`、`web` 目录和随附许可。电脑需要可用的 Microsoft Edge WebView2 运行时和 WebGL 2 图形环境。应用自带 Java 17，正常使用无需安装 JDK、Node.js 或 Minecraft。
+在 Windows 10 或 11 x64 上，将[v0.2.2 便携包](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.2.2/YSMToolbox-v0.2.2-Windows-x64.zip)完整解压到新目录，打开 `YSMToolbox.exe`。请保留 `runtime`、`native`、`lib`、`web` 目录和随附许可。电脑需要可用的 Microsoft Edge WebView2 运行时和 WebGL 2 图形环境。应用自带 Java 17，正常使用无需安装 JDK、Node.js 或 Minecraft。
 
 如需在浏览器测试，双击同目录的 `start-web.bat`，启动后访问 [本机网页](http://127.0.0.1:17841/)。[触控操作及 Android 连接方式](../GUIDE.md#游戏模式触控)见项目说明。
 
@@ -18,7 +18,7 @@ Windows 11 ARM64 可在[发行页](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbo
 - 启动出错时可以查看同一目录下的 `last-service-error.log`。缺少 WebView2 运行时的电脑需安装微软提供的 x64 运行时。
 - 从本地修复版 v0.1.9-fix 起，窗口收到 WebView2 的无响应或进程退出事件，或界面约 10 秒未响应时，会尝试将最近一次异常写入 `%LOCALAPPDATA%\YSMToolbox\last-ui-error.log`。它只记录本地时间、事件类型、界面、页码和距上次响应的毫秒数。页码为 0 表示没有总览页码。正常使用不写此日志，短暂掉帧也可能没有记录。
 
-YSM-Tools v0.2.1 的[设置与改键](../GUIDE.md#设置与改键)沿用旧配置。可按 F7 打开截图，在[录制面板](../GUIDE.md#高清截图与动画录制)按 F9 开始或停止。窗口位于后台、被最小化或正在处理系统对话框时，宿主暂停心跳超时判断。回到前台后重新计时。浏览器或渲染进程异常退出仍会单独记录。
+YSM-Tools v0.2.2 的[设置与改键](../GUIDE.md#设置与改键)沿用旧配置。可按 F7 打开截图，在[录制面板](../GUIDE.md#高清截图与动画录制)按 F9 开始或停止。窗口位于后台、被最小化或正在处理系统对话框时，宿主暂停心跳超时判断。回到前台后重新计时。浏览器或渲染进程异常退出仍会单独记录。
 
 ## 构建
 
@@ -26,10 +26,10 @@ YSM-Tools v0.2.1 的[设置与改键](../GUIDE.md#设置与改键)沿用旧配�
 
 使用 Node.js 22.18 或更高版本。需要 Visual Studio 的 C++ 桌面开发工具、MSVC x64、Windows SDK 与含 C++/WinRT 的头文件，以及 Windows x64 JDK 17。先读取 `JAVA_HOME`，未设置时使用 `C:\Program Files\Zulu\zulu-17`，其他 JDK 目录可以通过 `--java-home` 指定。构建机器还需要工程的 Java 与前端构建环境。 跨端格式和物理模块还需 [Emscripten 及相关工具](../formats/README.md)。
 
-从仓库根目录执行以下命令。把第一行的目录换成解压后含 `YSMToolbox.exe` 的实际路径。安装版也可将 `--package` 指向应用安装目录。详细说明见[从源码构建](../TECHNICAL.md)。
+从仓库根目录执行以下命令。把第一行的目录换成解压后含 `YSMToolbox.exe` 的实际路径。只有旧版包时请加 `--base-only`，在安装前端依赖后、构建共享模块前按[物理模块说明](../physics/README.md)重建 Java 物理库与原生 DLL。安装版也可将 `--package` 指向应用安装目录。详细说明见[从源码构建](../TECHNICAL.md)。
 
 ```powershell
-node .\desktop\restore-dependencies.mjs --package .\releases\YSMToolbox-v0.1.7-r2-Windows-x64
+node .\desktop\restore-dependencies.mjs --package .\releases\YSMToolbox-Windows-x64
 npm.cmd --prefix vibeview-web ci
 $env:JAVA_HOME = 'C:\Program Files\Zulu\zulu-17'
 node .\tools\build-shared.mjs
@@ -122,7 +122,7 @@ node --experimental-strip-types .\vibeview-web\tools\check-start.mjs $shots
 
 桌面包读取 `web/portraits`，开发时可放入 `vibeview-web/public/portraits`。该目录的文件会随 Vite 构建进入发行版，发布前应核对素材。用户在已解压的便携包内新增图片不需要重新构建。
 
-### v0.2.1 交互检查
+### 交互检查
 
 在项目根目录执行。将 `$sampleDir` 设为本地测试样本目录，并将示例文件名替换为实际文件名。样本 ZIP 应包含玩家、待机动作和有效的 Jolt 物理定义。测试随包页面时，设置 `YSM_TEST_PACKAGE` 并将包内 `web` 目录作为末尾参数传入。测试输出只保留在本机构建缓存。
 

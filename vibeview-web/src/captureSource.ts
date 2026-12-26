@@ -8,6 +8,7 @@ export {recordSequence,sequenceTiming} from './captureTimeline.ts';
 interface ClipInput {
     view:Viewport;target:Target;geometry:string;skin:string;
     key:string;runtime?:Runtime;light?:number;cull?:boolean;
+    hiddenParts?:ReadonlySet<string>;
     fps:number;signal:AbortSignal;
 }
 
@@ -34,7 +35,10 @@ export async function createClipPreview(input:ClipInput){
         await stage.texture(target.textures[skin]??'');
         signal.throwIfAborted();
         stage.setGeometry(bones,input.cull??target.forceCulling);
+        await stage.setEffects(target,geometry,skin);
+        signal.throwIfAborted();
         stage.fit();
+        if(input.hiddenParts?.size)stage.setHiddenParts(input.hiddenParts);
         let sample=clipSampler(target,key,fps,input.runtime);
         let last=-1,cycle=0;
         const seek=(time:number,loop=0)=>{
@@ -48,6 +52,7 @@ export async function createClipPreview(input:ClipInput){
             draw(time:number,output:CaptureOptions,loop=0){
                 const frame=seek(time,loop);
                 stage.applyEffects(frame.tints,input.light);
+                stage.setEffectFrame(frame.effectFrame);
                 stage.poseFrame(frame.pose);
                 stage.prepareCapture();
                 stream??=stage.captureStream();

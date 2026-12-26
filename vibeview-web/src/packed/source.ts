@@ -104,7 +104,7 @@ export function sourceTree(data:ReadonlyMap<string,Uint8Array>){
     const origin=String(props.origin_ver??props.originVer??'').trim();
     const soundFolder=[files.sound_path,player.sound_path].find(nonempty)??'sounds';
     return {
-        get,text,json,manifest,player,props,declared,origin,targets,
+        get,text,json,manifest,player,props,declared,origin,targets,has:(path:string)=>data.has(path),
         sounds:folder(soundFolder,''),
         functions:folder(nonempty(files.function_path)?files.function_path:'functions','.molang'),
         languages:folder(nonempty(files.language_path)?files.language_path:'lang','.json'),

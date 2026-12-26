@@ -8,11 +8,12 @@ export const parser='src/main/java/com/elfmcys/ysm/format/parser';
 const plugin='libs/protoc-gen-quickbuf-1.4.1-ysm-shaded.jar';
 
 // Read committed snapshots without checking out or modifying either upstream tree.
-export function snapshot(work,native,files,offline=true){
+export function snapshot(work,native,files,offline=true,pin){
     const name=native?'YesSteveModel-Native':'YesSteveModel';
-    const rev=native?'f8947a263be820384f9520fc3bdebb7190b90af6':'967b8cd089b8c5e9b80975d2995fb9b3903f5d57';
+    const rev=pin??(native?'6d67a180ee4d8027008aa6f4202426449d8c6dda':'9f11443f7262b5173316fcd84850b70ba7be7ff2');
     const dir=mkdir(join(work,name)),tar=dir+'.tar';
-    run('git',['-C',upstreamRepo(name,rev,offline),'archive','--format=tar','--output='+tar,rev,...files,'LICENSE',...(native?[]:[plugin])]);
+    run('git',['-C',upstreamRepo(name,rev,offline),'archive','--format=tar','--output='+tar,rev,...files,'LICENSE',
+        ...(native?['THIRD_PARTY_LICENSES.md']:['NOTICE.md',plugin])]);
     run('tar.exe',['-xf',tar,'-C',dir]);
     return dir;
 }

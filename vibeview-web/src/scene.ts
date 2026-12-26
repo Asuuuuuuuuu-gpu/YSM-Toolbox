@@ -2,6 +2,8 @@ import type {Tint} from './feedback';
 import {catalogCamera} from './catalogCamera';
 import type {PoseFrame} from './pose';
 import {JoltSession,type JoltStatus} from './jolt';
+import type {PhysicsWrite} from './physicsParameters';
+import type {Runtime} from './runtime';
 import {hasJolt} from './platform';
 import {openPhysics} from '@toolbox/physics';
 import {previewAssets} from './modelDefaults';
@@ -9,6 +11,7 @@ import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {axisPosition,mouseActions,type Axis} from './cameraAxes';
 import {defaults,dragAction,dragBindings,type Bindings,type PointerMode} from './bindings';
+import {guardDragMenu} from './dragMenu';
 import {defaultPreview,gpuLabel,nextDraw,rendering,type PreviewSettings} from './previewSettings';
 import type {BonePose} from './layers';
 import {collapsedQuad, cubeSurface, fullUv, inspectTexture, sharedInteriorFaces,
@@ -22,6 +25,9 @@ import {boneParents} from './boneHierarchy';
 import {PoseEditor} from './poseEditor';
 import {PoseOverlay} from './poseOverlay';
 import {LastDraw,type CaptureCamera,type CaptureStream} from './capture';
+import type {EffectFrame} from './effectFrame';
+import {EffectAssets,type EffectSample} from './effectAssets';
+import {EffectRenderer} from './effectRenderer';
 
 const rad=Math.PI/180;
 const fitDirection=new T.Vector3(.16,.12,-1).normalize();
@@ -51,7 +57,9 @@ function previewMaterial(lighting:{value:boolean},parameters: T.MeshBasicMateria
                     float b = max(0.0, dot(n, normalize(vec3(-0.2, 1.0, 0.7))));
                     faceLight = min(1.0, 0.4 + 0.6 * (a + b));
                 }`)
-            .replace('#include <colorspace_fragment>', '#include <colorspace_fragment>\ngl_FragColor.rgb *= faceLight;');
+            // Keep the same display-space lighting when the first pass is
+            // redirected to an ordinary (linear by default) effect target.
+            .replace('#include <colorspace_fragment>', 'gl_FragColor=sRGBTransferOETF(gl_FragColor);\ngl_FragColor.rgb *= faceLight;');
     };
     return material;
 }
@@ -144,7 +152,7 @@ export class Viewport {
                 vec2 lines=(1.-smoothstep(vec2(.1),vec2(1.),d))*(1.-smoothstep(vec2(.25),vec2(.5),edge));
                 float fade=1.-smoothstep(.1,.49,length(point));
                 gl_FragColor=vec4(tint,.4*max(lines.x,lines.y)*fade);
-                #include <colorspace_fragment>
+                gl_FragColor=sRGBTransferOETF(gl_FragColor);
             }`
     }));
     private autoFrame=true;
@@ -165,8 +173,60 @@ export class Viewport {
     private rig?:JoltSession;
     private overlay?:PoseOverlay;
     private unsubscribePose?:()=>void;
-    freezePose(){
-        return new PoseEditor(this.bones,this.nodes,this.model.position,this.radius*2);
+    private hiddenParts?:ReadonlySet<string>;
+    private hiddenBase?:ReadonlySet<string>;
+    private effectAssets?:EffectAssets;
+    private effectFrame?:EffectFrame;
+    private effectRenderer?:EffectRenderer;
+    private readonly antialias:boolean;
+    private mainEffects=false;
+    setBaseHidden(target:Target){
+        const names=target.effects?.hide_base_bones;
+        if(!this.hiddenBase&&!names?.length)return;
+        this.hiddenBase=names?.length?new Set(names):undefined;
+        this.updatePartVisibility();
+    }
+    private clearEffects(){
+        this.effectAssets?.dispose();
+        this.effectRenderer?.dispose();
+        this.effectAssets=undefined;
+        this.effectRenderer=undefined;
+        this.effectFrame=undefined;
+    }
+    async setEffects(target:Target,geometry:string,skin:string,warn?:(reason:string)=>void){
+        if(this.effectAssets)this.lastFrame.clear();
+        this.clearEffects();
+        this.mainEffects=geometry==='main';
+        if(this.mainEffects)this.setBaseHidden(target);
+        else if(this.hiddenBase){this.hiddenBase=undefined;this.updatePartVisibility()}
+        const assets=this.effectAssets=new EffectAssets(target,this.mainEffects?skin:undefined,warn);
+        await assets.load(this.renderer.capabilities.maxTextureSize);
+        if(this.effectAssets===assets)this.invalidate();
+    }
+    setEffectFrame(frame?:EffectFrame){
+        if(!this.effectFrame&&!frame)return;
+        if(!frame){this.effectRenderer?.dispose();this.effectRenderer=undefined}
+        this.effectFrame=frame;
+        this.invalidate();
+    }
+    private sampleEffects(){
+        const frame=this.effectFrame;
+        if(!frame||!this.effectAssets)return;
+        return this.effectAssets.sample(frame,this.model,this.bones,this.nodes,this.map,
+            this.overlay?this.overlay.editor.hidden.model:this.hiddenParts,this.tints,this.forceCulling,this.mainEffects,this.inspect);
+    }
+    private isPartVisible(name:string){
+        const hidden=this.overlay?this.overlay.editor.hidden.model:this.hiddenParts;
+        return !this.hiddenBase?.has(name) && !hidden?.has(name) && this.tints.get(name)?.alpha!==0;
+    }
+    setHiddenParts(hidden?:ReadonlySet<string>){
+        const next=hidden?.size?hidden:undefined;
+        if(!this.hiddenParts && !next)return;
+        this.hiddenParts=next;
+        if(!this.overlay)this.updatePartVisibility();
+    }
+    freezePose(hiddenParts?:ReadonlySet<string>){
+        return new PoseEditor(this.bones,this.nodes,this.model.position,this.radius*2,hiddenParts);
     }
     editPose(editor?:PoseEditor){
         if(this.overlay?.editor===editor)return;
@@ -185,15 +245,14 @@ export class Viewport {
             this.displayEdit();
         }else{
             this.updatePartVisibility();
-            this.invalidate();
         }
     }
     private updatePartVisibility(){
-        const hidden=this.overlay?.editor.hidden.model;
         for(const [key,node] of this.nodes){
-            const visible=!hidden?.has(key) && this.tints.get(key)?.alpha!==0;
+            const visible=this.isPartVisible(key);
             for(const mesh of node.children)if(mesh instanceof T.Mesh && mesh.userData.baseMaterial)mesh.visible=visible;
         }
+        if(!this.cardCanvas)this.refreshBounds();
     }
     private displayEdit=()=>{
         const editor=this.overlay?.editor;
@@ -208,7 +267,6 @@ export class Viewport {
             node.visible=value.visible;
         }
         this.updatePartVisibility();
-        this.refreshBounds();
     };
     get physicsResults(){return this.rig?.completed}
     drawCount=0;
@@ -234,20 +292,20 @@ export class Viewport {
     prepareCapture(){
         if(this.resize || this.cardCanvas)throw Error('单动画取景需要独立视口');
         this.scene.updateMatrixWorld(true);
-        this.rememberFrame(this.camera);
+        this.rememberFrame(this.camera,this.sampleEffects());
     }
-    private rememberFrame(camera:T.PerspectiveCamera|T.OrthographicCamera){
+    private rememberFrame(camera:T.PerspectiveCamera|T.OrthographicCamera,effects?:EffectSample){
         this.lastFrame.record(this.renderer,this.model,camera,this.controls,this.lighting.value,
-            this.center,this.radius,this.gridSpan,this.grid,this.streaks?.mesh);
+            this.center,this.radius,this.gridSpan,this.grid,this.streaks?.mesh,effects);
         for(const capture of this.captures)capture.draw();
     }
-    startJolt(config:NonNullable<Target['physics']>,report:(status:JoltStatus)=>void,game:boolean){
+    startJolt(config:NonNullable<Target['physics']>,report:(status:JoltStatus)=>void,game:boolean,onWrite?:PhysicsWrite){
         if(!hasJolt)return;
         const session=this.rig=new JoltSession(this.model,this.nodes,this.bones,config,report,game,openPhysics,commit=>{
             // While playing the next sample composes the last completed step.
             // A final reply can also arrive after the user presses Pause.
             if(!this.step && !this.overlay){commit();this.refreshBounds()}
-        });
+        },onWrite);
         return ()=>{
             session.dispose();
             if(this.rig===session)this.rig=undefined;
@@ -271,6 +329,8 @@ export class Viewport {
         this.wheelScale=wheelScale;
     }
     private wheel=()=>{this.controls.zoomSpeed=this.wheelScale};
+    private preventMenu=(event:MouseEvent)=>{event.preventDefault()};
+    private clearDragMenu?:()=>void;
 
     takeDragGoal() {
         const goal=this.pointerGoal;
@@ -280,8 +340,11 @@ export class Viewport {
 
     private beginGrab=(event:PointerEvent)=>{
         this.controls.zoomSpeed=1;
+        const action=event.pointerType==='touch'?undefined:dragAction(this.bindings,event);
+        if(action&&event.button===2)this.clearDragMenu=guardDragMenu(event.pointerId);
+        if(action&&event.button===1)event.preventDefault();
         if(this.overlay && (this.overlay.dragging || (event.isPrimary &&
-            (event.pointerType==='touch' || dragAction(this.bindings,event)==='pan')
+            (event.pointerType==='touch' || action==='pan')
             && this.overlay.down(event,this.bindings.pan==='Mouse'+event.button)))){
             event.stopImmediatePropagation();
             event.preventDefault();
@@ -289,7 +352,6 @@ export class Viewport {
             return;
         }
         if(event.pointerType!=='touch'){
-            const action=dragAction(this.bindings,event);
             if(!action){event.stopImmediatePropagation();return}
             if(action!=='pan'||!this.physics||this.overlay){
                 if(event.button>2){
@@ -420,6 +482,7 @@ export class Viewport {
         if(this.scale!==scale){
             this.scale=scale;
             this.renderer.setPixelRatio(Math.min(devicePixelRatio,2)*scale);
+            this.effectRenderer?.resize(this.renderer.domElement.width,this.renderer.domElement.height);
             this.invalidate();
         }
     }
@@ -434,8 +497,17 @@ export class Viewport {
         this.updateClipPlanes(dt);
         // Never drop a simulation tick, input or sound to cap display FPS.
         if(!this.step || !this.drawRate || time+.5>=this.deadline){
-            this.renderer.render(this.scene,this.camera);
-            this.rememberFrame(this.camera);
+            let sample:EffectSample|undefined;
+            try{
+                sample=this.sampleEffects();
+                if(sample)(this.effectRenderer??=new EffectRenderer()).render(this.renderer,this.scene,this.camera,sample,
+                    this.renderer.domElement.width,this.renderer.domElement.height,this.antialias);
+            }catch(error){
+                sample=undefined;
+                this.effectAssets?.warn(error instanceof Error?error.message:'特效绘制失败，已保留基础预览');
+            }
+            if(!sample)this.renderer.render(this.scene,this.camera);
+            this.rememberFrame(this.camera,sample);
             this.overlay?.draw();
             this.drawCount++;
             if(this.lastDraw && this.step){
@@ -490,6 +562,7 @@ export class Viewport {
             Viewport.catalogKey=key;
         }
         this.renderer=card?(Viewport.catalogRenderer??=renderer()):renderer();
+        this.antialias=preview.antialias;
         if(card){
             this.cardCanvas=document.createElement('canvas');
             Viewport.mountedCards++;
@@ -517,6 +590,7 @@ export class Viewport {
         this.scale=preview.scale;
         this.drawRate=preview.detailRate;
         const canvas=this.renderer.domElement;
+        canvas.addEventListener('contextmenu',this.preventMenu);
         canvas.addEventListener('wheel',this.wheel,true);
         canvas.addEventListener('pointerdown',this.beginGrab,true);
         canvas.addEventListener('pointermove',this.moveGrab);
@@ -545,15 +619,20 @@ export class Viewport {
             const right=Math.min(w-1,parseFloat(style.paddingRight)||0);
             const bottom=Math.min(h-1,parseFloat(style.paddingBottom)||0);
             const top=Math.min(h-bottom-1,parseFloat(style.paddingTop)||0);
+            // A mode switch can replace the controls without changing the
+            // canvas size. Fit to the new usable area once CSS has settled.
+            const spaceChanged=Math.abs(w-right-w*this.availableWidth)>.5 ||
+                Math.abs(h-top-bottom-h*this.availableHeight)>.5;
             this.availableWidth=(w-right)/w;
             this.availableHeight=(h-top-bottom)/h;
             this.renderer.setSize(w,h);
+            this.effectRenderer?.resize(this.renderer.domElement.width,this.renderer.domElement.height);
             this.camera.aspect=w/h;
             if(right||bottom!==top)this.camera.setViewOffset(w,h,right/2,(bottom-top)/2,w,h);
             else this.camera.clearViewOffset();
             // Fractional footer changes can notify ResizeObserver without
             // changing either canvas dimension. Do not refit a paused pose.
-            if(this.autoFrame && !this.overlay && (w!==framedWidth || h!==framedHeight))this.fit();
+            if(this.autoFrame && !this.overlay && (spaceChanged || w!==framedWidth || h!==framedHeight))this.fit('model');
             framedWidth=w;
             framedHeight=h;
             this.invalidate();
@@ -574,6 +653,7 @@ export class Viewport {
             await view.texture(texture);
             signal.throwIfAborted();
             view.setGeometry(bones,target.forceCulling);
+            view.setBaseHidden(target);
             view.applyEffects(frame.tints);
             view.poseFrame(frame.pose);
             return await view.renderThumbnail(catalog);
@@ -651,7 +731,7 @@ export class Viewport {
                 if(!style){
                     if(mesh.material!==base)mesh.material.dispose();
                     mesh.material=base;
-                    mesh.visible=true;
+                    mesh.visible=this.isPartVisible(name);
                     continue;
                 }
                 if(mesh.material===base){
@@ -665,7 +745,7 @@ export class Viewport {
                 if(material.transparent!==transparent){material.transparent=transparent;material.needsUpdate=true}
                 material.depthWrite=base.depthWrite && style.alpha===255;
                 material.alphaTest=base.alphaTest*style.alpha/255;
-                mesh.visible=style.alpha>0;
+                mesh.visible=this.isPartVisible(name);
             }
         }
         this.tinted=new Set(tints.keys());
@@ -675,6 +755,7 @@ export class Viewport {
         for(const capture of this.captures)capture.close();
         this.captures.clear();
         this.lastFrame.clear();
+        this.effectAssets?.clearShapes();
         this.batches.clear();
         for (const node of this.nodes.values()) {
             for (const child of [...node.children]) {
@@ -698,6 +779,8 @@ export class Viewport {
         }
         this.releaseGrab();
         this.clearMeshes();
+        this.clearEffects();
+        this.hiddenBase=undefined;
         this.model.clear();
         this.nodes.clear();
         this.heads=[];
@@ -707,6 +790,7 @@ export class Viewport {
         this.forceCulling = forceCulling;
         for (const bone of bones) {
             const node = new T.Group();
+            node.name=bone.name;
             node.position.fromArray(bone.pivot.length ? bone.pivot : [0, 0, 0]);
             const parent = parents.get(bone.name);
             if (parent?.pivot.length) node.position.sub(new T.Vector3().fromArray(parent.pivot));
@@ -759,6 +843,7 @@ export class Viewport {
                 const mesh = buffer.mesh(material);
                 if (mesh) {
                     mesh.userData.baseMaterial=material;
+                    mesh.visible=this.isPartVisible(bone.name);
                     if (material === this.shell) mesh.renderOrder = 1;
                     node.add(mesh);
                     groups.get(material)!.push(mesh);
@@ -767,11 +852,32 @@ export class Viewport {
         }
         this.batches.build(this.scene,groups,this.renderer.capabilities.maxTextureSize);
         this.applyEffects(this.tints,this.light);
-        if(this.overlay)this.updatePartVisibility();
         if(!this.cardCanvas)this.refreshBounds();
     }
 
-    private refreshBounds(fitting=false) {
+    private measureParts(includeHidden:boolean,visit:(object:T.Object3D)=>void){
+        if(!includeHidden&&(!this.mainEffects||!this.effectAssets?.hasAlternateBounds)){
+            this.model.traverseVisible(visit);return;
+        }
+        let measured=false;
+        // Automatic framing ignores only the inspector mask. Traverse visible
+        // bone groups so zero-scale branches and scripted alpha stay excluded.
+        // Never unhide a mesh in the live scene, even for measurement.
+        this.model.traverseVisible(node=>{
+            if(!(node instanceof T.Group)||this.hiddenBase?.has(node.name))return;
+            for(const child of node.children){
+                if(child instanceof T.Mesh && child.userData.baseMaterial && child.material.opacity>0 &&
+                    (includeHidden||child.visible)){
+                    measured=true;visit(child);
+                }
+            }
+        });
+        if(!measured&&this.mainEffects)this.effectAssets?.measure(this.bones,this.nodes,
+            includeHidden?undefined:this.overlay?.editor.hidden.model??this.hiddenParts,
+            this.tints,this.forceCulling,this.inspect,visit);
+    }
+
+    private refreshBounds(fitting=false,includeHidden=false) {
         this.invalidate();
         this.model.updateMatrixWorld(true);
         // A refit while lying down must still leave room to stand up. Only
@@ -786,7 +892,7 @@ export class Viewport {
             });
         }
         this.bounds.makeEmpty();
-        this.model.traverseVisible(object => {
+        this.measureParts(includeHidden,object => {
             if (object instanceof T.Mesh && object.geometry.boundingBox) {
                 this.bounds.union(this.meshBounds.copy(object.geometry.boundingBox).applyMatrix4(object.matrixWorld));
             }
@@ -884,41 +990,55 @@ export class Viewport {
     cameraState() {
         // On a tab switch the DOM may already be hidden. The renderer still
         // knows the CSS size of the last visible frame, independent of DPR.
-        const pose=this.overlay&&{
-            id:this.overlay.editor.root.uuid,size:this.renderer.getSize(new T.Vector2()),
+        return {
+            position:this.camera.position.clone(),target:this.controls.target.clone(),auto:this.autoFrame,
+            bones:this.bones,pose:this.overlay?.editor.root.uuid,moving:!!this.travel,physics:this.physics,
+            size:this.renderer.getSize(new T.Vector2()),
             width:this.availableWidth,height:this.availableHeight,
             ground:this.ground,gridSpan:this.gridSpan,gridPosition:this.grid.position.clone(),
+            center:this.center.clone(),radius:this.radius,poseLift:this.poseLift,poseDistance:this.poseDistance,
             fitDistance:this.fitDistance,travelScale:this.travelScale,
             minDistance:this.controls.minDistance,maxDistance:this.controls.maxDistance
         };
-        return {position:this.camera.position.clone(),target:this.controls.target.clone(),auto:this.autoFrame,pose};
     }
 
     restoreCamera(state:ReturnType<Viewport['cameraState']>) {
+        // A tab switch only recreates the renderer. Keep the previous frame,
+        // including an explicit fit to a small part or a frozen edited pose.
+        if(state.bones===this.bones && state.pose===this.overlay?.editor.root.uuid &&
+            state.moving===!!this.travel && state.physics===this.physics &&
+            state.size.equals(this.renderer.getSize(new T.Vector2())) &&
+            state.width===this.availableWidth && state.height===this.availableHeight){
+            this.ground=state.ground;
+            this.setGridSpan(state.gridSpan);
+            this.fitDistance=state.fitDistance;
+            this.travelScale=state.travelScale;
+            this.poseLift=state.poseLift;
+            this.poseDistance=state.poseDistance;
+            if(this.travel&&!this.overlay){
+                this.setMotion(undefined,this.travel,this.prone);
+                this.refreshBounds();
+            }
+            if(this.bounds.isEmpty()){
+                this.center.copy(state.center);
+                this.radius=state.radius;
+            }
+            this.grid.position.copy(state.gridPosition);
+            this.controls.minDistance=state.minDistance;
+            this.controls.maxDistance=state.maxDistance;
+        }else{
+            // New geometry, mode or layout needs fresh scale and distances.
+            this.fit('model');
+            if(state.auto)return;
+        }
         this.autoFrame=state.auto;
-        const {pose}=state;
-        // Fitting the edited bounds would move the whole image when just
-        // one arm was posed. Reuse the reference floor and framing only for
-        // this edit at the same layout. Explicit fit and resized tabs still
-        // measure the current model through the regular camera path.
-        if(pose&&pose.id===this.overlay?.editor.root.uuid
-            &&pose.size.equals(this.renderer.getSize(new T.Vector2()))
-            &&pose.width===this.availableWidth&&pose.height===this.availableHeight){
-            this.ground=pose.ground;
-            this.setGridSpan(pose.gridSpan);
-            this.grid.position.copy(pose.gridPosition);
-            this.fitDistance=pose.fitDistance;
-            this.travelScale=pose.travelScale;
-            this.controls.minDistance=pose.minDistance;
-            this.controls.maxDistance=pose.maxDistance;
-        }else if(state.auto){this.fit();return}
         this.camera.position.copy(state.position);
         this.controls.target.copy(state.target);
         this.controls.update();
     }
 
     refitIfAutomatic(){
-        if(this.autoFrame)this.fit();
+        if(this.autoFrame)this.fit('model');
     }
 
     private setGridSpan(span:number){
@@ -927,46 +1047,48 @@ export class Viewport {
         this.grid.scale.setScalar(span);
     }
 
-    fit() {
-        this.autoFrame=true;
+    fit(scope:'visible'|'model'='visible') {
+        const includeHidden=scope==='model' && !!(this.overlay?.editor.hidden.model??this.hiddenParts)?.size;
         // Measure a player at rest, even when resizing or refitting mid-jump.
         // The camera and the grid must not follow the spring.
         const moving=this.travel && !this.overlay;
         if(moving)this.model.position.set(0,0,0);
-        this.refreshBounds(true);
+        this.refreshBounds(true,includeHidden);
         if (this.bounds.isEmpty()){
             if(moving)this.setMotion(undefined,this.travel,this.prone);
             return;
         }
+        this.autoFrame=true;
         this.ground = this.bounds.min.y;
         this.setGridSpan(this.radius*5);
         this.grid.position.set(this.center.x, this.ground - this.gridSpan * .001, this.center.z);
         // Keep space for forward travel and accessories that lag behind an
         // ascent or descent, without chasing the moving model with the camera.
         const halfHeight=Math.tan(this.camera.fov*rad/2)*(moving ? .65 : .80);
-        const distance=this.frameDistance(this.center,halfHeight);
+        const distance=this.frameDistance(this.center,halfHeight,0,includeHidden);
+        this.controls.minDistance = this.radius * .04;
+        this.controls.maxDistance = distance * 12;
         this.travelScale=Math.min(this.size.y,1.4*distance*halfHeight*this.camera.aspect*this.availableWidth);
         this.controls.target.copy(this.center);
         if(moving){
             this.controls.target.y+=this.travelScale*.05;
             this.setMotion(undefined,this.travel,this.prone);
-            this.refreshBounds();
         }
+        // Picking, clipping, captures and physics still use only visible parts.
+        if(moving||includeHidden)this.refreshBounds();
         this.fitDistance=distance;
         this.camera.position.copy(this.controls.target).addScaledVector(fitDirection,distance);
-        this.controls.minDistance = this.radius * .04;
-        this.controls.maxDistance = distance * 12;
         this.controls.update();
     }
 
     // Measure individual meshes in view space. A single world-space box
     // includes the empty diagonals between the player and distant accessories.
-    private frameDistance(center:T.Vector3,halfHeight:number,correction=0){
+    private frameDistance(center:T.Vector3,halfHeight:number,correction=0,includeHidden=false){
         const fy=halfHeight*this.availableHeight;
         const fx=halfHeight*this.camera.aspect*this.availableWidth;
         const p=this.corner;
         let distance=this.radius*.1;
-        this.model.traverseVisible(object=>{
+        this.measureParts(includeHidden,object=>{
             if(!(object instanceof T.Mesh))return;
             const box=object.geometry.boundingBox;
             if(!box)return;
@@ -1009,13 +1131,13 @@ export class Viewport {
         this.buildMeshes();
     }
 
-    poseFrame(frame:PoseFrame,clock=frame.clock,position?:readonly number[],head?:HeadAngles){
+    poseFrame(frame:PoseFrame,clock=frame.clock,position?:readonly number[],head?:HeadAngles,state?:Runtime){
         if(this.overlay){this.displayEdit();return}
         const bind=newPose();
-        this.applyPose(name=>frame.bones.get(name)??bind,clock,position,head);
+        this.applyPose(name=>frame.bones.get(name)??bind,clock,position,head,state);
     }
 
-    private applyPose(read:(name:string)=>BonePose,clock:number,position?:readonly number[],head?:HeadAngles){
+    private applyPose(read:(name:string)=>BonePose,clock:number,position?:readonly number[],head?:HeadAngles,state?:Runtime){
         for(const [name,node] of this.nodes){
             const out=read(name);
             const base=node.userData.base,angles=node.userData.angles;
@@ -1031,7 +1153,7 @@ export class Viewport {
             node.rotation.x+=head.pitch*rad;
             node.rotation.y+=head.yaw*rad;
         }
-        this.rig?.sample(clock,position);
+        this.rig?.sample(clock,position,state);
         // Cards have a fixed catalog camera, no floor, picking or auto-fit.
         if(!this.cardCanvas)this.refreshBounds();
     }
@@ -1048,6 +1170,8 @@ export class Viewport {
         window.removeEventListener('blur',this.releaseGrab);
         window.removeEventListener('keydown',this.cancelPoseDrag,true);
         const canvas=this.renderer.domElement;
+        this.clearDragMenu?.();
+        canvas.removeEventListener('contextmenu',this.preventMenu);
         canvas.removeEventListener('webglcontextrestored',this.invalidate);
         canvas.removeEventListener('pointerdown',this.beginGrab,true);
         canvas.removeEventListener('wheel',this.wheel,true);
@@ -1059,6 +1183,7 @@ export class Viewport {
         this.resize=undefined;
         this.controls.dispose();
         this.clearMeshes();
+        this.clearEffects();
         this.grid.geometry.dispose();
         this.grid.material.dispose();
         this.map?.dispose();

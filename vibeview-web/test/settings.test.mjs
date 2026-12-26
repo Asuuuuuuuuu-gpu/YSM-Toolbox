@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {actions,ariaKey,bindingGroups,conflicts,copyButtons,defaults,dragAction,dragBindings,gameKey,groups,ids,
     keyLabel,keyOf,matchesBinding,modes,permitted,pointerAction,readBindings} from '../src/bindings.ts';
 import {poseKey,replacePosePreset} from '../src/poseSettings.ts';
-import {preferences} from '../src/desktop.ts';
+import {defaultSettings,loadPreferences,preferences,savePreferences} from '../src/desktop.ts';
 import {defaultPreview,gpuLabel,nextDraw} from '../src/previewSettings.ts';
 import {defaultCapture,readCapture} from '../src/captureUi.ts';
 import {startShortcut} from '../src/shortcuts.ts';
@@ -45,7 +45,7 @@ test('old preferences preserve presets and receive a non-conflicting keyboard, m
     assert.equal(bad.wheelScale,1);
     assert.equal(bad.bindings.air,'KeyF');
     assert.equal(bad.bindings.record,'F8');
-    assert.equal(bad.bindings.pan,'Mouse0');
+    assert.equal(bad.bindings.pan,'Mouse2');
 });
 test('migration respects an existing assignment of F7 and validates capture independently of preview',()=>{
     const previous=preferences({bindings:{grid:'F7',record:'F8',poseOrbit:'Mouse1',poseZoom:'Mouse2'}});
@@ -53,6 +53,8 @@ test('migration respects an existing assignment of F7 and validates capture inde
     assert.equal(previous.bindings.grid,'F7');
     assert.equal(previous.bindings.record,'F8');
     assert.equal(previous.bindings.poseOrbit,'Mouse1');
+    assert.equal(previous.bindings.poseDrag,'Mouse0');
+    assert.equal(previous.bindings.poseZoom,'Mouse2');
     const capture={...defaultCapture,ratio:'9:16',resolution:1440,fps:60,countdown:3,transparent:false,grid:true};
     const migrated=preferences({...previous,capture});
     assert.deepEqual(migrated.capture,capture);
@@ -120,12 +122,100 @@ test('held movement modifiers yield to game-specific chords only',()=>{
     assert.equal(gameKey(swapped,{code:'KeyD',ctrlKey:true}),'KeyD');
     assert.equal(gameKey(swapped,{code:'KeyD',ctrlKey:true,altKey:true}),'Control+Alt+KeyD');
 });
+test('legacy pointer defaults migrate per mode until pointerLayout is recorded',async t=>{
+    const legacyBindings={
+        ...defaults,
+        pan:'Mouse0',orbit:'Mouse2',
+        gamePan:'Mouse0',gameOrbit:'Mouse2',
+        grab:'Mouse0',physicsOrbit:'Mouse2',
+        poseDrag:'Mouse0',poseOrbit:'Mouse2',
+    };
+    const snapshot={...legacyBindings};
+    for(const pointerLayout of [undefined,0,1]){
+        const migrated=preferences({pointerLayout,bindings:legacyBindings});
+        assert.deepEqual(migrated.bindings,defaults);
+        assert.equal(migrated.pointerLayout,2);
+        assert.deepEqual(preferences(migrated),migrated);
+    }
+    assert.deepEqual(legacyBindings,snapshot);
+
+    const swappedAndLegacy=preferences({bindings:{
+        ...legacyBindings,
+        pan:'Mouse2',orbit:'Mouse0',
+    }}).bindings;
+    assert.deepEqual(swappedAndLegacy,defaults);
+
+    const customized=preferences({pointerLayout:1,bindings:{
+        pan:'Mouse0',orbit:'Mouse2',
+        gamePan:'Mouse2',gameOrbit:'Mouse0',
+        grab:'Mouse3',physicsOrbit:'Mouse2',
+        poseDrag:'Mouse0',poseOrbit:'Alt+Mouse4',
+    }}).bindings;
+    assert.equal(customized.pan,'Mouse2');
+    assert.equal(customized.orbit,'Mouse0');
+    assert.equal(customized.gamePan,'Mouse2');
+    assert.equal(customized.gameOrbit,'Mouse0');
+    assert.equal(customized.grab,'Mouse3');
+    assert.equal(customized.physicsOrbit,'Mouse2');
+    assert.equal(customized.poseDrag,'Mouse0');
+    assert.equal(customized.poseOrbit,'Alt+Mouse4');
+    const partial=preferences({pointerLayout:1,bindings:{
+        pan:'Mouse1',zoom:'Mouse0',gamePan:'Mouse2',physicsOrbit:'Mouse0',poseDrag:'',
+    }}).bindings;
+    assert.deepEqual(dragBindings(partial,'viewer'),{pan:'Mouse1',orbit:'Mouse2',zoom:'Mouse0'});
+    assert.deepEqual(dragBindings(partial,'game'),dragBindings(defaults,'game'));
+    assert.deepEqual(dragBindings(partial,'physics'),dragBindings(defaults,'physics'));
+    assert.deepEqual(dragBindings(partial,'pose'),{pan:'',orbit:'Mouse2',zoom:'Mouse1'});
+    const alreadySwapped=preferences({pointerLayout:1,bindings:{
+        pan:'Mouse1',zoom:'Mouse2',poseOrbit:'Mouse1',poseZoom:'Mouse0',
+    }}).bindings;
+    assert.deepEqual(dragBindings(alreadySwapped,'viewer'),{pan:'Mouse1',orbit:'Mouse0',zoom:'Mouse2'});
+    assert.deepEqual(dragBindings(alreadySwapped,'pose'),{pan:'Mouse2',orbit:'Mouse1',zoom:'Mouse0'});
+
+    const explicitRevert=preferences({pointerLayout:2,bindings:{
+        pan:'Mouse0',orbit:'Mouse2',
+        poseDrag:'Mouse0',poseOrbit:'Mouse2',
+    }}).bindings;
+    assert.equal(explicitRevert.pan,'Mouse0');
+    assert.equal(explicitRevert.orbit,'Mouse2');
+    assert.equal(explicitRevert.poseDrag,'Mouse0');
+    assert.equal(explicitRevert.poseOrbit,'Mouse2');
+    assert.equal(explicitRevert.gamePan,'Mouse2');
+    assert.equal(explicitRevert.gameOrbit,'Mouse0');
+
+    const saved=new Map();
+    const before=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+    Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+        getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value)
+    }});
+    t.after(()=>{
+        if(before)Object.defineProperty(globalThis,'localStorage',before);
+        else delete globalThis.localStorage;
+    });
+    await savePreferences({...defaultSettings,bindings:{...defaults,pan:'Mouse0',orbit:'Mouse2'}});
+    const rawStored=JSON.parse(saved.get('ysm-toolbox'));
+    assert.equal(rawStored.libraryLayout,2);
+    assert.equal(rawStored.pointerLayout,2);
+    const reloaded=await loadPreferences();
+    assert.equal(reloaded.bindings.pan,'Mouse0');
+    assert.equal(reloaded.bindings.orbit,'Mouse2');
+    for(const pointerLayout of [1,2,3]){
+        saved.set('ysm-toolbox',JSON.stringify({pointerLayout,bindings:legacyBindings}));
+        const migrated=await loadPreferences();
+        await savePreferences({...migrated,theme:'night'});
+        const stored=JSON.parse(saved.get('ysm-toolbox'));
+        assert.equal(stored.pointerLayout,Math.max(2,pointerLayout));
+        assert.deepEqual(stored.bindings,pointerLayout<2?defaults:legacyBindings);
+        assert.deepEqual((await loadPreferences()).bindings,stored.bindings);
+    }
+});
 test('pointer mappings stay local to their mode and explicit modifier gestures win over defaults',()=>{
-    const b=readBindings({grab:'Mouse2',physicsOrbit:'Mouse0',gameZoom:'Alt+Mouse4',gameOrbit:'Shift+Mouse0'});
-    assert.equal(dragAction(dragBindings(b,'physics'),{button:2}),'pan');
-    assert.equal(dragAction(dragBindings(b,'physics'),{button:0,ctrlKey:true}),'orbit');
-    assert.equal(dragAction(dragBindings(b,'viewer'),{button:0,shiftKey:true}),'pan');
-    assert.equal(dragAction(dragBindings(b,'game'),{button:0,shiftKey:true}),'orbit');
+    const b=readBindings({grab:'Mouse0',physicsOrbit:'Mouse2',gameZoom:'Alt+Mouse4',gamePan:'Shift+Mouse0'});
+    assert.equal(dragAction(dragBindings(b,'physics'),{button:0}),'pan');
+    assert.equal(dragAction(dragBindings(b,'physics'),{button:2,ctrlKey:true}),'orbit');
+    assert.equal(dragAction(dragBindings(b,'viewer'),{button:0,shiftKey:true}),'orbit');
+    assert.equal(dragAction(dragBindings(b,'game'),{button:0,shiftKey:true}),'pan');
+    assert.equal(dragAction(dragBindings(b,'game'),{button:0}),'orbit');
     assert.equal(dragAction(dragBindings(b,'game'),{button:4,altKey:true}),'zoom');
     assert.equal(dragAction(dragBindings(b,'game'),{button:4}),undefined);
     assert.equal(actions.grab[0],'抓取模型');
@@ -148,7 +238,8 @@ test('mode groups mix keyboard and mouse while syncing only the three viewport b
         assert(!bindingGroups('common').includes(group));
         assert.equal(groups[group].filter(pointerAction).length,3);
     }
-    assert(matchesBinding('姿态模式','poseOrbit',defaults.poseOrbit,'右键'));
+    assert(matchesBinding('姿态模式','poseOrbit',defaults.poseOrbit,'左键'));
+    assert(matchesBinding('姿态模式','poseDrag',defaults.poseDrag,'右键'));
     assert(matchesBinding('姿态模式','undo',defaults.undo,'ctrl+Z'));
     assert(matchesBinding('游戏模式','gamePan',saved.gamePan,'鼠标'));
     const next=copyButtons(saved,groups.游戏模式);

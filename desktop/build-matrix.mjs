@@ -1,6 +1,7 @@
-import {existsSync,readdirSync,realpathSync,writeFileSync} from 'node:fs';
+import {existsSync,readdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {fileHash,gradle,inside,jdk,options,root,run,version,web} from '../tools/project.mjs';
+import {gradle,inside,jdk,options,root,run,version,web} from '../tools/project.mjs';
+import {sharedAssets} from './shared-assets.mjs';
 import {packageDir,packageNames,sums,tag} from '../tools/packages.mjs';
 import {hostInfo,manifest} from './package.mjs';
 
@@ -23,18 +24,12 @@ gradle(java,['check','installDist'],offline);
 run(node,['--test','test/*.test.mjs'],{cwd:web});
 // All targets share the same source. Type-check it just once per batch.
 run(node,['node_modules/typescript/bin/tsc','--noEmit','--noUnusedLocals','--noUnusedParameters'],{cwd:web});
-const shared=new Map();
+let shared;
 for(const mode of ['production','android','pages']){
     run(node,['node_modules/vite/bin/vite.js','build','--mode',mode],{cwd:web});
     const assets=join(web,mode==='production'?'dist':'dist-'+mode,'assets');
-    const files=readdirSync(assets);
-    for(const module of ['physicsWorker','unpackWorker','gifWorker','ysm-compiler','ysm-solver','ysm-codec','ysm-programs','ysm-sound']){
-        const chunks=files.filter(file=>file.startsWith(module+'-'));
-        if(chunks.length!==1)throw Error(mode+' 缺少或重复打包 '+module+'，请先运行 node tools/build-shared.mjs');
-        const hash=fileHash(join(assets,chunks[0]));
-        if(shared.has(module)&&shared.get(module)!==hash)throw Error(mode+' 共用组件与桌面不一致 '+module);
-        shared.set(module,hash);
-    }
+    const actual=sharedAssets(mode,readdirSync(assets),name=>readFileSync(join(assets,name)),shared);
+    if(mode==='production')shared=actual;
 }
 console.log('桌面、安卓、网页共用格式、物理和录制模块',Object.fromEntries(shared));
 run(node,['pages/build.mjs',...(release?['--matrix']:[])]);

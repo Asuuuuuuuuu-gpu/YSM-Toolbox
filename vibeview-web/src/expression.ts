@@ -1,4 +1,6 @@
 import {notify,soundCommand,tintBone,tintCalls} from './feedback.ts';
+import {visualAction,visualActions} from './effectActions.ts';
+import type {EffectInstance} from './effectFrame';
 import {isEntity,lookupSubject,subjectValue,worldCalls,worldQuery} from './world.ts';
 import type {Relation} from './gameplay';
 import {sampleDynamics,type Dynamics} from './dynamics.ts';
@@ -18,6 +20,11 @@ export interface Commands {
 }
 type State=Inputs & {
     allowActions?:boolean;
+    // Invalid parameters recover at their own boundary (solver error or
+    // effect default). Legacy pose tracks still substitute zero in math.
+    parameter?:'physics'|'effect';
+    effectAt?:number;
+    instance?:EffectInstance;
     sampling?:Dynamics;
     responses?:Readonly<Dynamics>;
     writes?:Variables;
@@ -53,6 +60,9 @@ function supported(name:string,args:Expr[]){
     if(name==='ysm.stop_sound')return n===1||n===2;
     if(name==='ysm.stop_all_sounds')return n<=1;
     if(tintCalls.has(name))return n===tintCalls.get(name);
+    const visual=visualActions.get(name);
+    if(visual)return n>=visual[0]&&n<=visual[1];
+    if(name==='ysm.fx_arg')return n===1;
     if(name==='query.debug_output')return n>=1;
     if(name==='query.debug_output_append')return n===1;
     const limits=worldCalls.get(name);
@@ -168,13 +178,24 @@ function call(node:Extract<Expr,{kind:'call'}>,frame:Frame):Result{
     const {values,time,commands:action}=frame.exec;
     // A disabled Bedrock player still advances the program and its variables.
     // ACTION builtins and even their argument expressions are skipped.
-    if(values.allowActions===false && (commands.has(name) || tintCalls.has(name) ||
+    if(values.allowActions===false && (commands.has(name) || tintCalls.has(name) || visualActions.has(name) ||
         name==='ysm.play_sound' || name==='ysm.stop_sound' || name==='ysm.stop_all_sounds' ||
         (name.startsWith('query.debug_output') && name!=='query.debug_output_enabled')))return;
     if(frame.subject && !args.length){
         const value=subjectValue(frame.subject,name);
         if(value!==undefined)return value;
         if(name.startsWith('query.') && !/^query\.(?:life_time|anim_time|delta_time|time_stamp|time_of_day|moon_phase|actor_count|any_animation_finished|all_animations_finished)$/.test(name))return;
+    }
+    if(name==='ysm.fx_age')return values.instance?.age??0;
+    if(name==='ysm.fx_duration')return values.instance?.duration??0;
+    if(name==='ysm.fx_progress')return values.instance?.progress??0;
+    if(name==='ysm.fx_arg'){
+        const index=Math.trunc(numeric(run(args[0],frame)));
+        return values.instance?.args[index]??0;
+    }
+    if(visualActions.has(name)){
+        if(values.writes&&values.host?.feedback)visualAction(values.host,name,args.map(a=>run(a,frame)),values.effectAt);
+        return;
     }
     if(key && values.has(key))return values.get(key);
     if(name==='query.anim_time')return time;
@@ -276,6 +297,7 @@ function call(node:Extract<Expr,{kind:'call'}>,frame:Frame):Result{
         if(name==='ysm.perlin_noise')return perlinNoise(params[0],params[1],params[2],params[3]);
         const operation=name.slice(5);
         const n=randomCalls.has(operation)?random(operation,params,values):math[operation](...params);
+        if(values.parameter&&!Number.isFinite(n))throw exhausted;
         return Number.isFinite(n)?n:0;
     }
     return values.get(name);
@@ -315,7 +337,10 @@ function binary(node:Extract<Expr,{kind:'binary'}>,frame:Frame):Result{
         case '+':return x+y;
         case '-':return x-y;
         case '*':return x*y;
-        case '/':return y?x/y:0;
+        case '/':
+            if(!y&&frame.exec.values.parameter&&
+                !(parseInt(frame.exec.values.host?.target?.originVersion??'3',10)<3))throw exhausted;
+            return y?x/y:0;
         case '%':return y?x%y:0;
     }
 }
@@ -442,9 +467,16 @@ export function execute(value:Value|undefined,time:number,values:State,script:bo
     args:readonly Result[]=[],commands?:Commands):Result{
     if(typeof value==='number')return Number.isFinite(value)?value:undefined;
     if(typeof value!=='string')return;
-    const {body}=compile(value);
+    const {body,issues}=compile(value);
+    if(values.parameter&&issues.length)return;
     const exec:Execution={values,time,commands,budget:65536,responseInput:false};
-    try{return invoke(body,{source:value,exec,args,locals:values.formValue===undefined?undefined:new Map([['t.value',values.formValue]]),depth:0,script:script || body.kind==='block'})}
+    try{
+        const result=invoke(body,{source:value,exec,args,locals:values.formValue===undefined?undefined:new Map([['t.value',values.formValue]]),
+            depth:0,script:script || body.kind==='block'||values.parameter==='physics'});
+        // Missing MAIN slots consume as zero only at the typed boundary.
+        // Errors and non-finite numbers remain distinguishable from unset.
+        return values.parameter==='physics'?numeric(result):result;
+    }
     catch(e){
         if(values.writes && (exec.budget<0 || e instanceof RangeError))
             notify(values.host?.feedback,values.get('query.life_time')??time,value,'执行量或嵌套深度超过限制');

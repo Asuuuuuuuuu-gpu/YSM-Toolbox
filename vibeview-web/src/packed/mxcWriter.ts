@@ -7,11 +7,14 @@ import {compiler,describe,parseOutput,sha,texturePaths,type Stats} from './compi
 import {newContainer,openContainer} from './container.ts';
 import {unbase64} from './images.ts';
 import {media,modelInfo,modelSettings} from './mxcInfo.ts';
-import {bindPose} from './mxcPreview.ts';
+import {geometry as readGeometry} from './mxcPreview.ts';
+import {physicsBones} from '../physicsBones.ts';
 import {roaming} from './programs.ts';
 import {Message,Proto} from './proto.ts';
 import {entries,nonempty,stem,utf8,type Source} from './source.ts';
 import {animationGroups} from './versions.ts';
+import {writeEffects} from './writeEffects.ts';
+import {writePhysics} from './mxcPhysics.ts';
 
 const builtin=new Map(index.defaultAnimations.map(row=>[row.domain+'\0'+row.name,row.acceptedPayloadHashes]));
 type Target=Source['targets'][number];
@@ -32,8 +35,9 @@ async function encodePhysics(source:Source,geometry:Uint8Array){
     const path=source.player.physics;
     const json=source.text(path,'physics');
     if(source.get(path,'physics').length>10*MiB)throw Error('物理定义超过 10 MiB');
-    const bones=new Message(geometry).many(1).map(bindPose);
-    const {compilePhysics}=await import('../../../physics/build/browser/compiler.mjs');
+    const bones=physicsBones(readGeometry(new Message(geometry)));
+    const {compilePhysics,setPhysicsDigest}=await import('../../../physics/build/browser/compiler.mjs');
+    setPhysicsDigest(text=>sha(utf8.encode(text)));
     const result=compilePhysics(JSON.stringify({bones,json,export:true}));
     return unbase64(parseOutput<{data:string}>(result,path).data);
 }
@@ -64,6 +68,7 @@ export async function writeMxc(source:Source,preview?:Uint8Array){
         for(const path of controllers)payload.pair(3,player?stem(path):'main',build.controller(path));
         const descriptor=new Proto().text(1,id).num(2,player?1:kind==='projectile'?3:4);
         for(const match of matches)descriptor.text(3,match,true);
+        if(Object.hasOwn(spec,'effects'))payload.add(5,writeEffects(source,spec.effects,build,pictures,geo.bytes,player,descriptor));
         function finish(){
             const textures=new Map<string,Proto>();
             if(player)for(const t of spec.texture)textures.set(stem(texturePaths(t).uv),pictures.texture(t));
@@ -78,7 +83,7 @@ export async function writeMxc(source:Source,preview?:Uint8Array){
     }
 
     const base=target(source.targets[0]);
-    if(nonempty(player.physics))base.payload.add(4,await encodePhysics(source,main.bytes));
+    if(nonempty(player.physics))writePhysics(base.payload,await encodePhysics(source,main.bytes));
     base.finish();
     const info=modelInfo(source,desc,build,pictures,preview);
     for(const row of source.targets.slice(1))if(row.matches.length)target(row).finish();

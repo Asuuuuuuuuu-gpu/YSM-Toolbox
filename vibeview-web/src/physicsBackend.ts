@@ -1,4 +1,4 @@
-import type {Bone,Target} from './types';
+import type {Bone,Target,Value} from './types';
 
 export type PhysicsInput=Pick<NonNullable<Target['physics']>,'json'|'compiled'>&{
     bones:Pick<Bone,'name'|'parent'|'pivot'|'rotation'>[];
@@ -6,6 +6,7 @@ export type PhysicsInput=Pick<NonNullable<Target['physics']>,'json'|'compiled'>&
 export interface WorldInfo {
     names:string[];dynamic:number[];bodies:number;joints:number;
     distances:number;unanchored:number[];
+    sources?:{initial:boolean;quantity:string;value:Value}[];
 }
 export interface PhysicsWorld extends WorldInfo {
     // Copy or consume the input synchronously. The next animation frame can

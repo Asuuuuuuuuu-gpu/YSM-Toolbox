@@ -1,0 +1,7 @@
+.visual-effects .visual-selection { display:flex; align-items:center; gap:6px; margin-top:2px }
+.visual-selection select { flex:1; min-width:0; text-overflow:ellipsis }
+.visual-selection button { flex:none; padding:7px 8px; font-size:12px; color:var(--signal) }
+.visual-effects .tool-switch button { margin-top:2px }
+@media(pointer:coarse){
+    .visual-effects :is(button,select,.check) { min-height:36px }
+}

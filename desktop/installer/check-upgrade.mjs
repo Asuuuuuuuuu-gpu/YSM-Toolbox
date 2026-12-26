@@ -32,6 +32,7 @@ const batches=[
     ['v0.1.9r2-catalog-test','YSMToolbox-v0.1.9r2-CatalogTest-Windows-x64','v0.1.9r2'],
     ['v0.1.9rc3','YSMToolbox-v0.1.9rc3-Windows-x64'],
     ...['153103','155802','161508'].map(t=>['v0.1.9rc3-preview-20261220-'+t,'YSMToolbox-v0.1.9rc3-Preview-Windows-x64','v0.1.9rc3']),
+    ['v0.2.1','YSMToolbox-v0.2.1-Windows-x64'],
 ];
 const custom=['.ysm-test-marker','web/portraits/自定义.png','third-party.txt','模型/用户模型.ysm'];
 const manifest='SHA256SUMS.txt';
@@ -73,12 +74,17 @@ async function check(batch,folder,sameVersion){
     attempt(initial);
     put(join(root,custom[2]),'extra');put(join(root,custom[3]),'model');
     checkFiles(prior);
-    // Reproduce the shipped 0.1.9 registration, which predated both hashes.
     const legacy=open();
-    delete legacy.YSMManifest;delete legacy.YSMUninstaller;
-    const restore=()=>writeFileSync(record,JSON.stringify(legacy));
-    restore();
     const oldUninstaller=fileHash(join(root,'Uninstall.exe'));
+    const restore=()=>writeFileSync(record,JSON.stringify(legacy));
+    if(batch.startsWith('v0.1.9')){
+        // Reproduce the shipped 0.1.9 registration, which predated both hashes.
+        delete legacy.YSMManifest;delete legacy.YSMUninstaller;
+        restore();
+    }else{
+        assert.equal(legacy.YSMManifest,prior.get(manifest));
+        assert.equal(legacy.YSMUninstaller,oldUninstaller);
+    }
     const same=()=>{
         checkFiles(prior);
         assert.deepEqual(open(),legacy);
@@ -89,6 +95,17 @@ async function check(batch,folder,sameVersion){
         linkSync(join(work,'legacy-'+sameVersion+'.exe'),other);
         assert.match(attempt(other,false),/无需重复/);
         same();
+    }
+    if(batch==='v0.2.1'){
+        for(const key of ['YSMManifest','YSMUninstaller']){
+            writeFileSync(record,JSON.stringify({...legacy,[key]:'0'.repeat(64)}));
+            assert.match(attempt(next,false),/安装清单或卸载程序已改变/);
+            restore();
+            same();
+        }
+        assert.match(attempt(next,false,'fail-register'),/验收故障/);
+        same();
+        assert(!existsSync(root+'.install'));
     }
     if(batch==='v0.1.9'){
         renameSync(record,record+'.saved');
@@ -186,7 +203,7 @@ async function check(batch,folder,sameVersion){
     assert.equal(open().YSMManifest,files.get(manifest));
     assert.equal(open().YSMUninstaller,fileHash(join(root,'Uninstall.exe')));
     assert.equal(filesIn(root).length,files.size+custom.length+1,'存在残留的旧受管文件');
-    if(batch==='v0.1.9'){
+    if(batch==='v0.1.9'||batch==='v0.2.1'){
         assert.match(attempt(next,false),/无需重复/);
         assert.match(attempt(initial,false),/不能降级/);
         checkFiles(files);
@@ -197,6 +214,10 @@ async function check(batch,folder,sameVersion){
     assert(!existsSync(menu));
     assert.deepEqual(filesIn(root),[...custom].sort());
     assert.equal(text(config),'keep');
+    assert.equal(text(marker),'isolated');
+    assert.equal(text(join(root,custom[1])),'portrait');
+    assert.equal(text(join(root,custom[2])),'extra');
+    assert.equal(text(join(root,custom[3])),'model');
     if(batch==='v0.1.9'){
         assert.match(attempt(next,false),/移出安装目录后重试/);
         assert.equal(text(join(root,custom[2])),'extra');

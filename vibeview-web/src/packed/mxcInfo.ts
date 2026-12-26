@@ -1,4 +1,6 @@
 import {defaultEntries} from '../wheel.ts';
+import {emissivePath} from '../effectConfig.ts';
+import {updateOptions} from '../effectResources.ts';
 import {imageFormats,imageInfo} from './images.ts';
 import {type Compiler,describe,texturePaths} from './compile.ts';
 import type {newContainer} from './container.ts';
@@ -24,9 +26,11 @@ export function media(source:Source,out:ReturnType<typeof newContainer>){
     }
     function texture(t:Raw|string){
         const {uv,normal,specular}=texturePaths(t);
+        const glow=emissivePath(t,uv,source.origin||'3.0.0',source.has);
         const result=new Proto().add(1,asset(uv,'texture'));
         if(nonempty(normal))result.add(2,asset(normal,'texture/normal'));
         if(nonempty(specular))result.add(3,asset(specular,'texture/specular'));
+        if(glow)result.add(4,asset(glow,'texture/emissive'));
         return result;
     }
     function thumbnail(name:'thumb-button'|'thumb-icon',bytes:Uint8Array){
@@ -93,7 +97,11 @@ export function modelInfo(source:Source,desc:ReturnType<typeof describe>,build:C
     // All source files, including the replacement models and physics, must
     // have participated in the canonical hash before computing the identity.
     function finish(id:string){
-        info.add(2,new Proto().text(1,id).num(2,+p.free).text(3,source.origin||'3.0.0')).add(3,settings);
+        const properties=new Proto().text(1,id).num(2,+p.free).text(3,source.origin||'3.0.0');
+        const updates=updateOptions(props.individual_extra_player_update,props.individual_shadow_player_update);
+        if(updates.individualExtraPlayerUpdate!==undefined)properties.num(4,+updates.individualExtraPlayerUpdate,true);
+        if(updates.individualShadowPlayerUpdate!==undefined)properties.num(5,+updates.individualShadowPlayerUpdate,true);
+        info.add(2,properties).add(3,settings);
         if(m)info.add(4,meta);
         info.num(6,authored?1:2);
         if(nonempty(props.icon))info.num(7,1);

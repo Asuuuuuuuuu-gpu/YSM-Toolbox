@@ -38,6 +38,8 @@ declare module '*/programs.mjs' {
 }
 declare module '*/compiler.mjs' {
     export function compilePhysics(input:string):string;
+    export function setPhysicsDigest(fn:(text:string)=>string):void;
+    export function expandPhysics(source:Float32Array,slots:Float32Array):boolean;
 }
 declare module '*/solver.mjs' {
     export interface Solver {
@@ -49,6 +51,7 @@ declare module '*/solver.mjs' {
         _last_error:()=>number;
         _bone_indices:()=>number;
         _frame_input:()=>number;
+        _frame_size:()=>number;
         _step_world:()=>number;
         _frame_output:()=>number;
     }

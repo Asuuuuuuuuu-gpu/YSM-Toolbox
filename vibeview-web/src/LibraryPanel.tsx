@@ -107,6 +107,7 @@ function Card({entry,markReadOnly,readOnly,batch,checked,number,open,queue,activ
             await view.texture(texture);
             if(life.signal.aborted)return;
             view.setGeometry(bones,target.forceCulling);
+            view.setBaseHidden(target);
             const viewport=view;
             const render=viewport.mountCard(host.current!,model.catalog);
             const step=(delta:number)=>{

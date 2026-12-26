@@ -1,10 +1,11 @@
 import {Euler,Group,Quaternion,Vector3} from 'three';
-import {boneParents} from './boneHierarchy.ts';
+import {boneDescendants,boneLabel,buildBoneTree,partVisibilityState,togglePartVisibility,type PartVisibilityState} from './boneVisibility.ts';
 import {PoseRig,type RigMapping,type RigMode} from './poseRig.ts';
 import {jointLimbs,limbKeys,limbOptions,prepareLimb,transportRay,type KneeAngles,type LimbOptions} from './poseJoints.ts';
 import type {Bone} from './types';
 
-export type {KneeAngles,LimbOptions};
+export {boneLabel};
+export type {KneeAngles,LimbOptions,PartVisibilityState};
 export interface Segment {joint:string;end?:string}
 type Channel='model'|'skeleton';
 type Visibility=Record<Channel,Set<string>>;
@@ -88,15 +89,15 @@ export function solveChain(points:Vector3[],target:Vector3,normal:Vector3,poleHi
     return positions;
 }
 
-export const boneLabel=(name:string)=>name||'（空名称）';
 export const sameSegment=(a:Segment|undefined,b:Segment)=>a?.joint===b.joint && a?.end===b.end;
 
 export class PoseEditor {
     readonly root=new Group();
     readonly nodes=new Map<string,Group>();
-    readonly parents:ReturnType<typeof boneParents>;
-    readonly children=new Map<string,string[]>();
-    readonly hierarchy:{name:string;depth:number}[]=[];
+    readonly parents:Map<string,Bone|undefined>;
+    readonly children:Map<string,string[]>;
+    readonly hierarchy:{name:string;depth:number}[];
+    readonly hasCubes:ReadonlySet<string>;
     readonly bones:readonly Bone[];
     readonly handleSize:number;
     private readonly original:Snapshot;
@@ -123,29 +124,27 @@ export class PoseEditor {
     private limbs:ReturnType<typeof jointLimbs>;
     // Only transforms and hierarchy are mirrored. No helpers, dummy groups
     // or edits are attached to the renderer's live physics skeleton.
-    constructor(bones:readonly Bone[],nodes:ReadonlyMap<string,Group>,position:Vector3,size:number){
+    constructor(bones:readonly Bone[],nodes:ReadonlyMap<string,Group>,position:Vector3,size:number,
+        initialHiddenParts?:ReadonlySet<string>){
         this.bones=bones;
-        this.parents=boneParents(bones);
+        const tree=buildBoneTree(bones);
+        this.parents=tree.parents;
+        this.children=tree.children;
+        this.hierarchy=tree.hierarchy;
+        this.hasCubes=tree.hasCubes;
         this.root.position.copy(position);
         this.handleSize=Math.max(.005,size*.045);
-        const roots:string[]=[];
         for(const [name] of this.parents){
             const copy=new Group();
             copy.name=name;
             apply(copy,capture(nodes.get(name)!));
             this.nodes.set(name,copy);
-            this.children.set(name,[]);
         }
         for(const [name,parent] of this.parents){
             (parent?this.nodes.get(parent.name)!:this.root).add(this.nodes.get(name)!);
-            (parent?this.children.get(parent.name)!:roots).push(name);
         }
-        const todo=roots.reverse().map(name=>({name,depth:0}));
-        while(todo.length){
-            const item=todo.pop()!;
-            this.hierarchy.push(item);
-            const children=this.children.get(item.name)!;
-            for(let i=children.length-1;i>=0;i--)todo.push({name:children[i],depth:item.depth+1});
+        if(initialHiddenParts){
+            for(const name of initialHiddenParts)if(this.nodes.has(name))this.hidden.model.add(name);
         }
         this.original=this.snapshot();
         this.root.updateMatrixWorld(true);
@@ -380,23 +379,30 @@ export class PoseEditor {
     setLabels(value:boolean){this.labels=value;this.changed()}
     setAnchor(name?:string){this.anchor=name;this.changed()}
     descendants(name:string){
-        const result=[name];
-        for(let i=0;i<result.length;i++)for(const child of this.children.get(result[i])??[])result.push(child);
-        return result;
+        return boneDescendants(this.children,name);
+    }
+    partVisibilityState(name:string):PartVisibilityState{
+        return partVisibilityState(this.hidden.model,this.children,name,this.hasCubes);
     }
     visibility(channel:Channel,name:string,tree:boolean,only=false){
         if(!this.nodes.has(name))return;
         this.cancel();
         this.remember(this.snapshot());
-        const set=this.hidden[channel],show=only||(channel==='model'?set.has(name):!this.skeletonVisible(name));
+        if(channel==='model'){
+            this.hidden.model=togglePartVisibility(
+                this.hidden.model,this.children,this.nodes.keys(),name,tree,only,this.hasCubes);
+            this.changed();
+            return;
+        }
+        const set=this.hidden.skeleton,show=only||!this.skeletonVisible(name);
         if(only)for(const key of this.nodes.keys())set.add(key);
         for(const key of tree?this.descendants(name):[name]){
             if(show){
                 set.delete(key);
-                if(channel==='skeleton'&&!this.rig.children(this.rigMode).has(key))this.extras.add(key);
+                if(!this.rig.children(this.rigMode).has(key))this.extras.add(key);
             }else set.add(key);
         }
-        if(channel==='skeleton')this.display=undefined;
+        this.display=undefined;
         this.changed();
     }
     resetSkeleton(){
@@ -412,7 +418,7 @@ export class PoseEditor {
         if(!this.hidden.model.size && !this.hidden.skeleton.size)return;
         this.cancel();
         this.remember(this.snapshot());
-        this.hidden.model.clear();
+        this.hidden.model=new Set();
         this.hidden.skeleton.clear();
         this.display=undefined;
         this.changed();

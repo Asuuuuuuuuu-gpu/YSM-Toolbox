@@ -1,5 +1,6 @@
 import {memo,useMemo,useState} from 'react';
 import {evaluateNumber,inspectExpression,symbols} from './expression';
+import {effectInputs,parameterInputs} from './parameterInputs';
 import type {Datum} from './molangHost';
 import {instructionSymbols} from './timeline';
 import {historicalInstructions} from './molangParser';
@@ -7,6 +8,7 @@ import type {Controllers,Cursor} from './controller';
 import type {Scenario} from './playback';
 import {wheelSymbols} from './wheel';
 import type {Clip,ControllerState,Target,Wheel} from './types';
+import type {WorldInfo} from './physicsBackend';
 
 interface Props {
     target:Target;
@@ -15,6 +17,7 @@ interface Props {
     save:(values?:Record<string,number>)=>void;
     restore:(values:Record<string,number>)=>void;
     clips:Clip[];
+    sources?:WorldInfo['sources'];
     scene:Scenario|null;
     values:ReadonlyMap<string,number>;
     overrides:ReadonlyMap<string,number>;
@@ -66,11 +69,17 @@ function activeStates(controllers:Controllers) {
     return result;
 }
 
-export const VariablePanel=memo(function VariablePanel({target,clips,scene,values,overrides,variables,controllers,onEdit,wheel,preset,save,restore}:Props) {
+export const VariablePanel=memo(function VariablePanel({target,clips,scene,values,overrides,variables,controllers,onEdit,wheel,preset,save,restore,sources}:Props) {
     const [scope,setScope]=useState('active');
     const [filter,setFilter]=useState('');
     const [open,setOpen]=useState(false);
-    const selectedScope=scope==='environment'&&!scene?'active':scope;
+    const physics=useMemo(()=>{
+        if(!open||!sources?.length)return;
+        const result=parameterInputs(sources.map(s=>s.value),target.functions);
+        if(result.names.length||result.unsupported)return result;
+    },[open,sources,target]);
+    const effects=useMemo(()=>open?effectInputs(target):undefined,[open,target]);
+    const selectedScope=scope==='environment'&&!scene||scope==='physics'&&!physics||scope==='effects'&&!effects?'active':scope;
     const wheelNames=useMemo(()=>open?wheelSymbols(wheel,target.functions):[],[open,wheel,target]);
     const inventory=useMemo(()=>{
         if(!open || selectedScope!=='all')return;
@@ -83,11 +92,13 @@ export const VariablePanel=memo(function VariablePanel({target,clips,scene,value
     const count=Object.keys(custom).length;
     const result=useMemo(()=>{
         if(inventory||active)return (inventory??active)!;
+        if(selectedScope==='physics'&&physics)return physics;
+        if(selectedScope==='effects'&&effects)return effects;
         const keys=!open?[]:selectedScope==='wheel'?wheelNames:
             selectedScope==='environment'?[...values.keys()].filter(name=>/^(query|ctrl|ysm)\./.test(name)):
             selectedScope==='written'?[...variables.keys()]:[...overrides.keys()];
         return {names:keys.sort(),unsupported:0};
-    },[active,inventory,open,selectedScope,wheelNames,values,variables,overrides]);
+    },[active,inventory,open,selectedScope,wheelNames,values,variables,overrides,physics,effects]);
     const names=result.names.filter(name=>name.includes(filter.trim().toLowerCase()));
     return <details className="variables" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
         <summary>变量调试</summary>
@@ -95,6 +106,8 @@ export const VariablePanel=memo(function VariablePanel({target,clips,scene,value
             <label>调试范围<select value={selectedScope} onChange={e=>setScope(e.target.value)}>
                 <option value="active">{scene?'当前模拟动作层':'当前动作'}</option><option value="all">全部动作和控制器</option>
                 {wheelNames.length>0&&<option value="wheel">轮盘配置变量</option>}
+                {physics&&<option value="physics">物理参数输入</option>}
+                {effects&&<option value="effects">特效参数输入</option>}
                 <option value="written">脚本已写入的变量</option>
                 <option value="manual">手动覆盖（{overrides.size}）</option>
                 {scene&&<option value="environment">模拟场景的环境输入</option>}

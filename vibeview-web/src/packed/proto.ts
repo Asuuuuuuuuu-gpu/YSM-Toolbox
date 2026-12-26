@@ -20,7 +20,12 @@ export class Message{
             let value:FieldValue;
             switch(tag&7){
                 case 0:
-                    value=Number(r.long());
+                    {
+                        const raw=r.long();
+                        // Negative protobuf int32 (effect parameters) uses ten-byte
+                        // sign extension. Keep rejecting arbitrary oversized integers.
+                        value=Number(raw>=0xffffffff80000000n?BigInt.asIntN(32,raw):raw);
+                    }
                     if(!Number.isSafeInteger(value))throw bad();
                     break;
                 case 1:r.take(8);continue;
@@ -83,8 +88,13 @@ export class Proto{
         }
         return this;
     }
-    float(k:number,n:number){
-        if(n!==0){this.w.uint(k*8+5);this.w.float(n)}
+    int32(k:number,n:number){
+        this.w.uint(k*8);
+        this.w.long(BigInt.asUintN(64,BigInt(n)));
+        return this;
+    }
+    float(k:number,n:number,required=false){
+        if(n!==0||required){this.w.uint(k*8+5);this.w.float(n)}
         return this;
     }
     text(k:number,s:string,required=false){
@@ -107,6 +117,14 @@ export class Proto{
         if(ns.length){
             const w=new Writer();
             for(const n of ns)w.uint(n);
+            this.add(k,w.finish());
+        }
+        return this;
+    }
+    floats(k:number,ns:number[]){
+        if(ns.length){
+            const w=new Writer();
+            for(const n of ns)w.float(n);
             this.add(k,w.finish());
         }
         return this;

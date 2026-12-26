@@ -11,7 +11,7 @@ if(!existsSync(join(core,'libs/ysm-3.0-snap2.jar')))
     throw Error('请按 README 准备原模组解析库 vibeview-core/libs/ysm-3.0-snap2.jar');
 run(process.execPath,['formats/index-animations.mjs','--check']);
 if(!existsSync(join(core,'libs/ysm-jolt-physics.jar'))||
-    ['upstream-native','JoltPhysics','yalantinglibs'].some(d=>!existsSync(join(root,'native-cache',d))))
+    ['upstream-physics','JoltPhysics-main','yalantinglibs'].some(d=>!existsSync(join(root,'native-cache',d))))
     run(process.execPath,['physics/prepare.mjs',...jvm,...offline]);
 run(process.execPath,['physics/build-browser.mjs',...sdk,...jvm,...offline]);
 run(process.execPath,['formats/build.mjs',...sdk,...offline]);

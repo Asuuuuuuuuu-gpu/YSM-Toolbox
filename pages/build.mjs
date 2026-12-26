@@ -8,7 +8,7 @@ const assets=webAssets('pages');
 const out=temp('pages','site-');
 mkdirSync(join(out,'viewer','assets'),{recursive:true});
 // The public download page stays on the current stable tag during local previews.
-const tag=matrix?'v'+version:'v0.2.1';
+const tag=matrix?'v'+version:'v0.2.2';
 const download='https://github.com/'+repo+'/releases/download/'+tag+'/YSMToolbox-'+tag+'-';
 function option(name,description,suffix){
     const target=download+suffix;

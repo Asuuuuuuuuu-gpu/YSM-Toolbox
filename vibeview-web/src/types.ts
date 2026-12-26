@@ -27,7 +27,11 @@ export interface Target {
     id:string;
     physics?:{json?:string;compiled?:string;chains?:number;colliders?:number;error?:string};
     forceCulling?:boolean;
+    individualExtraPlayerUpdate?:boolean;
+    individualShadowPlayerUpdate?:boolean;
     textures:Record<string,string>;
+    emissive?:Record<string,string>;
+    effects?:import('./effectTypes').ModelEffects;
     geometry:Record<string,Bone[]>;
     animations:Record<string,Clip>;
     controllers?:Record<string,AnimationController>;

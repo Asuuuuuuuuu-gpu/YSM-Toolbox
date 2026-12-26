@@ -1,4 +1,5 @@
 import type {Datum,Host} from './molangHost';
+import {visualState,type VisualState} from './effectActions.ts';
 
 export interface Tint {color:number;alpha:number;glow:number}
 export interface Notice {clock:number;source:string;message:string;kind:'error'|'output';count:number}
@@ -14,6 +15,7 @@ export function soundCommand(method:string,args:(Datum|undefined)[],scope:string
     return {op,scope:(mode&2)?'global':scope,id,name,mode,volume:bound(args[3]),pitch:bound(args[4])};
 }
 export interface Feedback {
+    visual?:VisualState;
     sounds:SoundCommand[];
     scope:string;
     seek?:boolean;
@@ -33,7 +35,8 @@ export function clearEffects(out:Feedback|undefined,scope=out?.scope){
     if(out.sounds.length<64)out.sounds.push(soundCommand('ysm.stop_all_sounds',[],scope)!);
 }
 export function feedback(previous?:Feedback):Feedback {
-    return {sounds:[],scope:"global",tints:new Map(previous?.tints),recent:previous?.recent.slice()??[]};
+    return {sounds:[],scope:"global",tints:new Map(previous?.tints),recent:previous?.recent.slice()??[],
+        visual:previous?.visual&&visualState(previous.visual)};
 }
 export function notify(log:Feedback|undefined,clock:number,source:string,message:string,kind:Notice['kind']='error'){
     if(!log)return;

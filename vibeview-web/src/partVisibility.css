@@ -1,0 +1,67 @@
+.part-visibility { min-width:0 }
+.part-search { position:relative; margin-bottom:6px; min-width:0 }
+.part-search .icon {
+    position:absolute; top:50%; left:8px; width:15px; height:15px;
+    transform:translateY(-50%); color:var(--muted); pointer-events:none;
+}
+.inspector .part-search input[type=search] {
+    display:block; width:100%; min-width:0; padding-left:30px; background:var(--field);
+}
+.part-controls {
+    display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px;
+    margin-bottom:6px; min-width:0;
+}
+.part-controls .check { margin:0; white-space:nowrap; flex:none; font-weight:400; color:var(--sub) }
+.part-actions { display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; margin-left:auto; min-width:0 }
+.part-actions button {
+    background:none; border:none; color:var(--signal); padding:4px 5px;
+    font-size:12px; white-space:nowrap; min-width:0;
+}
+.part-actions button:enabled:hover { background:var(--soft) }
+.part-tree {
+    max-height:min(300px,42dvh); overflow-y:auto; overflow-x:hidden;
+    overscroll-behavior:contain; border-block:1px solid var(--line); min-width:0;
+}
+.part-tree .stats { padding:8px; margin:0 }
+.part-row {
+    display:grid; grid-template-columns:24px minmax(0,1fr) auto 32px;
+    align-items:center; min-width:0; border-bottom:1px solid var(--fine);
+}
+.part-row:last-child { border-bottom:0 }
+.part-row:hover,.part-row:focus-within { background:var(--field) }
+.part-row button {
+    border:0; background:transparent; min-height:30px; min-width:0; color:var(--sub);
+}
+.part-row button:enabled:hover { color:var(--signal); background:var(--soft) }
+.part-row button:focus-visible { outline-offset:-2px }
+.part-toggle { display:grid; place-items:center; padding:4px }
+.part-toggle .icon { width:15px; height:15px }
+.part-toggle[aria-expanded=false] .icon { transform:rotate(-90deg) }
+.part-toggle:disabled { opacity:.5 }
+.part-name {
+    min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    padding-inline:2px 6px; font:12px/1.4 var(--mono); color:var(--ink);
+}
+.part-row[data-state=hidden] .part-name { color:var(--muted); opacity:.68 }
+.part-only {
+    padding:4px 5px; font-size:11px; color:var(--sub); white-space:nowrap; opacity:.82;
+}
+.part-only:hover,.part-only:focus-visible { opacity:1; color:var(--signal) }
+.part-eye { position:relative; display:grid; place-items:center; padding:4px }
+.part-eye .icon { width:16px; height:16px }
+.part-eye[data-state=hidden] { color:var(--muted); opacity:.65 }
+.part-eye[data-state=partial] { color:var(--signal) }
+.part-eye[data-state=partial] .icon { opacity:.62 }
+.part-partial-dot {
+    position:absolute; top:5px; right:5px; width:6px; height:6px;
+    border-radius:50%; background:var(--signal); pointer-events:none;
+}
+@media(max-width:700px) {
+    .part-tree { max-height:min(220px,34dvh) }
+}
+@media(pointer:coarse) {
+    .part-visibility :is(button,.check,input[type=search]) { min-height:36px }
+    .part-row { grid-template-columns:30px minmax(0,1fr) auto 38px }
+    .part-only { padding-inline:8px; font-size:12px }
+    .part-partial-dot { top:7px; right:7px }
+}

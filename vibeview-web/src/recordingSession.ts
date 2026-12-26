@@ -5,7 +5,7 @@ import type {CaptureOptions} from './capture';
 import type {CapturePlan} from './CaptureFraming';
 import type {CardAction} from './catalogTake';
 
-export type Detail=Pick<Parameters<typeof recordClip>[0],'target'|'runtime'|'geometry'|'skin'|'view'|'light'|'cull'>&{pose:boolean};
+export type Detail=Pick<Parameters<typeof recordClip>[0],'target'|'runtime'|'geometry'|'skin'|'view'|'light'|'cull'|'hiddenParts'>&{pose:boolean};
 export type Phase='idle'|'arming'|'countdown'|'shooting'|'finishing';
 export type RecordJob={cancel:AbortController;early:boolean;stop?:()=>void};
 export interface Take {

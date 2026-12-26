@@ -22,6 +22,7 @@ export async function createRecordingCard(bundle:Bundle,signal:AbortSignal){
         const [layers]=await Promise.all([captureCard(bundle,bundle.catalog?.displayName||bundle.name||'模型'),view.texture(texture)]);
         signal.throwIfAborted();
         view.setGeometry(bones,target.forceCulling);
+        view.setBaseHidden(target);
         const mount=view.cardFrame(5,bundle.catalog,true);
         function paint(frame:ReturnType<CatalogPreview['sample']>){
             view.applyEffects(frame.tints);

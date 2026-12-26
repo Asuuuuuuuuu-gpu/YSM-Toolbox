@@ -3,6 +3,8 @@ import type {Value} from '../types';
 import {parseOutput} from './compile.ts';
 import {base64} from './images.ts';
 import {Message} from './proto.ts';
+import {visitEffectPrograms} from './effectSchema.ts';
+import {readPhysics} from './mxcPhysics.ts';
 
 type Use='read'|'instruction'|'function';
 type Visitor=(use:Use,program:Uint8Array)=>void;
@@ -35,6 +37,8 @@ function visit(model:Message,strings:Message,settings:Message,fn:Visitor,main:bo
         for(const label of form.many(8))one(label,2,'instruction');
     }
     for(const f of strings.many(1))one(f,2,'function');
+    if(main&&model.has(4))for(const source of new Message(readPhysics(model)).many(5))one(source,1);
+    if(model.has(5))visitEffectPrograms(model,p=>fn('read',p));
 }
 
 export function roaming(model:Message,strings:Message,settings:Message){
@@ -51,8 +55,9 @@ export function roaming(model:Message,strings:Message,settings:Message){
         if(jobs.size===512)flush();
     },true);
     flush();
-    if(fields.size>128||[...fields].some(name=>!/^[a-z_][a-z0-9_]{0,31}$/.test(name)))
-        throw Error('模型持久变量名无效或总数超过 128 个');
+    // 128 is the multiplayer synchronization budget, not the model limit.
+    if([...fields].some(name=>!/^[a-z_][a-z0-9_]{0,31}$/.test(name)))
+        throw Error('模型持久变量名无效');
     return [...fields].sort();
 }
 

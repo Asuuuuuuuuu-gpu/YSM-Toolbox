@@ -117,7 +117,7 @@ export function writeForm(state:Runtime,source:Value,value?:number){
     if(typeof source!=='string' || !inspectExpression(source,state.target?.functions).supported)return state;
     const original=copyInputs(state.values);
     const log=feedback(state.feedback);
-    if(original.host)original.host={...original.host,feedback:log,random:randomStream(state.session.age)};
+    if(original.host)original.host={...original.host,feedback:log,effectTime:state.clock,random:randomStream(state.session.age)};
     const variables=new Map(state.variables);
     const touched=new Set<string>();
     const values=Object.assign(original,{writes:variables,touched,objects:variables,formValue:value});

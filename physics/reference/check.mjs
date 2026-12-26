@@ -1,4 +1,4 @@
-import {existsSync,globSync,realpathSync} from 'node:fs';
+import {existsSync,globSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {delimiter,join} from 'node:path';
 import {core,jdk,options,run,temp} from '../../tools/project.mjs';
@@ -18,7 +18,14 @@ if(!annotations)throw Error('Gradle 缓存中缺少 JetBrains annotations');
 // Only the isolated reference compiler sees these upstream classes.
 const work=temp('physics','reference-');
 const units=['RawModelAssembler','RawModelDiagnostic','pojo/manifest/models/PlayerModelFiles'].map(p=>parser+'/'+p+'.java');
-const src=snapshot(work,false,[...units,'src/main/proto']);
+const src=snapshot(work,false,[...units,'src/main/proto'],true,'967b8cd089b8c5e9b80975d2995fb9b3903f5d57');
+// Keep the snap2-compatible reference assembler and adapt only the parser
+// call boundary for the current physics definition and geometry input.
+const assembler=join(src,parser,'RawModelAssembler.java');
+writeFileSync(assembler,readFileSync(assembler,'utf8')
+    .replace('PhysicsRawParser.parse(RawModelSource.readUtf8(physics), pose)',
+        'PhysicsCompiler.parse(files.physics, RawModelSource.readUtf8(physics), pose, main.model)')
+    .replace('rigidBodies().get(index).boneUnsafe()', 'rigidBodies().get(index.bodyIndex()).boneUnsafe()'));
 const out=quickbuf(java,src,['asset/model/ModelData.proto'],true);
 const file=join(out,'com/elfmcys/ysm/proto/mixel/asset/model/ModelDataProto.java');
 shade(file);

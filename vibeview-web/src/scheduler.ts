@@ -1,7 +1,8 @@
 import {armorPoints} from './presets.ts';
 import {customSlot,gain,planLayers,runsInManual,type AdjustmentStep,type DebugState} from './animationDebug.ts';
-import {emptyEquipment,randomStream,type Equipment} from './molangHost.ts';
+import {emptyEquipment,randomStream,type Equipment,type Inputs} from './molangHost.ts';
 import {timeTolerance} from './clock.ts';
+import {latchVisualKey} from './effectSampler.ts';
 import {advance,discover,exitController,leaf,references,scriptValues,type Controllers,type Cursor,type Decision,type ScriptContext} from './controller.ts';
 import {evaluateNumber,execute,library,type Commands} from './expression.ts';
 import {entryDelay,layerElapsed,layerSoundScope,localTime,type Layer,type Track} from './layers.ts';
@@ -58,8 +59,8 @@ interface Step extends HostContext {
     seek?:boolean;
 }
 
-function bindMolangHost({context,target,game,equipment,previous,clock}:HostContext){
-    Object.assign(context.inputs,{host:{feedback:context.feedback,targetId:target.id,world:game?.world,functions:target.functions,
+export function bindMolangHost({context,target,game,equipment,previous,clock}:HostContext){
+    Object.assign(context.inputs,{host:{feedback:context.feedback,targetId:target.id,target,effectTime:clock,world:game?.world,functions:target.functions,
         checkboxVariables:target.checkboxVariables,
         equipment:equipment??emptyEquipment,bones:skeleton(target),historicalInstructions:historicalInstructions(target.originVersion),
         previous:previous.pose.bones,random:randomStream(clock)}});
@@ -110,8 +111,17 @@ function begin(layer:Layer,slot:string,index:number,cursor:Cursor|undefined,step
 
 function instructions(layer:Layer,from:number|null,to:number,context:ScriptContext){
     if(!layer.clip.timeline?.length)return;
-    for(const event of timelineEvents(layer.clip,from,to,layer.track!.mode==='loop'))
-        runInstructions(event.programs,event.time,context.variables,context.inputs,context.overrides,context.dynamics,layer.applied!==false);
+    const track=layer.track!;
+    // The instruction VM reads the sampled local time. A visual pulse starts
+    // on the authored keyframe, including any delay and completed cycles.
+    const start=track.entered+entryDelay(track);
+    const loop=track.mode==='loop';
+    const host=(context.inputs as Inputs).host;
+    for(const event of timelineEvents(layer.clip,from,to,loop)){
+        runInstructions(event.programs,event.time,context.variables,context.inputs,context.overrides,context.dynamics,
+            layer.applied!==false,start+event.at);
+        if(host?.target?.effects)latchVisualKey(host.target,context,host.effectTime!,start+event.at,localTime(layer,event.at));
+    }
 }
 
 function events(layer:Layer,from:number|null,to:number,step:Step){

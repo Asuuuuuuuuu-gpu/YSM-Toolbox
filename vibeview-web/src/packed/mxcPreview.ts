@@ -3,9 +3,14 @@ import type {PackedPreview} from './v3Preview.ts';
 import type {Container} from './container.ts';
 import {maxBytes} from '../archive.ts';
 import {Message} from './proto.ts';
-import {base64,imageFormats,imageUrl} from './images.ts';
+import {imageFormats,imageUrl} from './images.ts';
 import {decodeTable,type Decoder} from './programs.ts';
 import {blendCurve,clip} from './playback.ts';
+import {readEffects} from './readEffects.ts';
+import {previewPhysics} from './mxcPhysics.ts';
+import {updateOptions} from '../effectResources.ts';
+import {textureDimensions} from './images.ts';
+import type {PackedCodec} from './codec.ts';
 
 export function bindPose(b:Message){
     const pivot=b.numbers(3,true),rotation=b.numbers(4,true);
@@ -22,7 +27,7 @@ function mesh(c:Message):Cube{
     return {pos,uv,pi,ui};
 }
 
-function geometry(geo:Message):Bone[]{
+export function geometry(geo:Message):Bone[]{
     const cubes=geo.msg(3).all(1);
     let offset=0;
     const bones=geo.many(1).map(b=>{
@@ -91,7 +96,7 @@ function readWheel(settings:Message,decode:Decoder):Wheel{
     };
 }
 
-export function previewMxc(file:Container,filename:string):PackedPreview{
+export function previewMxc(file:Container,filename:string,codec?:Pick<PackedCodec,'decompress'>):PackedPreview{
     const manifest=new Message(file.manifest),info=manifest.msg(3),common=manifest.msg(2),metadata=info.msg(4);
     const settings=info.msg(3),properties=info.msg(2);
     if(!file.modelId||properties.text(1)!==file.modelId)throw Error('MXC 模型标识与清单不一致');
@@ -102,9 +107,19 @@ export function previewMxc(file:Container,filename:string):PackedPreview{
     }
     function picture(record:Message){
         const {data,encoding,decoded}=file.blob(record.num(1)),width=record.num(3),height=record.num(4);
-        if(encoding!==record.text(2)||decoded!==width*65536+height)throw Error('MXC 贴图描述不匹配');
+        const format=record.text(2).toUpperCase();
+        textureDimensions(width,height);
+        if(encoding&&encoding.toUpperCase()!==format||decoded&&decoded!==width*65536+height)throw Error('MXC 贴图描述不匹配');
+        if(format==='ZTX'){
+            const length=width*height*4;
+            count(length);
+            const head=new DataView(data.buffer,data.byteOffset,data.length);
+            if(!codec||data.length<=12||head.getUint32(0)!==0x7a747831||head.getUint32(4,true)!==width||
+                head.getUint32(8,true)!==height)throw Error('MXC ZTX 贴图头或尺寸无效');
+            return imageUrl({bytes:codec.decompress(data.subarray(12),length),width,height,frames:record.num(5,1),encoding:1});
+        }
         count(data.length);
-        return imageUrl({bytes:data,width,height,frames:record.num(5,1),encoding:imageFormats.indexOf(encoding)});
+        return imageUrl({bytes:data,width,height,frames:record.num(5,1),encoding:imageFormats.indexOf(format)});
     }
     const descriptors=manifest.many(1);
     const player=descriptors.find(d=>d.num(2)===1);
@@ -119,14 +134,29 @@ export function previewMxc(file:Container,filename:string):PackedPreview{
         count(data.length+strings.raw.length+settings.raw.length);
         const model=new Message(data),decode=decodeTable(model,strings,settings);
         if(d===player)wheel=readWheel(settings,decode);
-        targets.push({
+        const target:Target={
             kind,id,matches:d.strings(3),forceCulling:!!d.msg(6).num(4),originVersion:properties.text(3),
+            ...updateOptions(properties.has(4)?!!properties.num(4):undefined,properties.has(5)?!!properties.num(5):undefined),
             functions:Object.fromEntries(strings.many(1).map(f=>[f.text(1),decode(f.bytes(2),'function')])),
             geometry:Object.fromEntries(model.entries(1).map(([k,g])=>[k,geometry(g)])),
-            textures:Object.fromEntries(d.entries(5).map(([k,t])=>[k,picture(t.msg(1))])),
+            textures:Object.create(null),
             animations:animations(model,decode),controllers:controllers(model,decode),
-            physics:model.has(4)?{compiled:base64(model.bytes(4))}:undefined,
-        });
+        };
+        target.physics=previewPhysics(model,d===player,!!target.geometry.main);
+        for(const [key,skin] of d.entries(5)){
+            if(Object.hasOwn(target.textures,key))throw Error('MXC 贴图名称重复 '+key);
+            target.textures[key]=picture(skin.msg(1));
+            for(const channel of [2,3])if(skin.has(channel)){
+                const image=skin.msg(channel);
+                textureDimensions(image.num(3),image.num(4));
+            }
+            if(skin.has(4))(target.emissive??=Object.create(null))[key]=picture(skin.msg(4));
+        }
+        if(model.has(5)){
+            if(!target.geometry.main)throw Error('MXC 特效缺少主模型');
+            target.effects=readEffects(model.msg(5),d,decode,picture,new Set(target.geometry.main.map(b=>b.name)),kind==='player');
+        }
+        targets.push(target);
     }
     const languages=new Map(info.many(1).map(l=>[l.text(1),l]));
     const displayName=(languages.get('zh_cn')??languages.get('en_us'))?.many(2).find(e=>e.text(1)==='metadata.name')?.text(2);

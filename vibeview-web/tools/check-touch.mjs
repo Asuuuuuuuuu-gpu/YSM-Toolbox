@@ -7,7 +7,7 @@ import {resolve,join} from 'node:path';
 import {withPreview} from './preview.mjs';
 
 const {chromium}=createRequire(import.meta.url)('playwright-core');
-const [out,model]=process.argv.slice(2);
+const [out,model,webRoot]=process.argv.slice(2);
 assert(out && model,'请指定截图目录和玩家模型文件');
 mkdirSync(out,{recursive:true});
 
@@ -67,8 +67,23 @@ await withPreview(async(_call,url)=>{
                 const rect=ball.getBoundingClientRect();
                 if(!ball.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))
                     || rect.top<stage.top || rect.bottom>stage.bottom)faults.push('旋转球超出视口或被遮挡');
+                if(rect.left<stage.left || rect.right>stage.left+stage.width*.4)
+                    faults.push('旋转球侵入角色所在的中央区域');
                 if(page.scrollWidth>page.clientWidth+1 || page.scrollHeight>page.clientHeight+1)
                     faults.push('页面出现滚动条');
+                const time=document.querySelector('.playback-dock output');
+                if(time && time.scrollWidth>time.clientWidth+1)faults.push('时间文字挤入进度条');
+                // A short screen must leave both toolbar groups usable as
+                // well as the joystick. A wheel above Jump can still cover
+                // the neighbouring panel toggle even when Jump itself fits.
+                for(const item of document.querySelectorAll('.viewer-title button,.modes label,.viewport-actions button,.wheel-launch')){
+                    const b=item.getBoundingClientRect();
+                    if(!b.width)continue;
+                    for(const x of [b.left+2,b.right-2])for(const y of [b.top+2,b.bottom-2]){
+                        if(!item.contains(document.elementFromPoint(x,y)))
+                            faults.push((item.ariaLabel||item.innerText)+' 控件被遮挡 '+x+','+y);
+                    }
+                }
                 for(const node of el.querySelectorAll('.touch-stick,.touch-stick-thumb,button')){
                     const b=node.getBoundingClientRect();
                     const style=getComputedStyle(node);
@@ -273,8 +288,47 @@ await withPreview(async(_call,url)=>{
         await shot('touch-landscape');
         await page.setViewportSize({width:568,height:320});
         await shot('touch-short');
+        // Keep both sides of the stacked-panel and compact camera thresholds.
+        // A visible title or an unobstructed button centre alone is not enough.
+        const button=name=>page.getByRole('button',{name,exact:true});
+        for(const [width,height] of [[320,320],[360,512],[390,360],[479,320],[480,320],[500,320],
+            [500,571],[501,560],[512,384],[559,320],[560,320],[640,360],[640,366]]){
+            await page.setViewportSize({width,height});
+            await shot('touch-'+width+'x'+height);
+            if(width===320){
+                const panel=page.locator('.inspector:visible');
+                await panel.getByRole('button',{name:'模型',exact:true}).tap();
+                await button('折叠模型资源').tap();
+                await button('展开模型资源').tap();
+            }
+            if(width===320 || width===390 || width===501){
+                for(const label of ['收起面板','展开面板']){
+                    const box=await button(label).boundingBox();
+                    await page.touchscreen.tap(box.x+box.width-3,box.y+3);
+                    await button(label==='收起面板'?'展开面板':'收起面板').waitFor();
+                }
+            }
+            if(width===501){
+                await page.locator('.viewer-title button').tap();
+                await page.locator('.start:visible').waitFor();
+                await page.getByRole('tab').last().tap();
+                await stick.waitFor();
+                assert(await page.getByRole('radio',{name:'游戏模式'}).isChecked());
+            }
+        }
+        console.log('分屏控件边缘、角色中央留空、面板开合、返回起始页并重新打开通过');
         await page.setViewportSize({width:320,height:568});
         await shot('touch-small');
+        const smallBall=await ball.boundingBox(),smallStick=await stick.boundingBox();
+        const tools=await page.locator('.viewport-actions').boundingBox();
+        assert(smallBall.width>=50 && smallBall.y>=tools.y+tools.height &&
+            smallBall.y+smallBall.height<=smallStick.y && smallBall.x<smallStick.x,
+            '短屏旋转球应在摇杆上方，避开中央模型和顶部工具');
+        const jump=await action('跳跃').boundingBox();
+        await touch('touchStart',{x:jump.x+2,y:jump.y+2,id:1});
+        await expectMotion('jump',0,1,0);
+        await touch('touchEnd');
+        await expectMotion('idle');
         await mode('阅览模式');
         await pad.waitFor({state:'hidden'});
         await mode('物理模式');
@@ -282,4 +336,4 @@ await withPreview(async(_call,url)=>{
         assert.deepEqual(errors,[]);
         console.log('轮盘打断、横屏、窄屏及模式隔离通过');
     }finally{await browser.close()}
-});
+},webRoot&&resolve(webRoot),resolve(out));

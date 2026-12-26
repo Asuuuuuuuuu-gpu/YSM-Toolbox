@@ -3,6 +3,9 @@ import {MiB,maxBytes,modelFormat,validateSource,type ModelFormat} from './archiv
 import {compiled,legacyLayout,requestExport,ReviewRequired} from './exportCompatibility.ts';
 import {canWriteLegacy,hasModelService,sharedFormats} from './platform.ts';
 import {compilePacked,encode} from './archiveWorker.ts';
+import {visualLosses} from './packed/inspect.ts';
+import {legacyManifest,renderTargets} from './sourceLayout.ts';
+import {modelJson} from './modelJson.ts';
 import type {ExportProgress} from './legacyWriter.ts';
 import {Zip,ZipDeflate,ZipPassThrough} from 'fflate';
 import type {ModelSource} from './types';
@@ -146,6 +149,20 @@ export async function writeExport(source:ModelSource,options:WriteOptions):Promi
         return {file,...exportInfo(response.headers)};
     }
     if(!hasModelService)throw Error('当前环境无法写入所选格式');
+    // The service-only development fallback predates the visual fields. Check
+    // the same manifest bytes we package, even for a lazy directory grant.
+    if(compiled(format)){
+        validateSource(source.files);
+        const files=new Map(source.files);
+        const entry=files.get('ysm.json');
+        if(entry)files.set('ysm.json',await materialize(entry,signal));
+        const manifest=entry?modelJson(await files.get('ysm.json')!.text(),'ysm.json').data:legacyManifest(files);
+        const props=manifest.properties??{};
+        const origin=String(props.origin_ver??props.originVer??'').trim();
+        if(visualLosses({targets:renderTargets(manifest.files??{},false),props,origin,has:path=>files.has(path)}).length)
+            throw Error('本机旧版模型服务无法保留特效、发光图或独立更新设置。请使用完整版本，或将源文件封装为 YSM v1/v2。');
+        source={...source,files};
+    }
     const body=await packageSource(source,preview,signal,progress);
     signal.throwIfAborted();
     if(output)return saved(await requestExport(body,format,signal,confirmation,headers));

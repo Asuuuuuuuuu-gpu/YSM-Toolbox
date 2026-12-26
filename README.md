@@ -1,27 +1,28 @@
 # YSM 工具箱 · YSM-Tools
 
-在电脑或手机上打开 **Yes Steve Model（YSM）** 模型，看动作、试物理、调参数，也能把自己做的模型打包。无需启动 Minecraft，模型文件在本机处理。
+在电脑或手机上打开 **Yes Steve Model（YSM）** 模型，点播动作、试看特效、调试物理，也能把自己做的模型打包。无需启动 Minecraft，模型文件在本机处理。
 
-**[打开网页版](https://asu.pugua.net/Asu/YSM-Tools/)**　·　[下载 v0.2.1](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/tag/v0.2.1)　·　[使用手册](GUIDE.md)　·　[项目主页](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/)
+**[打开网页版](https://asu.pugua.net/Asu/YSM-Tools/)**　·　[下载 v0.2.2](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/tag/v0.2.2)　·　[使用手册](GUIDE.md)　·　[项目主页](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/)
 
-**[v0.2.1 更新简介](docs/v0.2.1.md)**　新版支持定格摆姿、逐层调试动画、高清截图和录制。[开源仓库](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox) · [备用网页入口](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/viewer/)
+**[v0.2.2 更新简介](docs/v0.2.2.md)**　单独试看特效，按组隐藏模型部件，调整 Jolt 物理参数。[开源仓库](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox) · [备用网页入口](https://asuuuuuuuuu-gpu.github.io/YSM-Toolbox/viewer/)
 
 ## 先选一个版本
 
 | 平台 | 入口 | 运行要求 |
 | --- | --- | --- |
 | 网页 | [直接打开](https://asu.pugua.net/Asu/YSM-Tools/) | 支持 WebGL 2 和 WebAssembly 的新版浏览器 |
-| Windows x64 · v0.2.1 | [安装包](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.2.1/YSMToolbox-v0.2.1-Windows-x64-Setup.exe) · [便携 ZIP](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.2.1/YSMToolbox-v0.2.1-Windows-x64.zip) | Windows 10 或 11，需 WebView2 |
-| Windows ARM64 · v0.2.1 | [安装包](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.2.1/YSMToolbox-v0.2.1-Windows-arm64-Setup.exe) · [便携 ZIP](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.2.1/YSMToolbox-v0.2.1-Windows-arm64.zip) | Windows 11 ARM64，界面为 ARM64，模型服务依赖系统的 x64 仿真 |
-| Android · v0.2.1 | [下载 APK](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.2.1/YSMToolbox-v0.2.1-Android.apk) | Android 9 及以上，需较新的系统 WebView |
+| Windows x64 · v0.2.2 | [安装包](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.2.2/YSMToolbox-v0.2.2-Windows-x64-Setup.exe) · [便携 ZIP](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.2.2/YSMToolbox-v0.2.2-Windows-x64.zip) | Windows 10 或 11，需 WebView2 |
+| Windows ARM64 · v0.2.2 | [安装包](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.2.2/YSMToolbox-v0.2.2-Windows-arm64-Setup.exe) · [便携 ZIP](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.2.2/YSMToolbox-v0.2.2-Windows-arm64.zip) | Windows 11 ARM64，界面为 ARM64，模型服务依赖系统的 x64 仿真 |
+| Android · v0.2.2 | [下载 APK](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/download/v0.2.2/YSMToolbox-v0.2.2-Android.apk) | Android 9 及以上，需较新的系统 WebView |
 
-各端都能读取 YSM v1、v2、v3 和 MXC，也能从源模型导出这四种格式。Windows 版自带 Java。下载前可查看[各平台说明](docs/跨平台发布.md)和[v0.2.1 发行说明与校验值](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/tag/v0.2.1)。
+各端都能读取 YSM v1、v2、v3 和 MXC，也能从源模型导出这四种格式。Windows 版自带 Java。下载前可查看[各平台说明](docs/跨平台发布.md)和[v0.2.2 发行说明与校验值](https://github.com/Asuuuuuuuuu-gpu/YSM-Toolbox/releases/tag/v0.2.2)。
 
 ## 第一次打开模型
 
 1. **打开文件。** 单个模型选「打开模型」或「选择模型」，整个模型库选「选择文件夹」。电脑上还可以直接拖进窗口。支持 `.ysm`、`.mxc`、ZIP、普通未加密 7Z 和模型源目录。
 2. **找到模型。** 总览默认每页 10 项，电脑上排成 5 列 2 行。可以搜索、排序、翻页。模型提供了选模动画时，悬停或点击卡片就能看到相应动作。
 3. **试一个动作。** 点卡片打开独立标签。初次打开时保持静态，方便检查模型。在「动画点播」选中动作后按「播放」，也可以直接切换到「游戏模式」看待机效果。
+4. **看特效。** 打开带特效的模型，在[动画点播 → 特效](GUIDE.md#特效)选中一项，点「单独试看」后拖动时间轴。点「跟随动画」回到原动作和进度。
 
 <details>
 <summary>查看首页截图</summary>
@@ -44,7 +45,8 @@
 
 在[动画调试](GUIDE.md#动画调试)里叠加动作、独播某一层，或查看角色为何切换动作。[截图和录制](GUIDE.md#高清截图与动画录制)也适用于总览卡片。在视口按 F7 打开截图，或打开录制面板后按 F9 开始和停止。可以导出透明 PNG、GIF、PNG 序列和设备支持的静音视频。
 
-- **视角**　按住右键旋转，滚轮缩放。左键在阅览、游戏模式下平移，在物理模式下晃动模型。点左下角的 `X`、`Y` 或 `Z` 沿该轴观察，再点同一轴查看背面。拖动旋转球可自由转动，双击圆环空白处恢复取景。
+- **视角**　默认左键旋转，滚轮缩放。右键在阅览和游戏模式平移，在物理模式晃动模型，在姿态模式拖动骨骼。已保存的自定义键位继续生效。点旋转球的 `X`、`Y` 或 `Z` 沿该轴观察，再点同一轴查看背面。双击圆环空白处恢复取景。
+- **组显隐**　按组名搜索，点眼睛图标隐藏或显示部件。默认连同全部子组一起切换，取消「连同子组」可只调整当前组。
 - **键盘**　`WASD` 移动，空格跳跃，`Shift` 潜行，`Ctrl` 或 `R` 切换疾跑。每按一次 `F`，在创造飞行、鞘翅飞行和地面间切换。`V` 游泳，`C` 匍匐，`G` 直接回到地面。
 - **触屏**　左手推摇杆，右手跳跃或下蹲。飞行和游泳时使用上升、下降键。小按钮可切换动作状态。
 - **视线和音效**　游戏与物理模式都可以让角色跟随指针转头，游戏模式下的黑色细线（速度线）可单独关闭。模型音效默认关闭，在「模型资源」里开启。
@@ -65,8 +67,10 @@
 | 目标 | 建议格式 | 注意事项 |
 | --- | --- | --- |
 | 保留源文件 | YSM v1 / v2 | 未被清单引用的文件也可能一起打包。请检查目录内容和目标模组的支持情况 |
-| 使用 v3 的编译格式 | YSM v3 | 无法保留新版 Jolt 物理。没有声明来源版本时按 2.6.5 选择兼容级别 |
-| 保留新版物理并生成编译包 | MXC | 默认按 3.0.0 处理。请确认目标模组支持 MXC |
+| 使用 v3 的编译格式 | YSM v3 | 无法保留特效、发光图和 Jolt 物理，导出前需确认舍弃。没有声明来源版本时按 2.6.5 选择兼容级别 |
+| 保留特效、发光图和 Jolt 物理 | MXC | 默认按 3.0.0 处理。请确认目标模组支持 MXC |
+
+**旧版 MXC**　新版工具箱仍能读取旧文件。如果旧版工具箱导出的 MXC 含有 Jolt 物理，且目标 YSM 版本采用新的物理存储格式，请用原模型目录或 ZIP 重新导出。不含物理的 MXC 不受影响。
 
 发现目标格式无法保留的内容时，工具箱会列出受影响的文件和字段。可以切换格式，也可以明确确认后从导出副本舍弃这些内容。原稿保持不变。部分动画计时字段和音频格式有限制，见[格式与限制](GUIDE.md#格式与限制)。
 
@@ -76,7 +80,7 @@
 
 **在手机上选不到文件夹？** 部分浏览器只能选择文件。把模型源目录压成 ZIP 再打开。旧版源模型请保留同一目录中的 `main.json` 和 `arm.json`，新版请保留 `ysm.json` 以及它引用的资源。
 
-**Windows 版如何安装和升级？** 安装目录为 `%LOCALAPPDATA%\Programs\YSMToolbox`。升级到 v0.2.1 时，退出工具箱并运行相同架构的安装包。向导识别到受支持的旧版本后会显示原版本、目标版本和位置，点击安装即可升级，保留个人配置。遇到文件占用请关闭程序后重试。[安装检查和恢复](desktop/installer/README.md)列出了支持范围。便携版请完整解压到新目录，双击 `YSMToolbox.exe`。
+**Windows 版如何安装和升级？** 安装目录为 `%LOCALAPPDATA%\Programs\YSMToolbox`。升级到 v0.2.2 时，退出工具箱并运行相同架构的安装包。向导识别到受支持的旧版本后会显示原版本、目标版本和位置，点击安装即可升级，保留个人配置。遇到文件占用请关闭程序后重试。[安装检查和恢复](desktop/installer/README.md)列出了支持范围。便携版请完整解压到新目录，双击 `YSMToolbox.exe`。
 
 **窗口打不开或一片空白？** 检查浏览器的硬件加速、显卡驱动和 [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。Windows 启动日志在 `%LOCALAPPDATA%\YSMToolbox\last-service-error.log`。
 

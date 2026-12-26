@@ -1,6 +1,6 @@
 # MXC 物理导出与复验
 
-从文件夹或单模型 ZIP 导出 MXC 时，工具箱读取 `ysm.json` 的 `files.player.physics`，把配置编译为玩家模型的 `ModelData.physics`。该字段采用 `experimental/jolt` 提交 `967b8cd089b8c5e9b80975d2995fb9b3903f5d57` 的定义。只在模型副本上操作，调试中的变量、拖动位置和模拟速度不会写入结果。
+从文件夹或单模型 ZIP 导出 MXC 时，工具箱读取 `ysm.json` 的 `files.player.physics`，把配置编译为玩家模型的 `ModelData.physics`。该字段采用 [Java 主线 9f11443](https://github.com/YesSteveModel/YesSteveModel/blob/9f11443f7262b5173316fcd84850b70ba7be7ff2/src/main/proto/asset/model/data/physics.proto) 的定义。包含刚体和约束的启用标志、附加惯量、限位参考姿势、各参数源的 Molang 程序和目标。只在模型副本上操作，调试中的变量、拖动位置和模拟速度不会写入结果。
 
 - 有物理配置时，引用文件须存在，物理链和碰撞体须能绑定到 `player/main`。引用失效或上游校验失败时，导出会返回错误。物理源文件和展开后的定义各自限制为 10 MiB。
 - 没有物理声明的源模型仍走原编译流程。旧的 MXC 如果没有写入物理定义，需要用原文件夹或 ZIP 重新导出。
@@ -8,6 +8,10 @@
 - 运行游戏的模组版本需要支持 YSM 3.0 的 Jolt 物理。对照结果覆盖独立解析器和原生求解器，游戏客户端运行结果仍待实际检查。
 
 ## 导出过程
+
+三个正式客户端通过 [mxcWriter.ts](../vibeview-web/src/packed/mxcWriter.ts) 和共享的 TeaVM 编译器写入玩家物理，并单独保留实验分支的特效字段。两类数据可共存。YSM v3 导出须确认舍弃物理和特效。YSM v1/v2 保留原始源文件，旧模组是否读取新字段取决于其自身支持程度。
+
+桌面本机服务还有一条针对 snap2 的物理导出与回读验证路径。下文说明这条路径。
 
 [PhysicsMxcCompiler](../vibeview-core/src/main/java/com/elfmcys/ysm/format/parser/PhysicsMxcCompiler.java) 与 snap2 使用同一份 `RawModelSource`。它先按 `physics` 角色登记物理文件，交给上游 `RawModelAssembler` 按角色及可移植路径排序计算标识。源文件只在该次编译的私有工作目录内读取。
 
@@ -35,7 +39,11 @@ $sample = Join-Path $env:USERPROFILE 'Downloads\homewool_phys.zip'
 node .\physics\reference\check.mjs --sample $sample
 ```
 
-脚本从固定提交提取 `RawModelAssembler`、`RawModelDiagnostic`、`PlayerModelFiles` 和协议文件，生成包含 `physics` 的 `ModelDataProto`。其余依赖沿用工具箱的 snap2 库和同版本 Jolt 解析模块。独立 Java 进程加载这四个上游类，直接编译同一份模型，并读取工具箱导出的 MXC。对照代码及生成类位于 `vibeview-core/build/mxc-reference`，不会进入应用的运行类路径。构建过程不切换上游分支，样例及成品的临时副本会在检查后释放。
+为保持与 snap2 的接口一致，容器对照脚本从历史提交 `967b8cd` 提取 `RawModelAssembler`、`RawModelDiagnostic`、`PlayerModelFiles` 和协议文件，生成包含 `physics` 的 `ModelDataProto`。其余依赖沿用工具箱的 snap2 库和同版本 Jolt 解析模块。脚本调整解析入口，使用当前物理解析器，并与实际导出一样应用内置动画过滤。独立 Java 进程加载这四个上游类，直接编译同一份模型，并读取工具箱导出的 MXC。对照代码及生成类位于 `vibeview-core/build/mxc-reference`，不会进入应用的运行类路径。构建过程不切换上游分支，样例及成品的临时副本会在检查后释放。
+
+## 2026-12-26 主线复验
+
+使用原 `homewool_phys.zip` 对照，模型标识、清单、55 个资源与 5 个目标一致，玩家物理为 19,837 字节。双节链与星芒的组合另由共享模块生成 MXC，核对原始目录和 MXC 生成的运行规格一致，并验证初始参数及逐帧参数实际作用。帧率结果见[物理验证](VALIDATION.md)。
 
 ## 2026-12-14 样例结果
 

@@ -1,5 +1,7 @@
 import {defaultGame} from './gameplay.ts';
 import {feedback} from './feedback.ts';
+import {sampleEffects} from './effectSampler.ts';
+import type {EffectFrame} from './effectFrame';
 import {emptyEquipment} from './molangHost.ts';
 import {environment} from './playback.ts';
 import {emptySimulation,stepSimulation} from './scheduler.ts';
@@ -75,12 +77,14 @@ export function clipSampler(target:Target,key:string,fps:number,source?:Runtime)
     const log=feedback();
     const context:ScriptContext={inputs:new Map(),variables:new Map(),dynamics:new Map(),overrides,feedback:log};
     let frame=emptySimulation();
+    let effectFrame:EffectFrame|undefined;
     const step=(clock:number)=>{
         context.inputs=environment('idle',new Map(),equipment);
         context.inputs.set('query.life_time',clock);
         writeLook(context.inputs,overrides,centerLook,false);
         frame=stepSimulation({context,clock,previous:frame,target,action:key,equipment,game,
             manual:{loop:false,solo:true}});
+        effectFrame=sampleEffects(target,context,clock,clock);
     };
     // Warm up a trimmed take before emitting its first frame. Direct seeks
     // on very long clips still process all intervening timeline instructions.
@@ -91,7 +95,8 @@ export function clipSampler(target:Target,key:string,fps:number,source?:Runtime)
         const prior=frame.clock;
         if(gap<=maxSeekSteps)for(let i=1;i<gap-1e-9;i++)step(prior+i/fps);
         if(time>frame.clock)step(time);
-        return {pose:frame.pose,tints:log.tints,variables:context.variables,layers:frame.layers};
+        return {pose:frame.pose,tints:log.tints,variables:context.variables,layers:frame.layers,
+            effectFrame:source?.effectsOff?undefined:effectFrame};
     };
 }
 

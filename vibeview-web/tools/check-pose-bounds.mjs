@@ -37,7 +37,7 @@ await withPreview(async(_,url)=>{
                 return [x,y,document.elementFromPoint(x,y)?.tagName];
             },name);
             assert.equal(tag,'CANVAS',prefix+' obstruction at '+name);
-            if(touch)await page.touchscreen.tap(x,y);else await page.mouse.click(x,y);
+            if(touch)await page.touchscreen.tap(x,y);else await page.mouse.click(x,y,{button:'right'});
             await settle();
             assert.equal(await page.locator('.pose-overlay [data-active=selected]').getAttribute('data-target'),name,prefix);
         }

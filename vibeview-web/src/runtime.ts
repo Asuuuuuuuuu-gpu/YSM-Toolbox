@@ -7,12 +7,15 @@ import {copyInputs,overlay,sameValues,type Inputs,type Datum,emptyEquipment,type
 import {classify,defaultGame,type GameInput,type Surroundings} from './gameplay.ts';
 import {hasPlaybackScripts} from './expression.ts';
 import type {ScriptContext} from './controller.ts';
-import {loopTime} from './clock.ts';
+import {loopTime,timeTolerance} from './clock.ts';
 import {entryDelay,layerElapsed} from './layers.ts';
 import {modelToWorld,motionInputs,move,rest,type Motion,type Point} from './physics.ts';
 import {advanceLook,centerLook,writeLook,type HeadAngles,type Look} from './look.ts';
 import {environment,initialPlayback,playback,type Playback,type PlaybackEvent} from './playback.ts';
-import {emptySimulation,stepSimulation,type Simulation} from './scheduler.ts';
+import {bindMolangHost,emptySimulation,stepSimulation,type Simulation} from './scheduler.ts';
+import {hasVisuals,sampleEffects,type SoloEffect} from './effectSampler.ts';
+import {visualAction} from './effectActions.ts';
+import type {EffectFrame} from './effectFrame';
 import type {Dynamics} from './timeline.ts';
 import type {Target,Value} from './types';
 
@@ -27,6 +30,10 @@ interface Checkpoint extends Simulation {
     dynamics:Dynamics;
 }
 export interface Runtime extends Checkpoint {
+    effectFrame?:EffectFrame;
+    effectsOff?:boolean;
+    soloEffect?:SoloEffect;
+    beforeSolo?:Runtime;
     debug?:DebugState;
     tracing?:string;
     target?:Target;
@@ -47,6 +54,7 @@ export interface Runtime extends Checkpoint {
 type RuntimeEvent=DebugEvent|{type:'resetDebug'}|ControlEvent|(PlaybackEvent & {look?:HeadAngles})|{type:'extra';key?:string}|{type:'config';program:Value;value?:number} | {type:'equipment';equipment:Equipment} | {type:'target';target:Target;custom?:CustomLayer[]} | {type:'edit';name:string;value:number|null}
     | {type:'preset';values:Readonly<Record<string,number>>} | {type:'world';world:Surroundings} | {type:'hurt'}
     | {type:'trace';name?:string}
+    | {type:'effects';enabled:boolean} | {type:'previewEffect';effect?:SoloEffect}
     | {type:'follow';enabled:boolean} | {type:'physics'} | {type:'motion';delta:number;goal?:Point;look?:HeadAngles} | {type:'reload';target:Target};
 
 const initialCheckpoint:Checkpoint={...emptySimulation(),feedback:feedback(),position:[0,0,0],velocity:[0,0,0],distance:0,variables:new Map(),dynamics:new Map()};
@@ -55,13 +63,32 @@ export const initialRuntime:Runtime={
     mainTime:0,duration:0,checkpoint:initialCheckpoint,travel:{tether:rest,offset:rest.position},follow:false,look:centerLook,
 };
 
-function publish(state:Runtime,{variables,inputs,dynamics,feedback}:ScriptContext):Runtime {
+function publish(state:Runtime,context:ScriptContext):Runtime {
+    const {variables,inputs,dynamics,feedback}=context;
+    const effectFrame=state.target&&sampleEffects(state.target,context,state.clock,state.session.time,state.position,state.soloEffect);
     const values=overlay(copyInputs(inputs),variables,state.overrides);
     values.delete('query.life_time');
     const unchanged=sameValues(variables,state.variables);
-    return {...state,feedback:feedback!,dynamics,variables:unchanged?state.variables:variables,
+    return {...state,effectFrame,feedback:feedback!,dynamics,variables:unchanged?state.variables:variables,
         values:unchanged && state.values.host?.world===values.host?.world && state.values.host?.equipment===values.host?.equipment
             && state.values.host?.previous===values.host?.previous && sameValues(values,state.values)?state.values:values};
+}
+
+// Static previews have their own clock and no animation layers. Capture the
+// startup values at zero, including when the first operation is a seek.
+function staticPreview(state:Runtime,context?:ScriptContext){
+    const target=state.target!;
+    const clock=state.session.age;
+    const fresh=!context;
+    context??={inputs:environment(null,new Map()),overrides:state.overrides,
+        variables:new Map(),dynamics:new Map(),feedback:feedback()};
+    context.inputs.set('query.life_time',clock);
+    bindMolangHost({context,target,clock,previous:state,equipment:state.equipment,game:state.game});
+    const selected=state.soloEffect;
+    if(fresh&&selected?.command)
+        visualAction((context.inputs as Inputs).host!,selected.command,[selected.name,...selected.args],0);
+    const next=publish({...state,clock,duration:state.soloEffect?.duration||10},context);
+    return fresh?{...next,checkpoint:{...initialCheckpoint,feedback:next.feedback,variables:next.variables}}:next;
 }
 
 function simulate(state:Runtime,session:Playback,context:ScriptContext,seeking:boolean,movement:ReturnType<typeof drive>,equipment:Equipment,adjusting?:AdjustmentStep){
@@ -117,7 +144,7 @@ function simulate(state:Runtime,session:Playback,context:ScriptContext,seeking:b
     const transitionLeft=track?Math.max(0,track.blend-(clock-track.entered)):0;
     const canPlay=!!(state.motion || state.follow || state.look!==centerLook || state.driver.manual || movement.jump || travel.tether!==rest || (player && velocity.some(Boolean))
         || (target.physics && !target.physics.error) || frame.layers.length || frame.controllers.size
-        || hasPlaybackScripts(target.functions));
+        || hasPlaybackScripts(target.functions)||hasVisuals(target)||!!context.feedback?.visual);
     session={...session,action:first?.key??(frame.controllers.has(mainSlot)?'':action),loop,time,transitionLeft,
         playing:canPlay && (starting || session.playing)};
     const checkpoint=changed && !seeking
@@ -134,6 +161,20 @@ function manual(state:Runtime,session:Playback,context:ScriptContext,fresh:boole
         variables:context.variables,dynamics:context.dynamics}:state.checkpoint;
     return publish({...state,...frame,session,mainTime:session.age,
         duration:target.animations[session.action]?.duration??0,checkpoint},context);
+}
+
+// Only the animation clock and its sampled state are suspended during solo.
+// User inputs belong to the model, including changes made between replays.
+function followState(state:Runtime):Runtime {
+    const held=state.beforeSolo;
+    if(!held)return state;
+    // Sound commands are one-shot deliveries. Only a paused initial sample
+    // can still have a pending first play.
+    const consumed=held.feedback.sounds.length && (held.session.playing||held.session.age>0);
+    return {...held,overrides:state.overrides,debug:state.debug,
+        feedback:consumed?{...held.feedback,sounds:[]}:held.feedback,
+        tracing:state.tracing,decision:state.tracing===held.tracing?held.decision:undefined,
+        session:{...held.session,speed:state.session.speed}};
 }
 
 // Keep deliberate preview choices, but never carry a script, controller,
@@ -160,17 +201,56 @@ function reload(state:Runtime,target:Target):Runtime {
     return session.playing?runtime(next,{type:'toggle',duration:clip.duration}):next;
 }
 export function runtime(state:Runtime,event:RuntimeEvent):Runtime {
-    if(event.type==='reload')return reload(state,event.target);
+    if(event.type==='reload')return reload(followState(state),event.target);
     if(event.type==='target' || event.type==='reset'){
         const target=event.type==='target'?event.target:state.target;
         const overrides=event.type==='target'?new Map<string,number>():state.overrides;
-        return {...initialRuntime,target,overrides,values:overrides,follow:event.type==='reset' && state.follow,
+        const fresh={...initialRuntime,target,overrides,values:overrides,follow:event.type==='reset' && state.follow,
+            effectsOff:event.type==='reset'&&state.effectsOff,
             debug:event.type==='target'?startDebug(event.custom):state.debug,
             game:event.type==='target'?defaultGame:{...defaultGame,world:state.game.world},
             equipment:event.type==='target'?emptyEquipment:state.equipment,session:playback(state.session,{type:'reset'})};
+        return hasVisuals(target)?staticPreview(fresh):fresh;
+    }
+    let adjusting:AdjustmentStep|undefined;
+    if(event.type==='previewEffect'&&!event.effect){
+        const held=state.beforeSolo;
+        if(!held)return state;
+        const edited=state.overrides!==held.overrides&&!sameValues(state.overrides,held.overrides);
+        if(state.debug!==held.debug){
+            // A mix edit deliberately reuses cached bone samples. Apply any
+            // input edit to the old mix first, at the very same clock.
+            if(edited)state={...state,beforeSolo:runtime({...state,debug:held.debug},event)};
+            adjusting={previous:held.debug};
+        }
+        state=followState(state);
+        if(!adjusting&&!edited)return state;
+        // Fall through like a live edit. Seeking would replay keyframe writes
+        // and relatch startup values even for a paused frame.
     }
     if(!state.target)return state;
+    if(event.type==='effects'){
+        // Showing a solo automatically is temporary. Only an explicit
+        // checkbox change also updates the suspended player's preference.
+        const effectsOff=!event.enabled;
+        return {...state,effectsOff,beforeSolo:state.beforeSolo&&{...state.beforeSolo,effectsOff}};
+    }
+    if(event.type==='previewEffect'&&event.effect){
+        const {effect}=event;
+        if(!effect.command&&!state.target.effects?.effects.some(e=>e.name===effect.name))return state;
+        const fresh=runtime(state,{type:'reset'});
+        return staticPreview({...fresh,effectsOff:state.beforeSolo?state.effectsOff:false,
+            tracing:state.tracing,soloEffect:effect,beforeSolo:state.beforeSolo??state,
+            session:{...fresh.session,playing:true,loop:false}});
+    }
+    if(state.soloEffect&&(event.type==='manual'||event.type==='simulate'||event.type==='physics'))
+        return runtime({...state,effectsOff:state.beforeSolo?.effectsOff,soloEffect:undefined,beforeSolo:undefined},event);
     if(event.type==='trace')return state.tracing===event.name?state:{...state,tracing:event.name,decision:undefined};
+    // A range input can deliver both input and change for one arrow press.
+    // Subtracting an entry delay may turn 1.949 into 1.9489999999999998,
+    // so compare on the animation clock before repeating any MAIN writes.
+    if(event.type==='seek'&&state.session.mode==='simulation'&&!state.session.playing&&state.feedback.seek&&
+        Math.abs(state.session.time-event.time)<=timeTolerance(state.clock,1))return state;
     if(event.type==='seek' && state.session.mode==='manual' && state.checkpoint.custom!==state.debug?.custom){
         // An edited queue needs a new time-zero checkpoint on the next
         // explicit scrub. Live edits themselves leave existing clocks alone.
@@ -180,6 +260,7 @@ export function runtime(state:Runtime,event:RuntimeEvent):Runtime {
         return runtime(runtime(start,{type:'loop',loop}),event);
     }
     if(event.type==='resetDebug'){
+        if(state.beforeSolo)return runtime(followState(state),event);
         const fresh=runtime({...state,debug:undefined},{type:'reset'});
         if(state.motion)return runtime(fresh,{type:'physics'});
         const {mode,scene,action,loop,playing}=state.session;
@@ -190,7 +271,6 @@ export function runtime(state:Runtime,event:RuntimeEvent):Runtime {
         if(!playing)return runtime(next,{type:'pause'});
         return next.session.playing?next:runtime(next,{type:'toggle',duration:next.duration});
     }
-    let adjusting:AdjustmentStep|undefined;
     if(event.type==='layers' || event.type==='state' || event.type==='mix'){
         if(event.type==='state' && !canRequest(state.target,state.controllers,event))return state;
         if(event.type==='mix' && event.id && !state.layers.some(l=>layerId(l)===event.id))return state;
@@ -262,8 +342,9 @@ export function runtime(state:Runtime,event:RuntimeEvent):Runtime {
     if(event.type==='simulate')state={...state,driver:preset(event.scene,previous.mode==='simulation'?state.clock:0,
         effects(state.game.world).get('minecraft:jump_boost'))};
     if(event.type==='tick' && !previous.playing)return state;
-    let session=event.type==='mix'||event.type==='layers'||event.type==='state'||event.type==='follow'||event.type==='extra'||event.type==='config'||event.type==='preset'?previous:event.type==='control' && 'reset' in event?{...previous,scene:'idle' as const}:event.type==='control'||event.type==='edit'||event.type==='equipment'||event.type==='world'||event.type==='hurt'?previous:playback(previous,
-        event.type==='tick' && previous.mode==='simulation'?{...event,duration:0}:event);
+    let session=event.type==='previewEffect'||event.type==='mix'||event.type==='layers'||event.type==='state'||event.type==='follow'||event.type==='extra'||event.type==='config'||event.type==='preset'?previous:event.type==='control' && 'reset' in event?{...previous,scene:'idle' as const}:event.type==='control'||event.type==='edit'||event.type==='equipment'||event.type==='world'||event.type==='hurt'?previous:playback(previous,
+        event.type==='tick' && previous.mode==='simulation'?{...event,duration:0}:
+        event.type==='toggle'&&previous.mode==='static'?{...event,effectClock:hasVisuals(state.target)}:event);
     if(event.type==='pause' || event.type==='speed')return {...state,session};
     if(event.type==='loop')return {...state,session,mainTime:session.time};
     const restart=event.type==='toggle' && session.playing && session.time===0 && previous.time>0;
@@ -271,7 +352,7 @@ export function runtime(state:Runtime,event:RuntimeEvent):Runtime {
     if(event.type==='manual' && session.mode==='static')return runtime(state,{type:'reset'});
     const starting=event.type==='simulate' && previous.mode!=='simulation';
     const seeking=event.type==='seek' || restart;
-    const source=starting || event.type==='manual' || restart?initialRuntime:seeking?state.checkpoint:state;
+    const source=starting || event.type==='manual' || (restart&&session.mode!=='static')?initialRuntime:seeking?state.checkpoint:state;
     if(state.equipment.action==='swing' && session.age-state.game.handAt>=.3)
         state={...state,equipment:{...state.equipment,action:'hold'}};
     if(seeking && session.mode==='simulation'){
@@ -310,5 +391,6 @@ export function runtime(state:Runtime,event:RuntimeEvent):Runtime {
     const context={inputs,feedback:log,variables:new Map(source.variables),dynamics:new Map(source.dynamics),overrides:state.overrides};
     if(session.mode==='simulation')return simulate(state,session,context,seeking,movement,equipment,adjusting);
     if(session.mode==='manual')return manual(state,session,context,event.type==='manual'||restart,event.type==='seek',adjusting);
+    if(hasVisuals(state.target))return staticPreview({...state,session},context);
     return publish({...state,session},context);
 }

@@ -1,6 +1,9 @@
 import * as T from 'three';
 import type {Bone,Target} from './types';
 import type {PhysicsBackend,PhysicsWorld,WorldInfo} from './physicsBackend';
+import {physicsBones} from './physicsBones.ts';
+import {PhysicsParameters,type PhysicsWrite} from './physicsParameters.ts';
+import type {Runtime} from './runtime';
 
 type Config=NonNullable<Target['physics']>;
 export interface JoltStatus {
@@ -91,6 +94,8 @@ export class JoltSession {
     completed=0;
     private readonly lifetime=new AbortController();
     private world?:PhysicsWorld;
+    private parameters?:PhysicsParameters;
+    private sourceFrame?:Runtime;
     private nodes:T.Group[]=[];
     private frame=new Float32Array(0);
     private result?:Float32Array;
@@ -111,11 +116,13 @@ export class JoltSession {
     private readonly report:(state:JoltStatus)=>void;
     private readonly game:boolean;
     private readonly onResult?:(commit:()=>void)=>void;
+    private readonly onWrite?:PhysicsWrite;
     constructor(model:T.Group,lookup:Map<string,T.Group>,bones:Bone[],config:Config,
-                report:(state:JoltStatus)=>void,game:boolean,backend:PhysicsBackend,onResult?:(commit:()=>void)=>void){
+                report:(state:JoltStatus)=>void,game:boolean,backend:PhysicsBackend,onResult?:(commit:()=>void)=>void,
+                onWrite?:PhysicsWrite){
         this.model=model; this.lookup=lookup;
-        this.report=report; this.game=game; this.onResult=onResult;
-        const source={bones:bones.map(({name,parent,pivot,rotation})=>({name,parent,pivot,rotation})),
+        this.report=report; this.game=game; this.onResult=onResult; this.onWrite=onWrite;
+        const source={bones:physicsBones(bones),
             json:config.json,compiled:config.compiled};
         void backend(source,this.lifetime.signal).then(world=>this.open(world)).catch(e=>this.fail(e));
     }
@@ -127,9 +134,12 @@ export class JoltSession {
             if(!node)throw Error('骨骼不存在 · '+name);
             return node;
         });
-        this.frame=new Float32Array(5+14*this.nodes.length);
+        const offset=5+14*this.nodes.length;
+        if(world.sources?.length)this.parameters=new PhysicsParameters(world.sources,offset);
+        else this.sourceFrame=undefined;
+        this.frame=new Float32Array(offset+(world.sources?.length??0));
         this.report({world});
-        this.sample(this.time,this.position);
+        this.sample(this.time,this.position,this.sourceFrame);
     }
     debug(enabled:boolean){
         if(enabled && !this.shapes && !this.closed){
@@ -142,10 +152,21 @@ export class JoltSession {
     }
     // Snapshot the freshly sampled animation *before* composing any simulated
     // deltas. Only the newest pose is needed while a local request is in flight.
-    sample(time:number,position?:readonly number[]){
+    sample(time:number,position?:readonly number[],state?:Runtime){
+        if(this.closed)return;
         this.position=position;
         this.time=time;
-        if(!this.world || this.closed)return;
+        if(!this.world){this.sourceFrame=state;return}
+        if(this.parameters){
+            if(!state)return;
+            // An edit or seek may change only a Molang input, not a single
+            // transform. Drop the old result even at an unchanged lifetime.
+            if(this.sent===time&&state.feedback!==this.sourceFrame?.feedback){
+                this.sent=undefined;
+                this.result=undefined;
+            }
+            this.sourceFrame=state;
+        }
         const f=this.frame;
         if(this.game && position)f.set(position,1);
         else this.model.position.toArray(f,1);
@@ -169,19 +190,23 @@ export class JoltSession {
     }
     private pump(){
         if(!this.world || this.closed || this.busy || this.time===this.sent)return;
-        const dt=this.sent===undefined?0:this.time-this.sent;
+        const dt=this.sent===undefined||(this.parameters&&this.invalid)?0:this.time-this.sent;
         this.frame[0]=dt>0 && dt<.25?dt:0;
         // Game playback can pause. Retain the current snapshot so toggling
         // its overlay never advances or resets the simulation.
         this.frame[4]=this.shapes || this.game?1:0;
-        if(this.game)(this.lastInput??=new Float32Array(this.frame.length)).set(this.frame);
         this.sent=this.time;
         this.busy=true;
         void this.step(this.world,this.frame[4]!==0).catch(e=>this.fail(e));
     }
     private async step(world:PhysicsWorld,debug:boolean){
-        const result=await world.step(this.frame);
+        // Evaluate only the packet actually handed to the solver. While a
+        // reply is outstanding, intermediate poses can still be superseded.
+        const error=this.parameters?.sample(this.sourceFrame!,this.frame,this.onWrite);
+        if(this.game)(this.lastInput??=new Float32Array(this.frame.length)).set(this.frame);
+        const result=error?{recoverable:error}:await world.step(this.frame);
         if(this.closed)return;
+        if(this.parameters&&!('recoverable' in result))this.parameters.installed=true;
         if(this.sent===undefined){this.busy=false;this.pump();return}
         if('recoverable' in result){
             this.busy=false;
@@ -245,6 +270,7 @@ export class JoltSession {
     dispose(){
         if(this.closed)return;
         this.closed=true;
+        this.sourceFrame=undefined;
         this.lifetime.abort();
         this.shapes?.dispose();
         if(this.world)this.release(this.world);

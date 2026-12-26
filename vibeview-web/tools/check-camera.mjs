@@ -55,6 +55,46 @@ await withPreview(async(_call,url)=>{
         const fit=button('适应视图');
         await button('地面网格').click();
         await idle();
+        const box=await canvas.boundingBox(),outside=await button('设置').boundingBox();
+        const x=outside.x+outside.width/2,y=outside.y+outside.height/2;
+        assert(x<box.x||y<box.y||x>box.x+box.width||y>box.y+box.height,'松键点必须在画布外');
+        const beginRight=async()=>{
+            await page.mouse.move(box.x+box.width*.52,box.y+box.height*.48);
+            await page.mouse.down({button:'right'});
+        };
+        await page.evaluate(()=>{
+            window.nativeMenus=[];
+            window.addEventListener('contextmenu',e=>{if(e.isTrusted)window.nativeMenus.push(e)},true);
+            window.addEventListener('pointerdown',e=>{if(e.isTrusted)window.pointer=e.pointerId},true);
+        });
+        await beginRight();
+        await page.mouse.move(x,y,{steps:4});
+        await page.mouse.up({button:'right'});
+        await settle();
+        const native=await page.evaluate(()=>window.nativeMenus.map(e=>e.defaultPrevented));
+        assert(native.length&&native.every(Boolean),'右键拖出画布后松开弹出菜单');
+        // Edge may issue the trusted menu at press time. Replay the other
+        // platform order on a control, while the same real drag is active.
+        for(const last of ['pointerup','pointercancel','lostpointercapture','blur','pointerdown']){
+            await beginRight();
+            const flags=await button('设置').evaluate((button,last)=>{
+                const init={bubbles:true,cancelable:true,pointerId:window.pointer,button:2,clientX:14,clientY:26};
+                const input=document.createElement('input');
+                document.body.append(input);
+                const menu=(target,change={})=>!target.dispatchEvent(new PointerEvent('contextmenu',{...init,...change}));
+                const flags=[menu(button),menu(input,{button:0}),menu(input,{pointerId:init.pointerId+1})];
+                window.dispatchEvent(last==='blur'?new Event(last):new PointerEvent(last,init));
+                if(last==='pointerup')window.dispatchEvent(new PointerEvent('lostpointercapture',init));
+                flags.push(menu(input,{clientX:50}),menu(button),menu(input));
+                input.remove();
+                return flags;
+            },last);
+            await page.mouse.up({button:'right'});
+            assert.deepEqual(flags,[true,false,false,false,last==='pointerup',false],last);
+        }
+        await fit.click();
+        await settle();
+        console.log('画布外松键、菜单时序、取消及普通控件菜单通过');
         const rest=await canvas.screenshot();
         for(const mode of ['阅览模式','游戏模式','物理模式']){
             await page.getByRole('radio',{name:mode}).check();
@@ -62,11 +102,11 @@ await withPreview(async(_call,url)=>{
                 await fit.click();
                 await settle();
                 const original=await direction();
-                await drag('left',modifier,modifier==='Shift'?.09:.5);
-                assert.deepEqual(await direction(),original,mode+' 左键意外旋转 '+modifier);
-                if(mode==='阅览模式')assert(!rest.equals(await canvas.screenshot()),'左键未平移');
-                await drag('right',modifier);
-                assert.notDeepEqual(await direction(),original,mode+' 右键未旋转 '+modifier);
+                await drag('right',modifier,modifier==='Shift'?.09:.5);
+                assert.deepEqual(await direction(),original,mode+' 右键意外旋转 '+modifier);
+                if(mode==='阅览模式')assert(!rest.equals(await canvas.screenshot()),'右键未平移');
+                await drag('left',modifier);
+                assert.notDeepEqual(await direction(),original,mode+' 左键未旋转 '+modifier);
             }
             for(const name of ['X','Y','Z']){
                 const point=axis(name);

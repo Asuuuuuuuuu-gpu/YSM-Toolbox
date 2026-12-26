@@ -2,7 +2,7 @@ import type {Feedback} from './feedback';
 import {Euler,Matrix4,Quaternion,Vector3} from 'three';
 import type {Surroundings} from './gameplay';
 import type {EntityLink} from './world';
-import type {Bone,ModelFunctions} from './types';
+import type {Bone,ModelFunctions,Target} from './types';
 import type {BonePose} from './layers';
 import {parentBone} from './boneHierarchy.ts';
 
@@ -16,6 +16,8 @@ export interface Equipment {
 }
 export const emptyEquipment:Equipment={items:{},action:'hold',hand:'mainhand'};
 export interface Host {
+    target?:Target;
+    effectTime?:number;
     historicalInstructions?:boolean;
     feedback?:Feedback;
     targetId?:string;

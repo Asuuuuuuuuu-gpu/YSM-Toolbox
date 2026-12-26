@@ -6,8 +6,7 @@ import java.io.IOException;
 /** Emit the new ModelData field independently of the snap2 writer. */
 public final class PhysicsTestPayload {
     public static byte[] model(PhysicsCompiler.Request input) throws IOException {
-        var parsed = PhysicsRawParser.parse(input.json(), PhysicsCompiler.bindPose(input));
-        var bytes = parsed.definition().toByteArray();
+        var bytes = PhysicsCompiler.encode(input);
         var out = new ByteArrayOutputStream();
         out.write(10); // empty geo_models map entry to exercise skipping
         out.write(0);

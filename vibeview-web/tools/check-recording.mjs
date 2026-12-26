@@ -237,8 +237,8 @@ await withPreview(async(_call,url)=>{
                 assert(await page.locator('.record-hud').isVisible());
                 await page.keyboard.up('Space');
             }
-            await page.mouse.move(300,300);await page.mouse.down({button:'right'});await page.mouse.move(460,325,{steps:8});
-            await page.mouse.up({button:'right'});await settle();
+            await page.mouse.move(300,300);await page.mouse.down({button:'left'});await page.mouse.move(460,325,{steps:8});
+            await page.mouse.up({button:'left'});await settle();
             await screen('live-'+mode);
             await press('F8');const n=await ready();assert(n>1);
             await click('放弃');await click('确认放弃');await protects(false);

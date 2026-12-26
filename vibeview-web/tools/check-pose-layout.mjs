@@ -45,7 +45,7 @@ await withPreview(async(_call,url)=>{
         async function checkIsolation(){
             const tree=pose.locator('.pose-tree');
             const {x,y}=await ankle();
-            if(touch)await page.touchscreen.tap(x,y);else await page.mouse.click(x,y);
+            if(touch)await page.touchscreen.tap(x,y);else await page.mouse.click(x,y,{button:'right'});
             await field('侧摆').waitFor();
             const reaches=async()=>pose.locator('.pose-isolate button').evaluateAll(items=>items.map(el=>{
                 const b=el.getBoundingClientRect();
@@ -129,12 +129,14 @@ await withPreview(async(_call,url)=>{
             await click('当前显示');
             await button('隐藏骨架 RightSideHair',pose).waitFor();
             await pose.locator('[data-key="RightSideHair"] .pose-extra').waitFor();
-            await click('隐藏模型 RightSideHair');
+            assert(await pose.getByLabel('部件含子组').isChecked());
+            assert(!await pose.getByLabel('骨架含子组').isChecked());
+            await pose.locator('[data-key="RightSideHair"] button[data-channel=model]').click();
             await click('恢复预设');
             assert.equal(await pose.locator('[data-key="RightSideHair"]').count(),0);
             await click('定位骨骼搜索');
             await field('搜索骨骼').fill('RightSideHair');
-            await button('显示模型 RightSideHair',pose).waitFor();
+            assert.equal(await pose.locator('[data-key="RightSideHair"] button[data-channel=model]').getAttribute('aria-pressed'),'false');
             await click('选择 RightSideHair',pose);
             await button('隐藏骨架 RightSideHair',pose).waitFor();
             await click('全部显示');
@@ -194,16 +196,16 @@ await withPreview(async(_call,url)=>{
                 await field('搜索骨骼').fill('xxnohitsxx');
                 assert.equal(await pose.locator('.pose-row').count(),0);
                 const {x,y}=await ankle();
-                await page.mouse.move(x,y);await page.mouse.down();
-                await page.mouse.move(x+85,y,{steps:6});await page.mouse.up();await settle();
+                await page.mouse.move(x,y);await page.mouse.down({button:'right'});
+                await page.mouse.move(x+85,y,{steps:6});await page.mouse.up({button:'right'});await settle();
                 assert.equal(await field('搜索骨骼').inputValue(),'');
                 assert(Math.abs(+await field('侧摆').inputValue())>3);
                 await page.keyboard.press('Control+z');await settle();
                 assert.equal(+await field('侧摆').inputValue(),0,'Ctrl+Z must undo the drag after editing search');
                 // Number edits must finish before the next drag and never overwrite it on a later blur.
                 await field('侧摆').fill('7.4');
-                await page.mouse.move(x,y);await page.mouse.down();
-                await page.mouse.move(x+95,y,{steps:6});await page.mouse.up();await settle();
+                await page.mouse.move(x,y);await page.mouse.down({button:'right'});
+                await page.mouse.move(x+95,y,{steps:6});await page.mouse.up({button:'right'});await settle();
                 const dragged=+await field('侧摆').inputValue();
                 assert(dragged<0,'drag should win over a pending numeric edit');
                 await click('显示骨骼名',pose);
@@ -237,8 +239,8 @@ await withPreview(async(_call,url)=>{
                 await click('切换 IK',pose);
                 await hit(field('取消角度锁定'));
                 const start=await ankle();
-                await page.mouse.move(start.x,start.y);await page.mouse.down();
-                await page.mouse.move(start.x+94,start.y-10,{steps:5});await page.mouse.up();await settle();
+                await page.mouse.move(start.x,start.y);await page.mouse.down({button:'right'});
+                await page.mouse.move(start.x+94,start.y-10,{steps:5});await page.mouse.up({button:'right'});await settle();
                 const free=await ankle();
                 await hit(field('人体限角'));await settle();
                 const actual=+await field('侧摆').inputValue(),limit=10*Math.sign(actual);

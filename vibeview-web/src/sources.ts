@@ -1,6 +1,7 @@
 import {scanGrant,type FileGrant} from './nativeFile.ts';
 import {useDocumentTree,modelAccept} from './platform.ts';
 import {refreshLibrary,evict,indexAsync,readEntry,type Entry} from './library.ts';
+import {modelTitle} from './modelLabel.ts';
 
 type Files=Map<string,File>;
 type Handle=FileSystemFileHandle|FileSystemDirectoryHandle;
@@ -130,6 +131,6 @@ export async function refreshedModel(entries:Entry[],path:string,signal:AbortSig
         const result=await readEntry(entry);
         signal.throwIfAborted();
         if('entries' in result)throw Error('压缩包已包含多个模型，请重新打开查看列表');
-        return {entry,bundle:result,title:result.name||entry.label};
+        return {entry,bundle:result,title:modelTitle(result.name,entry.label)};
     }finally{signal.removeEventListener('abort',cancel)}
 }

@@ -49,7 +49,7 @@ await withPreview(async(_,url)=>{
                 const r=svg.getBoundingClientRect(),l=svg.querySelector('[data-target="leftAnkle"] line');
                 return [r.x+Number(l.getAttribute('x2')),r.y+Number(l.getAttribute('y2'))];
             });
-            if(touch)await page.touchscreen.tap(x,y);else await page.mouse.click(x,y);
+            if(touch)await page.touchscreen.tap(x,y);else await page.mouse.click(x,y,{button:'right'});
             await settle();
             assert.equal(await selected(),'LeftLowerLeg');
         }

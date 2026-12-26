@@ -8,7 +8,7 @@ import java.util.List;
 
 /** One world per active player. Calls are serialized by PhysicsService. */
 final class JoltWorld implements AutoCloseable {
-    // Match PlayerPhysicsSession on experimental/jolt. The viewer also sends
+    // Match PlayerPhysicsSession. The viewer also sends
     // zero explicitly to reset after a seek, never to advance a paused pose.
     private static final float RESET_SECONDS = 5f / 20;
     private static final double JUMP_SQUARED = 16 * 16;
@@ -19,10 +19,14 @@ final class JoltWorld implements AutoCloseable {
     private static native int run(long handle, float[] frame, float[] result, boolean debug) throws IOException;
     private static native void destroy(long handle);
 
+    record Source(boolean initial, String quantity, Object value) {}
     record Info(String id, List<String> names, int[] dynamic, int bodies, int joints, int distances,
-                List<Integer> unanchored) {}
+                List<Integer> unanchored, List<Source> sources) {}
     final Info info;
     final float[] frame;
+    private final PhysicsCompiler.Parameters parameters;
+    private final float[] packet;
+    private final int attributesEnd;
     private final float[] output, debugOutput;
     private long handle;
     private boolean reset = true;
@@ -31,8 +35,18 @@ final class JoltWorld implements AutoCloseable {
 
     JoltWorld(String id, PhysicsCompiler.Asset asset) throws IOException {
         var dynamic = new int[asset.dynamic()];
-        info = new Info(id, asset.names(), dynamic, asset.bodies(), asset.joints(), asset.distances(), asset.unanchored());
-        frame = new float[5 + 14 * info.names.size()];
+        var sources = new java.util.ArrayList<Source>();
+        try {
+            for (var source : asset.sources())
+                sources.add(new Source(source.initial(), source.quantity(), PreviewExpression.read(source.program())));
+        } catch (Exception ex) {
+            throw new IOException("物理表达式无法读取", ex);
+        }
+        info = new Info(id, asset.names(), dynamic, asset.bodies(), asset.joints(), asset.distances(), asset.unanchored(), sources);
+        attributesEnd = 5 + 14 * info.names.size();
+        parameters = asset.parameters();
+        frame = new float[attributesEnd + parameters.inputs()];
+        packet = sources.isEmpty() ? frame : new float[attributesEnd + parameters.slots()];
         output = new float[7 * dynamic.length];
         debugOutput = new float[output.length + 11 * info.bodies];
         handle = create(asset.spec(), dynamic);
@@ -50,7 +64,8 @@ final class JoltWorld implements AutoCloseable {
         ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(frame);
         for (int i = 0; i < frame.length; i++) {
             if (!Float.isFinite(frame[i])) {
-                String source = i < 5 ? "" : " · " + info.names.get((i - 5) / 14);
+                String source = i < 5 ? "" : i < attributesEnd ? " · " + info.names.get((i - 5) / 14)
+                    : " · " + info.sources.get(i - attributesEnd).quantity();
                 throw new InvalidFrame("物理输入包含非有限数值" + source);
             }
         }
@@ -60,13 +75,19 @@ final class JoltWorld implements AutoCloseable {
             frame[0] = 0;
         boolean debug = frame[4] != 0;
         var result = debug ? debugOutput : output;
-        int error = run(handle, frame, result, debug);
+        if (packet != frame) {
+            System.arraycopy(frame, 0, packet, 0, attributesEnd);
+            if (!parameters.expand(frame, attributesEnd, packet, attributesEnd))
+                throw new InvalidFrame("物理参数超出有效范围");
+        }
+        int error = run(handle, packet, result, debug);
         if (error != 0) {
             int bone = (error & 0xfffff) - 1;
             String text = switch (error >>> 20) {
                 case 5 -> "不支持负缩放";
                 case 6 -> "缩放超出物理范围";
                 case 7 -> "此骨骼需要等比缩放";
+                case 10 -> "物理初始参数超出有效范围";
                 default -> "物理输入无效";
             };
             throw new InvalidFrame(text + (bone >= 0 && bone < info.names.size() ? " · " + info.names.get(bone) : ""));

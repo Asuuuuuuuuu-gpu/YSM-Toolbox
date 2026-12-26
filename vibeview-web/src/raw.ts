@@ -6,6 +6,8 @@ import {normalize} from './modelService.ts';
 import {decode,packed} from './archiveWorker.ts';
 import {modelJson} from './modelJson.ts';
 import {legacyManifest,renderTargets} from './sourceLayout.ts';
+import {emissivePath} from './effectConfig.ts';
+import {modelResources,updateOptions} from './effectResources.ts';
 import {formVariable,readWheel} from './wheel.ts';
 import {Vector3,Euler,MathUtils} from 'three';
 import type {AnimationController,Bone,Bundle,Clip,ControllerState,Cube,Frame,SoundFrame,Target,TimelineFrame,Tracks,Value,Vec} from './types';
@@ -253,13 +255,20 @@ export async function readFiles(files:Map<string,File>,archiveName?:string,signa
     const definitions=renderTargets(m.files);
     const skinsOf=(spec:Raw):any[]=>Array.isArray(spec.texture)?spec.texture:[spec.texture];
     const used=new Set<string>();
+    const resources=modelResources(get,used,warnings,signal);
     for(const {spec} of definitions)for(const item of skinsOf(spec)){
         const names=typeof item==='string'?[item]:Object.values(item??{});
         for(const path of names)if(typeof path==='string')used.add(path);
+        const uv=typeof item==='string'?item:item?.uv;
+        if(uv){
+            const glow=emissivePath(item,uv,originVersion,path=>members.has(path));
+            if(glow)used.add(glow);
+        }
     }
     for(const {id,spec,kind,matches} of definitions){
         signal?.throwIfAborted();
-        const target:Target={id,functions,kind,matches,originVersion,forceCulling:properties.all_cutout===true,
+        const target:Target={id,functions,kind,matches,originVersion,forceCulling:(properties.force_culling??properties.all_cutout)===true,
+            ...updateOptions(properties.individual_extra_player_update,properties.individual_shadow_player_update),
             textures:Object.create(null),geometry:Object.create(null),animations:Object.create(null)};
         if(id==='player' && spec.physics){
             try{
@@ -293,6 +302,7 @@ export async function readFiles(files:Map<string,File>,archiveName?:string,signa
             for(const [name,definition] of Object.entries<Raw>(definitions??{}))
                 controllers[name]=controller(definition,merge);
         }
+        if(Object.hasOwn(spec,'effects'))target.effects=await resources.effects(spec.effects,target);
         const skins=skinsOf(spec);
         for(const texture of skins){
             const name=typeof texture==='string'?texture:texture?.uv;
@@ -307,7 +317,10 @@ export async function readFiles(files:Map<string,File>,archiveName?:string,signa
             if(name){
                 // RawModelAssembler stores the single replacement texture under "default".
                 const key=kind!=='player' && skins.length===1?'default':texture?.name??name.split('/').pop().replace(/\.[^.]+$/,'');
-                target.textures[key]=await dataURL(get(name));
+                target.textures[key]=await resources.image(name,dataURL);
+                for(const pbr of [texture?.normal,texture?.specular])if(pbr&&members.has(pbr))await resources.image(pbr,dataURL);
+                const glow=emissivePath(texture,name,originVersion,path=>members.has(path));
+                if(glow)(target.emissive??=Object.create(null))[key]=await resources.image(glow);
             }
         }
         if(skins.some(t=>typeof t==='string'||t?.uv) && !Object.keys(target.textures).length)throw Error(warnings.at(-1)??'没有可用贴图');

@@ -38,7 +38,8 @@ final class PreviewExpression {
         "ysm:bone_glow", "ysm:bone_transparency", "ysm:relative_block_name_any", "ysm:has_any_curios",
         "ysm:has_any_curios_with_all_tags", "ysm:has_any_curios_with_any_tag", "query:relative_block_has_any_tag",
         "query:relative_block_has_all_tags", "query:biome_has_any_tag", "query:biome_has_all_tags", "query:debug_output",
-        "ctrl:ride", "query:debug_output_append");
+        "ctrl:ride", "query:debug_output_append", "ysm:fx_pulse", "ysm:camera_fx", "ysm:camera_pulse",
+        "ysm:bone_bloom", "ysm:bone_distortion");
 
     static Object read(ProgramProto program) throws Exception {
         return read(program, false, false);

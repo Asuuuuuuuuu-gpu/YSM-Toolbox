@@ -1,6 +1,13 @@
 * text=auto eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
+# Match the upstream license bytes used by the Windows build and its verification.
+physics/licenses/JoltPhysics.txt text eol=crlf
+physics/licenses/YesSteveModel.txt text eol=crlf
+physics/licenses/YesSteveModel-NOTICE.txt text eol=crlf
+physics/licenses/YesSteveModel-Native.txt text eol=crlf
+physics/licenses/yalantinglibs.txt text eol=crlf
+physics/licenses/yalantinglibs-NOTICE.txt text eol=crlf
 *.jar binary
 *.png binary
 *.ico binary

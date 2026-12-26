@@ -5,11 +5,13 @@ import {SoundPanel} from './SoundPanel';
 import {DiagnosticsPanel} from './DiagnosticsPanel';
 import {CadencePanel,type ObserveFrame} from './CadencePanel';
 import {AnimationPanel} from './AnimationPanel';
+import {PartVisibilityPanel} from './PartVisibilityPanel';
 import {PosePanel,PoseFooter} from './PosePanel';
 import type {PoseEditor} from './poseEditor';
 import {poseKey,type PosePreset} from './poseSettings';
 import type {CustomLayer} from './layerSettings';
 import {EffectsPanel} from './EffectsPanel';
+import {VisualEffectsPanel} from './VisualEffectsPanel';
 import {WorldPanel} from './WorldPanel';
 import type {Surroundings} from './gameplay';
 import {hasPlaybackScripts} from './expression';
@@ -42,6 +44,7 @@ import {Backdrop} from './Backdrop';
 import type {Bundle,Target} from './types';
 
 type Mode=keyof typeof modes;
+const emptyHidden:ReadonlySet<string>=new Set();
 
 function displayNumber(value:number,precision:number){
     return (Math.abs(value)<.5*10**-precision?0:value).toFixed(precision);
@@ -92,6 +95,7 @@ export function Viewer({bundle,active,reportMode,sourceName,origin,navigate,mode
     const [contrast,setContrast]=useState(false);
     const [wide,setWide]=useState(false);
     const [editor,setEditor]=useState<PoseEditor>();
+    const [hiddenByPart,setHiddenByPart]=useState<Record<string,ReadonlySet<string>>>({});
     const poseDefaults=useRef({ik:false,labels:false});
     // The viewport consumes every sample. Inspector snapshots can update at
     // a lower rate without delaying input, control transitions or sound cues.
@@ -115,14 +119,35 @@ export function Viewer({bundle,active,reportMode,sourceName,origin,navigate,mode
         return ()=>reportMode(undefined);
     },[active,activeMode,reportMode]);
     const drag=dragBindings(bindings,activeMode);
-    const gesture=[drag.pan&&keyLabel(drag.pan)+(editor?'摆姿或平移':motion?'抓取':'平移'),drag.orbit&&keyLabel(drag.orbit)+'旋转','滚轮缩放'].filter(Boolean).join(' · ');
+    const gesture=[drag.orbit&&keyLabel(drag.orbit)+'旋转',drag.pan&&keyLabel(drag.pan)+(editor?'摆姿或平移':motion?'抓取':'平移'),'滚轮缩放'].filter(Boolean).join(' · ');
     const current=state.target;
     const {notice,feedback}=useFeedback(active&&!suspended&&!configuring&&!liveTake,
         JSON.stringify([refresh.revision,current?.id,geo,activeMode]),exporting);
+    const effectNotice=useRef(notice);
+    effectNotice.current=notice;
+    const effectsReady=useRef(false);
     useLayoutEffect(()=>setExporting(false),[active,bundle]);
     const player=simulating && current?.id==='player' && geo===geometryKey(current);
     const yaw=values.get('ysm.head_yaw')??0,pitch=values.get('ysm.head_pitch')??0;
     const presetKey=JSON.stringify([modelPath,current?.id]);
+    const partKey=JSON.stringify([current?.id,geo]);
+    const hiddenParts=hiddenByPart[partKey]??emptyHidden;
+    const editorRef=useRef(editor);
+    editorRef.current=editor;
+    const partKeyRef=useRef(partKey);
+    partKeyRef.current=partKey;
+    const updateHidden=useCallback((key:string,next:ReadonlySet<string>)=>{
+        setHiddenByPart(prev=>{
+            if(!next.size){
+                if(!prev[key]?.size)return prev;
+                const copy={...prev};
+                delete copy[key];
+                return copy;
+            }
+            return {...prev,[key]:new Set(next)};
+        });
+    },[]);
+    const changeParts=useCallback((next:ReadonlySet<string>)=>updateHidden(partKey,next),[partKey,updateHidden]);
     const bones=current?.geometry[geo],texture=current?.textures[skin],clip=current?.animations[action];
     const activeClips=useMemo(()=>layers.map(layer=>layer.clip),[layers]);
     const mainLayers=layers.filter(layer=>layer.role==='main');
@@ -141,7 +166,7 @@ export function Viewer({bundle,active,reportMode,sourceName,origin,navigate,mode
     const travel=mode==='game' && current?.id==='player'?state.travel.offset:undefined;
     const moving=travel && (state.driver.jumped!==undefined || state.travel.tether!==rest || state.velocity.some(Boolean));
     const canPlay=!!motion || (simulating && (state.follow || state.look!==centerLook)) || state.driver.manual || !!moving || (!!physics && !physics.error) || layers.length>0 || controllers.size>0
-        || (simulating && hasPlaybackScripts(current?.functions));
+        || !!state.effectFrame || (simulating && hasPlaybackScripts(current?.functions));
     const poseTime=mainLayers[0]?.controller?mainTime:time;
     const visibleActions=mainLayers.filter(layer=>visible(layer,poseTime,values)).map(layer=>layer.key);
     const mainController=(current?.kind??'player')+'.main';
@@ -155,7 +180,7 @@ export function Viewer({bundle,active,reportMode,sourceName,origin,navigate,mode
     function switchMode(next:Mode){
         if(next==='pose'){
             if(!view.current || !bones?.length || editor)return;
-            const edit=view.current.freezePose();
+            const edit=view.current.freezePose(hiddenParts);
             const preset=settings.posePresets[rigKey(edit)];
             if(preset){
                 edit.setRigMapping(preset.mapping);
@@ -169,6 +194,7 @@ export function Viewer({bundle,active,reportMode,sourceName,origin,navigate,mode
             return;
         }
         if(editor){
+            updateHidden(partKey,editor.hidden.model);
             poseDefaults.current={ik:editor.ik,labels:editor.labels};
             setEditor(undefined);
             if(mode===next)return;
@@ -183,6 +209,10 @@ export function Viewer({bundle,active,reportMode,sourceName,origin,navigate,mode
         dispatch({type:'physics'});
     }
     function selectTarget(t:Target){
+        if(editor){
+            updateHidden(partKey,editor.hidden.model);
+            setEditor(undefined);
+        }
         poseDefaults.current={ik:false,labels:false};
         setGeo(geometryKey(t));setSkin(skinKey(t,bundle.defaultTexture));
         dispatch({type:'target',target:t,custom:savedLayers(t)});
@@ -191,7 +221,26 @@ export function Viewer({bundle,active,reportMode,sourceName,origin,navigate,mode
     useLayoutEffect(()=>{
         if(loaded.current===bundle)return;
         loaded.current=bundle;
+        const activeEditor=editorRef.current;
+        const activeKey=partKeyRef.current;
         setEditor(undefined);
+        setHiddenByPart(prev=>{
+            const source=activeEditor?{...prev,[activeKey]:new Set(activeEditor.hidden.model)}:prev;
+            const next:Record<string,ReadonlySet<string>>={};
+            for(const [key,set] of Object.entries(source)){
+                if(!set.size)continue;
+                let tid:string|undefined,g:string|undefined;
+                try{[tid,g]=JSON.parse(key)}catch{continue}
+                const matched=bundle.targets.find(t=>t.id===tid);
+                const nextBones=g?matched?.geometry[g]:undefined;
+                if(!nextBones?.length)continue;
+                const valid=new Set(nextBones.map(b=>b.name));
+                const kept=new Set<string>();
+                for(const name of set)if(valid.has(name))kept.add(name);
+                if(kept.size)next[key]=kept;
+            }
+            return next;
+        });
         const target=bundle.targets.find(t=>t.id===current?.id)??initialTarget(bundle);
         if(view.current)camera.current=view.current.cameraState();
         setGeo(prev=>Object.hasOwn(target.geometry,prev)?prev:geometryKey(target));
@@ -222,10 +271,29 @@ export function Viewer({bundle,active,reportMode,sourceName,origin,navigate,mode
     useEffect(()=>{
         if(bones)try{view.current?.setGeometry(bones,cull)}catch(e){setStatus('几何读取失败：'+e)}
     },[active,contextKey,bones,cull]);
+    useEffect(()=>{view.current?.setHiddenParts(hiddenParts)},[active,contextKey,bones,hiddenParts]);
+    useEffect(()=>{
+        const viewport=view.current;
+        effectsReady.current=false;
+        if(!viewport||!active||!current)return;
+        let cancelled=false;
+        const warn=(message:string)=>{if(!cancelled)effectNotice.current('warning',message)};
+        viewport.setEffects(current,geo,skin,warn).then(()=>{
+            if(cancelled)return;
+            effectsReady.current=true;
+            const latest=live.current;
+            viewport.setEffectFrame(latest.effectsOff?undefined:latest.effectFrame);
+        }).catch(reason=>warn(reason instanceof Error?reason.message:'特效加载失败'));
+        return ()=>{cancelled=true};
+    },[active,contextKey,current,geo,skin]);
     useEffect(()=>{view.current?.editPose(editor)},[active,contextKey,editor,bones]);
     useEffect(()=>{
         setJolt({error:physics?.error});
-        if(active && bones && physics && !physics.error)return view.current?.startJolt(physics,setJolt,mode==='game');
+        if(active && bones && physics && !physics.error)return view.current?.startJolt(physics,setJolt,mode==='game',(frame,change)=>{
+            if(live.current.feedback!==frame.feedback)return;
+            live.current={...live.current,...change};
+            if(!live.current.session.playing)publish(live.current);
+        });
     },[active,contextKey,bones,physics,mode,restart]);
     useEffect(()=>{view.current?.showGrid(grid)},[active,contextKey,grid]);
     useEffect(()=>{view.current?.setVanillaLighting(vanillaLighting)},[active,contextKey,vanillaLighting]);
@@ -240,22 +308,27 @@ export function Viewer({bundle,active,reportMode,sourceName,origin,navigate,mode
         const prone=!!travel && (driver.medium==='crawl'||driver.medium==='glide'||driver.medium==='water');
         const bodyYaw=values.get('query.body_y_rotation');
         viewport.applyEffects(frame.feedback.tints,mode==='game'?light:15);
+        if(effectsReady.current)viewport.setEffectFrame(frame.effectsOff?undefined:frame.effectFrame);
         viewport.setMotion(frame.motion,travel,prone);
         viewport.poseFrame(frame.pose,session.age,simulating?worldToModel(frame.position,bodyYaw):undefined,
-            player?{yaw:values.get('ysm.head_yaw')??0,pitch:values.get('ysm.head_pitch')??0}:undefined);
+            player?{yaw:values.get('ysm.head_yaw')??0,pitch:values.get('ysm.head_pitch')??0}:undefined,frame);
         viewport.showMovement(session.age,!editor && player && mode==='game' && session.playing && speedLines?
             worldToModel(frame.velocity,bodyYaw):undefined);
         presented.current=frame;
     },[mode,simulating,player,light,speedLines,editor]);
-    useEffect(()=>{presented.current=undefined},[active,contextKey,bones,present,restart]);
+    useEffect(()=>{presented.current=undefined},[active,contextKey,bones,present,physics,restart]);
     useEffect(()=>{
         // A delayed React commit must never rewind the solver to an older pose.
         if(active && presented.current!==live.current)present(live.current);
     },[active,contextKey,state,present,bones,restart]);
     useEffect(()=>{view.current?.refitIfAutomatic()},[mode]);
-    useEffect(()=>{if(!bones||!view.current)return;
-        view.current.fit();
-        if(camera.current){view.current.restoreCamera(camera.current);camera.current=undefined}},[active,contextKey,bones]);
+    useEffect(()=>{
+        if(!bones||!view.current)return;
+        if(camera.current){
+            view.current.restoreCamera(camera.current);
+            camera.current=undefined;
+        }else view.current.fit('model');
+    },[active,contextKey,bones]);
     // Game clips can change on any input tick. Keep a single animation clock
     // across those changes so takeoff and landing don't each lose a frame.
     const manualDuration=simulating?0:duration;
@@ -277,7 +350,7 @@ export function Viewer({bundle,active,reportMode,sourceName,origin,navigate,mode
             const atEnd=frame.duration>0 && frame.session.time===frame.duration && previous.session.time!==frame.duration;
             if(remaining<=0 || atEnd || !frame.session.playing || frame.session.action!==previous.session.action ||
                 frame.session.scene!==previous.session.scene || frame.feedback.sounds.length){
-                publish(frame);
+                publish(live.current);
                 remaining=1/24;
             }
         });
@@ -349,8 +422,10 @@ export function Viewer({bundle,active,reportMode,sourceName,origin,navigate,mode
                 disabled={refresh.refreshing||!!studio||!current} onClick={()=>{
                     const viewport=view.current;
                     if(!current||!viewport)return;
+                    const hidden=editor?new Set(editor.hidden.model):new Set(hiddenParts);
                     setStudio({source:snapshot(viewport,bundle.name||sourceName),detail:{view:viewport,target:current,
-                        geometry:geo,skin,runtime:live.current,light:mode==='game'?light:15,cull,pose:!!editor}});
+                        geometry:geo,skin,runtime:live.current,light:mode==='game'?light:15,cull,pose:!!editor,
+                        hiddenParts:hidden.size?hidden:undefined}});
                 }}><Icon name="record"/></button>
             <button type="button" title={hint('高清截图',bindings.capture)} aria-label="高清截图" aria-keyshortcuts={ariaKey(bindings.capture)}
                 aria-haspopup="dialog" disabled={refresh.refreshing||!!studio} onClick={screenshot}><Icon name="camera"/></button>
@@ -392,7 +467,7 @@ export function Viewer({bundle,active,reportMode,sourceName,origin,navigate,mode
             <label className="check" title="模拟 Minecraft 原版实体的双向光照，只影响模型预览">
                 <input type="checkbox" checked={vanillaLighting} onChange={e=>changeLighting(e.target.checked)}/>启用原版光照
             </label>
-            <label className="check" title={current?.forceCulling?'模型已声明 all_cutout，强制剔除完整方块的背面':
+            <label className="check" title={current?.forceCulling?'模型已声明 force_culling（旧名 all_cutout），强制剔除完整方块的背面':
                 '默认自动剔除不透明方块背面。勾选后，含透明贴图的完整方块也会剔除背面。仅影响预览。'}>
                 <input type="checkbox" checked={cull} disabled={!!current?.forceCulling}
                     onChange={e=>setForceCulling(e.target.checked)}/>强制面剔除
@@ -425,7 +500,8 @@ export function Viewer({bundle,active,reportMode,sourceName,origin,navigate,mode
         {mode==='viewer'&&<><label>动画点播<select disabled={!current} value={action}
             onChange={e=>dispatch({type:'manual',action:e.target.value,clip:current?.animations[e.target.value]})}>
             <option value="">静态姿势</option>{actionOptions}</select></label>
-            {current&&<p className="stats">{actionOptions.length} 个动作{parallelCount>0 && ` · 同步 ${parallelCount} 个并行动作`}</p>}</>}
+            {current&&<p className="stats">{actionOptions.length} 个动作{parallelCount>0 && ` · 同步 ${parallelCount} 个并行动作`}</p>}
+            {current&&state.effectFrame&&<VisualEffectsPanel key={current.id} target={current} state={state} dispatch={dispatch}/>}</>}
         {physics&&<section className="jolt-panel">
             <div className="jolt-title"><strong>Jolt · YSM 3.0</strong>
                 {jolt.world&&<label className="check"><input type="checkbox" checked={wire}
@@ -434,7 +510,8 @@ export function Viewer({bundle,active,reportMode,sourceName,origin,navigate,mode
                 {!physics.error&&<button onClick={()=>setRestart(i=>i+1)}>重新启动物理</button>}</>:
              jolt.world?<><p>{(!!physics.chains || !!physics.colliders)&&<>{physics.chains} 条链 · {physics.colliders} 个碰撞体<br/></>}
                 {jolt.world.dynamic.length} 根动态骨骼 · {jolt.world.bodies} 个刚体 · {jolt.world.joints} 个关节
-                {!!jolt.world.distances&&<> · {jolt.world.distances} 个距离约束</>}</p>
+                {!!jolt.world.distances&&<> · {jolt.world.distances} 个距离约束</>}
+                {!!jolt.world.sources?.length&&<> · {jolt.world.sources.length} 个表达式参数</>}</p>
                 {wire&&<p className="jolt-key"><i style={{background:shapeColors[0]}}/>跟随骨骼<i style={{background:shapeColors[1]}}/>动态刚体</p>}
                 <div className="jolt-angle">最大偏转 <span>{jolt.bone}</span><output>{displayNumber(jolt.angle??0,1)}°</output></div>
                 {!!jolt.world.unanchored.length&&<p>有 {jolt.world.unanchored.length} 个未锚定的刚体</p>}</>:
@@ -470,25 +547,28 @@ export function Viewer({bundle,active,reportMode,sourceName,origin,navigate,mode
         {mode==='game'&&<WorldPanel key={'world-'+current?.id} kind={current?.kind} world={state.game.world} change={changeWorld}/>}
         {mode==='game'&&<label>预览光照 · {light}<input type="range" min={0} max={15} value={light} onChange={e=>setLight(Number(e.target.value))}/></label>}
         </section>
+        {bones&&bones.length>0&&<PartVisibilityPanel key={partKey} bones={bones} hidden={hiddenParts}
+            onChange={changeParts}/>}
         {current&&<AnimationPanel key={presetKey} state={state} target={current} dispatch={dispatch}
             saved={savedLayers(current)} save={items=>storeLayers(presetKey,items)}/>}
         {current&&<CadencePanel key={JSON.stringify([current.id,refresh.revision,geo,mode,restart])} state={state}
             bones={bones} jolt={jolt} running={playing&&canPlay&&!editor&&!configuring&&!suspended&&!wide} observe={observe}/>}
         {current&&<DiagnosticsPanel key={'diag-'+current.id+'-'+refresh.revision} target={current} state={state}/>}
-        {current&&<VariablePanel key={current.id+'-'+refresh.revision} target={current} clips={activeClips} wheel={current.id==='player'?bundle.wheel:undefined}
+        {current&&<VariablePanel key={current.id+'-'+refresh.revision} target={current} clips={activeClips} sources={physics?jolt.world?.sources:undefined}
+            wheel={current.id==='player'?bundle.wheel:undefined}
             preset={presets[presetKey]} save={values=>storePreset(presetKey,values)} restore={values=>dispatch({type:'preset',values})} scene={simulating?session.scene:null}
             values={values} overrides={overrides} variables={variables} controllers={controllers} onEdit={editVariable}/>}
       </aside></div>
       {editor?<PoseFooter editor={editor} leave={()=>switchMode(mode)} recording={liveTake}/>:motion?<footer className="motion-readout">
         <button className="accent" title={hint('重置物理',bindings.reset)} onClick={resetMotion}>重置物理</button>
         {['X','Y','Z'].map((axis,i)=><div key={axis}>{axis} 轴速度 <output aria-live="off">{displayNumber(state.velocity[i],2)}</output> 格/秒</div>)}
-      </footer>:<footer><button title={hint(playing?'暂停':'播放',bindings.play)} disabled={!canPlay} onClick={()=>dispatch({type:'toggle',duration})}><Icon name={playing?'pause':'play'}/>{playing?'暂停':'播放'}</button>
+      </footer>:<footer className="playback-dock"><button title={hint(playing?'暂停':'播放',bindings.play)} disabled={!canPlay} onClick={()=>dispatch({type:'toggle',duration})}><Icon name={playing?'pause':'play'}/>{playing?'暂停':'播放'}</button>
         <output>{time.toFixed(2)}{duration>0?' / '+duration.toFixed(2):''} s</output>
         <input aria-label="时间轴" type="range" min="0" max={seekLimit||1} step=".001" value={Math.min(time,seekLimit)} disabled={!seekLimit}
             style={{backgroundSize:(seekLimit?Math.min(1,time/seekLimit)*100:0)+'% 3px'}}
             onChange={e=>dispatch({type:'seek',time:Number(e.target.value)})}/>
         <select aria-label="播放速度" value={speed} onChange={e=>dispatch({type:'speed',speed:+e.target.value})}>{[.1,.25,.5,1,1.5,2].map(v=><option key={v} value={v}>{v}×</option>)}</select>
-        <label className="check"><input type="checkbox" checked={loop} disabled={!duration||!clip||simulating} onChange={e=>dispatch({type:'loop',loop:e.target.checked})}/>循环</label>
+        <label className="check"><input type="checkbox" checked={loop} disabled={!duration||(!clip&&!state.effectFrame)||!!state.soloEffect||simulating} onChange={e=>dispatch({type:'loop',loop:e.target.checked})}/>循环</label>
       </footer>}
       {recording&&<CardRecorder bundle={bundle} initialLighting={vanillaLighting} close={()=>setRecording(false)}/>}
       {capture&&<CaptureDialog source={capture} close={()=>setCapture(undefined)}/>}

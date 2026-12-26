@@ -182,9 +182,10 @@ public final class ModelExportCheck {
     }
 
     private static void physicsRoundTrip() throws Exception {
-        var split = ProtoSource.newInstance(new byte[]{34, 2, 10, 0, 26, 0, 34, 2, 18, 0});
-        if (!Arrays.equals(PhysicsSource.readCompiled(split), new byte[]{10, 0, 18, 0})
+        var split = ProtoSource.newInstance(new byte[]{34, 2, 10, 0, 26, 0, 34, 4, 18, 2, 16, 0});
+        if (!Arrays.equals(PhysicsSource.readCompiled(split), new byte[]{10, 0, 18, 2, 16, 0})
             || split.getTotalBytesRead() != 0) throw new AssertionError("Physics message merge");
+        physicsMap();
         var huge = ProtoSource.newInstance(new byte[]{34, (byte) 129, (byte) 128, (byte) 128, 5});
         if (PhysicsSource.fromModel(huge).error() == null || huge.getTotalBytesRead() != 0)
             throw new AssertionError("Physics field size limit");
@@ -203,6 +204,32 @@ public final class ModelExportCheck {
             }
         }
         System.out.println("MXC physics: source hash, bind pose, preview, missing / invalid input OK");
+    }
+
+    private static void physicsMap() throws Exception {
+        byte[] body = {18, 2, 16, 1};
+        // Public map entry, built independently of the production writer.
+        byte[] entry = {34, 12, 10, 4, 'm', 'a', 'i', 'n', 18, 4, 18, 2, 16, 1};
+        for (var payload : new byte[][]{entry, {34, 4, 18, 2, 16, 1}}) {
+            var input = ProtoSource.newInstance(payload);
+            if (!Arrays.equals(body, PhysicsSource.readCompiled(input)) || input.getTotalBytesRead() != 0)
+                throw new AssertionError("Public and legacy physics must yield the same body");
+            if (PhysicsSource.fromModel(input, false).error() == null)
+                throw new AssertionError("Physics outside player");
+        }
+        if (PhysicsSource.fromModel(ProtoSource.newInstance(new byte[]{26, 0}), false) != null)
+            throw new AssertionError("Unexpected physics on an ordinary non-player target");
+        byte[] other = entry.clone();
+        other[4] = 'z';
+        var both = new ByteArrayOutputStream();
+        both.writeBytes(entry);
+        both.writeBytes(other);
+        for (var invalid : new byte[][]{other, both.toByteArray(), {34, 6, 10, 4, 'm', 'a', 'i', 'n'},
+                {34, 6, 18, 4, 18, 2, 16, 1}}) {
+            var input = ProtoSource.newInstance(invalid);
+            if (PhysicsSource.fromModel(input).error() == null || input.getTotalBytesRead() != 0)
+                throw new AssertionError("Expected a recoverable physics diagnostic");
+        }
     }
 
     private static String physicsFixture(String raw, boolean author) throws Exception {
@@ -251,6 +278,7 @@ public final class ModelExportCheck {
                     continue;
                 }
                 if (embedded == null || embedded.compiled() == null) throw new AssertionError("No player physics");
+                requireMainEntry(input, Base64.getDecoder().decode(embedded.compiled()));
                 var player = PreviewBundle.target("player", false, Map.of(), model);
                 var bones = player.geometry().get("main").stream().map(b ->
                     new PhysicsCompiler.Bone(b.name(), b.parent(), b.pivot(), b.rotation())).toList();
@@ -259,6 +287,27 @@ public final class ModelExportCheck {
             if (request == null) throw new AssertionError("No player");
             return request;
         }
+    }
+
+    private static void requireMainEntry(ProtoSource input, byte[] physics) throws IOException {
+        int entries = 0;
+        for (int tag; (tag = input.readTag()) != 0;) {
+            if (tag != 34) {
+                if (!input.skipField(tag)) throw new AssertionError("Truncated ModelData");
+                continue;
+            }
+            int limit = input.pushLimit(input.readRawVarint32());
+            if (input.readTag() != 10 || !"main".equals(input.readString()) || input.readTag() != 18
+                    || input.readRawVarint32() != physics.length)
+                throw new AssertionError("Missing ModelData.physics[main]");
+            byte[] value = new byte[physics.length];
+            input.readRawBytes(value, 0, value.length);
+            if (!Arrays.equals(value, physics) || input.readTag() != 0)
+                throw new AssertionError("Wrong physics entry payload");
+            input.popLimit(limit);
+            entries++;
+        }
+        if (entries != 1) throw new AssertionError("Expected a single physics map entry");
     }
 
     private static PhysicsCompiler.Asset requireEquivalent(PhysicsCompiler.Request original,

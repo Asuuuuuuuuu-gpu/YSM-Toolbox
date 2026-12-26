@@ -18,7 +18,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_vibeview_core_JoltWorld_create(
         if (env->ExceptionCheck()) return 0;
         const auto count = env->GetArrayLength(indices);
         auto session = Session::open(payload, count);
-        const auto slots = session->asset->DynamicBoneIndices();
+        const auto slots = session->dynamic();
         std::vector<jint> order(slots.begin(), slots.end());
         if (count) env->SetIntArrayRegion(indices, 0, count, order.data());
         if (env->ExceptionCheck()) return 0;

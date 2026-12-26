@@ -53,6 +53,7 @@ export function release(grant?:FileGrant){
 }
 export interface Preferences {
     bindings:Bindings;
+    pointerLayout:number;
     preview:PreviewSettings;
     capture:CaptureSettings;
     wheelScale:number;
@@ -63,8 +64,12 @@ export interface Preferences {
     animationLayers:LayerPresets;
     posePresets:PosePresets;
 }
+const currentPointerLayout=2;
 export const defaultSettings:Preferences={theme:'day',pageSize:defaultPageSize,order:'path',recent:[],presets:{},vanillaLighting:false,
+    pointerLayout:currentPointerLayout,
     preview:defaultPreview,capture:defaultCapture,bindings:defaults,wheelScale:1,reverseWheel:false,animationLayers:{},posePresets:{}};
+const pointerGroups=[['pan','orbit','zoom'],['gamePan','gameOrbit','gameZoom'],
+    ['grab','physicsOrbit','physicsZoom'],['poseDrag','poseOrbit','poseZoom']] as const;
 export function preferences(raw:(Partial<Preferences>&{libraryLayout?:number})|undefined):Preferences{
     const recent=Array.isArray(raw?.recent)?raw.recent.filter(s=>typeof s==='string').slice(0,10):[];
     const presets:Preferences['presets']=Object.create(null);
@@ -75,8 +80,25 @@ export function preferences(raw:(Partial<Preferences>&{libraryLayout?:number})|u
     const saved=raw?.pageSize;
     const legacyDefault=saved===8 && !raw?.libraryLayout;
     const pageSize=saved!==undefined && pageSizes.includes(saved) && !legacyDefault?saved:defaultPageSize;
+    const layout=typeof raw?.pointerLayout==='number'&&Number.isFinite(raw.pointerLayout)?raw.pointerLayout:0;
+    let rawBindings=raw?.bindings;
+    if(layout<currentPointerLayout && rawBindings && typeof rawBindings==='object' && !Array.isArray(rawBindings)){
+        const migrated={...rawBindings};
+        for(const [panKey,orbitKey,zoomKey] of pointerGroups){
+            // Partial legacy settings inherit the old companion button, unless
+            // the saved button already occupies it. Keep custom triples intact.
+            if(migrated[panKey]===undefined && migrated[orbitKey]!=='Mouse0' && migrated[zoomKey]!=='Mouse0')migrated[panKey]='Mouse0';
+            if(migrated[orbitKey]===undefined && migrated[panKey]!=='Mouse2' && migrated[zoomKey]!=='Mouse2')migrated[orbitKey]='Mouse2';
+            if(migrated[panKey]==='Mouse0' && migrated[orbitKey]==='Mouse2'){
+                migrated[panKey]=defaults[panKey];
+                migrated[orbitKey]=defaults[orbitKey];
+            }
+        }
+        rawBindings=migrated;
+    }
     return {theme:raw?.theme==='night'?'night':'day',pageSize,vanillaLighting:raw?.vanillaLighting===true,
-        bindings:readBindings(raw?.bindings),preview:readPreview(raw?.preview),capture:readCapture(raw?.capture),reverseWheel:raw?.reverseWheel===true,
+        pointerLayout:Math.max(currentPointerLayout,layout),
+        bindings:readBindings(rawBindings),preview:readPreview(raw?.preview),capture:readCapture(raw?.capture),reverseWheel:raw?.reverseWheel===true,
         wheelScale:typeof raw?.wheelScale==='number'&&raw.wheelScale>=.25&&raw.wheelScale<=3?raw.wheelScale:1,
         animationLayers:Object.fromEntries(Object.entries(raw?.animationLayers??{}).slice(0,80).map(([k,v])=>[k,readCustom(v)])),
         posePresets:readPosePresets(raw?.posePresets),
@@ -100,7 +122,7 @@ export async function loadPreferences(){
     catch{return defaultSettings}
 }
 export async function savePreferences(settings:Preferences){
-    const stored={...settings,libraryLayout:2};
+    const stored={...settings,libraryLayout:2,pointerLayout:Math.max(currentPointerLayout,settings.pointerLayout??0)};
     if(desktop)await invoke('settings.set',stored);
     else localStorage.setItem('ysm-toolbox',JSON.stringify(stored));
 }

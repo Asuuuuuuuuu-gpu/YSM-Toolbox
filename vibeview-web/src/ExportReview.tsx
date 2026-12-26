@@ -56,6 +56,9 @@ export function LegacyReview({items,format}:{items:{model?:string;reason:string}
 const descriptions:Record<string,[string,string]>={
     physics:['新版物理 · Jolt','动态骨骼、碰撞体和关节不再参与物理模拟。'],
     physicsSize:['Jolt 物理配置超过 10 MiB','保留动画，移除整份物理配置。可改用源文件包保留原始配置。'],
+    effects:['模型特效','YSM v3 无法保存特效定义、着色器和特效贴图。请改用 MXC 或源文件包保留。'],
+    emissive:['发光贴图','YSM v3 不保存随皮肤切换的发光图。请改用 MXC 或源文件包保留。'],
+    individualUpdate:['独立动画更新','YSM v3 不保存屏幕小人或阴影的独立更新开关。请改用 MXC 或源文件包保留。'],
     identity:['自定义模型标识','将改用生成的哈希标识，重新导入时可能被识别为其他模型。'],
     geometry:['额外的玩家几何','将移除此几何入口，保留主模型和手臂。'],
     group:['不受支持或重名的动画组','将移除整个组，引用该组的动作可能无法播放。'],

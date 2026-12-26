@@ -24,7 +24,7 @@ $env:JAVA_HOME = 'C:\Program Files\Zulu\zulu-17'
 
 ## Jolt 物理预览
 
-`libs/ysm-jolt-physics.jar` 提供实验分支的物理解析、校验和规格编译。`native/toolbox-physics.dll` 通过独立 JNI 接口接收动画骨骼帧，和负责容器的 `native/ysm.dll` 分开加载。解析和求解均在本机完成。详见[物理模块说明](../physics/README.md)。
+`libs/ysm-jolt-physics.jar` 提供 Java 主线 `9f11443` 的物理解析、参数展开、校验和规格编译。`native/toolbox-physics.dll` 通过独立 JNI 接口接收动画骨骼帧，和负责容器的 `native/ysm.dll` 分开加载。解析和求解均在本机完成。详见[物理模块说明](../physics/README.md)。
 
 运行 `.\gradlew.bat checkJolt "-PphysicsSample=$physicsZip"` 可验证指定 ZIP 的固定轨迹，`$physicsZip` 为本机文件绝对路径。未提供时运行内置合成测试。
 

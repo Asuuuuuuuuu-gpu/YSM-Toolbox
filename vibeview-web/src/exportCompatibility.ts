@@ -2,7 +2,8 @@ import type {ExportFormat} from './exportModel.ts';
 import {canCompile,hasModelService} from './platform.ts';
 import type {ModelSource} from './types';
 
-const lossCodes=['physics','physicsSize','identity','animation','geometry','group','sound','audioFormat'] as const;
+const lossCodes=['physics','physicsSize','identity','animation','geometry','group','sound','audioFormat',
+    'effects','emissive','individualUpdate'] as const;
 export type LossCode=typeof lossCodes[number];
 export interface Loss {code:LossCode;path:string;name:string;field:string}
 export interface LossPlan {issues:Loss[];confirmation:string}

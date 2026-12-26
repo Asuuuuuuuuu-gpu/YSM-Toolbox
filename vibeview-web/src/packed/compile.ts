@@ -83,7 +83,7 @@ export function describe({manifest:{metadata:m},props:p,player}:Source,stats:Sta
         })),
         groups:list(p.extra_animation_classify).map(g=>({id:string(g.id),entries:entries(g.extra_animation)})),
         defaultTexture:nonempty(p.default_texture)?p.default_texture:stem(first),previewAnimation:string(p.preview_animation),
-        free:!!p.free,renderLayersFirst:!!p.render_layers_first,allCutout:!!p.all_cutout,disableRotation:!!p.disable_preview_rotation,
+        free:!!p.free,renderLayersFirst:!!p.render_layers_first,allCutout:!!(p.force_culling??p.all_cutout),disableRotation:!!p.disable_preview_rotation,
         guiNoLighting:!!p.gui_no_lighting,mergeMultiline:!!p.merge_multiline_expr,
         foreground:string(p.gui_foreground),background:string(p.gui_background),
     };

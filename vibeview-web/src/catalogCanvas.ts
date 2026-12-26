@@ -72,6 +72,7 @@ export async function createCardStudio(bundle:Bundle,source:CardSource,signal:Ab
         const [{back,front,warning}]=await Promise.all([cardLayers(bundle),view.texture(texture)]);
         signal.throwIfAborted();
         view.setGeometry(bones,source.target.forceCulling);
+        view.setBaseHidden(source.target);
         signal.addEventListener('abort',dispose,{once:true});
         function prepare(canvas:HTMLCanvasElement,scale:number,showArt:boolean,showName:boolean,lighting:boolean){
             view.setVanillaLighting(lighting);

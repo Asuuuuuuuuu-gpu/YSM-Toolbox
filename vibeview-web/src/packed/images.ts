@@ -66,12 +66,13 @@ function dimensions(bytes:Uint8Array){
     throw Error('图片不完整或编码不受支持，需要静态 PNG、JPEG、WebP 或 AVIF');
 }
 
-function valid(width:number,height:number){
-    if(!(width>0&&width<=4096&&height>0&&height<=4096))throw Error('贴图宽高需为 1 至 4096 像素');
+export function textureDimensions(width:number,height:number){
+    if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>16384||height>16384||
+        width*height>16_777_216)throw new RangeError('贴图单边需为 1 至 16384 像素，单张面积最多 16777216 像素');
 }
 export function imageInfo(bytes:Uint8Array):V3Image{
     const [encoding,width,height]=dimensions(bytes);
-    valid(width,height);
+    textureDimensions(width,height);
     return {bytes,width,height,encoding,frames:1};
 }
 
@@ -83,7 +84,7 @@ const crcTable=Uint32Array.from({length:256},(_,i)=>{
 // Pre-v23 textures are tightly packed RGBA8. Encode in a worker without
 // a canvas so alpha, including the RGB of transparent pixels, is preserved.
 export function png(width:number,height:number,rgba:Uint8Array){
-    valid(width,height);
+    textureDimensions(width,height);
     if(rgba.length!==width*height*4)throw Error('RGBA 像素数与贴图尺寸不符');
     const pitch=width*4,lines=new Uint8Array(height*(pitch+1));
     for(let row=0;row<height;row++)lines.set(rgba.subarray(row*pitch,(row+1)*pitch),row*(pitch+1)+1);

@@ -1,6 +1,8 @@
 package vibeview.core;
 
-import com.elfmcys.ysm.format.parser.DefaultAnimationFilter;
+import com.elfmcys.ysm.model.catalog.builtin.BuiltinModelIndex;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import com.elfmcys.ysm.format.parser.ModelParser;
 import com.elfmcys.ysm.format.schema.file.AssetFileConstant;
 import com.elfmcys.ysm.format.schema.file.FileChunkDataSource;
@@ -42,8 +44,11 @@ public final class MxcReferenceCheck {
     }
 
     private static void compare(Path directory, Path staging, Path exported) throws Exception {
-        try (var source = new Directory(directory)) {
-            var raw = ModelParser.compile(source, staging, DefaultAnimationFilter.keepAll());
+        try (var source = new Directory(directory);
+             var index = MxcReferenceCheck.class.getResourceAsStream("/ysm-animations.json")) {
+            // Match the shipping exporter's standard animation filter.
+            var raw = ModelParser.compile(source, staging,
+                BuiltinModelIndex.read(new InputStreamReader(index, StandardCharsets.UTF_8)));
             System.out.println("Upstream diagnostics: " + raw.diagnostics());
             try (var expected = ManagedContainer.verifyFile(raw.stagedContainer());
                  var actual = ManagedContainer.verifyFile(exported)) {

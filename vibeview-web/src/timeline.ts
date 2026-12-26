@@ -8,7 +8,7 @@ import type {Clip,ModelFunctions,Value} from './types';
 export {advanceDynamics,type Dynamics} from './dynamics.ts';
 
 const caches=Array.from({length:3},()=>new WeakMap<readonly Value[],string[]>());
-function sources(programs:readonly Value[],historical?:boolean){
+export function instructionSources(programs:readonly Value[],historical?:boolean):readonly string[]{
     const cache=caches[historical===undefined?0:historical?1:2];
     const cached=cache.get(programs);
     if(cached)return cached;
@@ -32,12 +32,12 @@ export function instructionSymbols(programs:readonly Value[],files?:ModelFunctio
 }
 
 export function runInstructions(programs:readonly Value[],time:number,variables:Variables,
-    inputs:Inputs,overrides?:ReadonlyMap<string,number>,dynamics?:Dynamics,allowActions=true){
+    inputs:Inputs,overrides?:ReadonlyMap<string,number>,dynamics?:Dynamics,allowActions=true,effectAt?:number){
     const historical=inputs.host?.historicalInstructions;
-    const scripts=sources(programs,historical);
+    const scripts=instructionSources(programs,historical);
     if(!scripts.length)return;
     const values=Object.assign(overlay(copyInputs(inputs),variables,overrides),
-        {sampling:dynamics??new Map(),writes:variables,overrides,allowActions});
+        {sampling:dynamics??new Map(),writes:variables,overrides,allowActions,effectAt});
     for(const source of scripts){
         // A broken historical instruction has no writes at all. Unknown
         // host functions are distinct from syntax errors in the program.

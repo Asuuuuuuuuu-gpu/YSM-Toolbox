@@ -42,13 +42,13 @@ await withPreview(async(_,url)=>{
             const selected=()=>overlay.locator('[data-active=selected]').getAttribute('data-joint');
             const rows=()=>panel.locator('.pose-row').count();
             const shot=(name,clip)=>page.screenshot({path:join(out,width+'-'+name+'.png'),scale:'css',clip});
-            const drag=async(point,dx,dy,{button='left',alt=false}={})=>{
+            const drag=async(point,dx,dy,{button='right',alt=false}={})=>{
                 await page.mouse.move(point.x,point.y);
                 if(alt)await page.keyboard.down('Alt');
                 await page.mouse.down({button});
                 await page.mouse.move(point.x+dx,point.y+dy,{steps:5});
                 await settle();
-                assert.equal(await overlay.getAttribute('data-dragging'),String(button==='left'));
+                assert.equal(await overlay.getAttribute('data-dragging'),String(button==='right'));
                 if(alt)assert.match(await overlay.locator('.pose-label[data-focus="1"]').allTextContents().then(x=>x.join()),/转向/);
                 await page.mouse.up({button});
                 if(alt)await page.keyboard.up('Alt');
@@ -74,7 +74,7 @@ await withPreview(async(_,url)=>{
                         const [,p]=await limb(name);
                         assert(p.x>box.x&&p.x<box.x+box.width&&p.y>box.y&&p.y<box.y+box.height);
                         targets.push(p);
-                        if(small)await page.touchscreen.tap(p.x,p.y);else await page.mouse.click(p.x,p.y);
+                        if(small)await page.touchscreen.tap(p.x,p.y);else await page.mouse.click(p.x,p.y,{button:'right'});
                         await settle();
                         assert.equal(await overlay.locator('[data-active=selected]').getAttribute('data-target'),name);
                     }
@@ -119,7 +119,7 @@ await withPreview(async(_,url)=>{
                     else{
                         await page.mouse.move(pt.x,pt.y);
                         assert.equal(await overlay.locator('[data-active=hover]').getAttribute('data-joint'),name);
-                        await page.mouse.click(pt.x,pt.y);
+                        await page.mouse.click(pt.x,pt.y,{button:'right'});
                     }
                     await settle();
                     assert.equal(await selected(),name);
@@ -154,14 +154,14 @@ await withPreview(async(_,url)=>{
                 same(await limb('leftWrist'),baseWrist);
                 await shot('posed');
                 await click('撤销');same(await handle(hair),hairLine);
-                await click('隐藏模型 '+hair);
+                await panel.locator('.pose-row[data-key="'+hair+'"] button[data-channel=model]').click();
                 await click('隐藏骨架 '+hair);
                 await settle();
                 assert.equal(await overlay.locator('[data-joint="'+hair+'"]').count(),0);
                 await click('恢复预设');
                 assert.equal(await rows(),17);
                 await search.fill(hair);
-                assert.equal(await button('显示模型 '+hair).getAttribute('aria-pressed'),'false');
+                assert.equal(await panel.locator('.pose-row[data-key="'+hair+'"] button[data-channel=model]').getAttribute('aria-pressed'),'false');
                 await click('全部显示');
                 await click('当前显示');
                 await click('恢复定格');
@@ -183,7 +183,7 @@ await withPreview(async(_,url)=>{
                 for(const [name,p] of [['Tail6',base[1]],['Tail7',tip[1]],['Tail7',tip[1]]]){
                     await search.fill('missing-name');
                     if(small)await page.touchscreen.tap(p.x,p.y);
-                    else await page.mouse.click(p.x,p.y);
+                    else await page.mouse.click(p.x,p.y,{button:'right'});
                     await settle();
                     assert.equal(await selected(),name);
                     assert.equal(await search.inputValue(),'');
@@ -217,7 +217,7 @@ await withPreview(async(_,url)=>{
                     await click('撤销');
                     same(await ankle(),original);
                     await panel.getByRole('radio',{name:'人体限角'}).check();
-                    await drag({x:box.x+box.width*.14,y:box.y+box.height*.36},120,30,{button:'right'});
+                    await drag({x:box.x+box.width*.14,y:box.y+box.height*.36},120,30,{button:'left'});
                     assert(diff((await ankle())[1],original[1])>2);
                     await click('适应视图');same(await ankle(),original);
                     const span=points=>diff(...points);

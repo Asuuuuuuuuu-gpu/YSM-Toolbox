@@ -112,6 +112,59 @@ await withPreview(async(_call,url)=>{
         await page.keyboard.press('F8');await stage.waitFor();
         assert.equal(await shot.getByLabel('输出尺寸').inputValue(),'720');
         await screen('wide');
+        const frame=shot.locator('.capture-frame');
+        const bounds=await frame.boundingBox();
+        const x=Math.round(bounds.x+bounds.width/2),y=Math.round(bounds.y+bounds.height/2);
+        const pixels=()=>stage.evaluate(el=>{
+            const rgba=el.getContext('2d').getImageData(0,0,el.width,el.height).data;
+            return new Uint32Array(rgba.buffer).reduce((sum,p)=>Math.imul(sum^p,16777619),0);
+        });
+        await frame.evaluate(el=>{
+            window.framePress=[];
+            window.addEventListener('pointerdown',e=>{
+                if(el.contains(e.target))window.framePress.push([e.pointerType,e.button,e.defaultPrevented]);
+            });
+        });
+        const initial=await pixels();
+        const gesture=async(tool,button)=>{
+            await click('还原初始镜头',shot);
+            await click(tool,shot);await settle();
+            assert.equal(await pixels(),initial);
+            if(button==='touch'){
+                const cdp=await page.context().newCDPSession(page);
+                const touch=(type,touchPoints=[])=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+                await touch('touchStart',[{x,y}]);
+                await touch('touchMove',[{x:x+46,y:y+19}]);
+                await touch('touchEnd');await cdp.detach();
+            }else{
+                await page.mouse.move(x,y);await page.mouse.down({button});
+                await page.mouse.move(x+46,y+19);await page.mouse.up({button});
+            }
+            await settle();
+            return pixels();
+        };
+        const rotated=await gesture('旋转','left'),panned=await gesture('平移','left');
+        assert.equal(new Set([initial,rotated,panned]).size,3);
+        assert.equal(await gesture('选区','middle'),rotated);
+        assert.equal(await gesture('选区','right'),panned);
+        assert.equal(await gesture('旋转','touch'),rotated);
+        assert.deepEqual(await page.evaluate(()=>window.framePress),[
+            ['mouse',0,true],['mouse',0,true],['mouse',1,true],['mouse',2,true],['touch',0,true],
+        ]);
+        const filtered=await frame.evaluate(el=>{
+            const flags=[1,2].map(button=>!el.dispatchEvent(new MouseEvent('auxclick',{button,bubbles:true,cancelable:true})));
+            for(const button of [3,4]){
+                const options={button,isPrimary:true,pointerType:'mouse',pointerId:1,bubbles:true,cancelable:true};
+                flags.push(!el.dispatchEvent(new PointerEvent('pointerdown',options)));
+                el.dispatchEvent(new PointerEvent('pointermove',{...options,clientX:60}));
+                el.dispatchEvent(new PointerEvent('pointerup',options));
+            }
+            return flags;
+        });
+        assert.deepEqual(filtered,[true,true,false,false]);
+        await settle();assert.equal(await pixels(),rotated);
+        await click('还原初始镜头',shot);await click('选区',shot);
+        console.log('取景左右中键、默认行为、侧键过滤与单指旋转通过');
         const region=async(label,value)=>{
             const input=shot.getByLabel('选区'+label);
             await input.fill(String(value));await input.press('Enter');

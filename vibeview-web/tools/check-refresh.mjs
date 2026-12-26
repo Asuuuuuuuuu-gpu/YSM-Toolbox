@@ -135,9 +135,9 @@ await withPreview(async(_call,url)=>{
             const frame=await canvas.boundingBox();
             const cx=frame.x+frame.width/2,cy=frame.y+frame.height/2;
             await page.mouse.move(cx,cy);
-            await page.mouse.down({button:'right'});
+            await page.mouse.down({button:'left'});
             await page.mouse.move(cx+100,cy+24,{steps:12});
-            await page.mouse.up({button:'right'});
+            await page.mouse.up({button:'left'});
             // Measure only the black fixture. Background decoration and a
             // fraction of a pixel of orbit damping should not fail the test.
             const view=async()=>page.evaluate(async image=>{

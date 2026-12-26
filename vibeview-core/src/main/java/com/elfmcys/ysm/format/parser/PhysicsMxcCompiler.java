@@ -34,7 +34,7 @@ import java.util.Comparator;
 /**
  * Bridge for snap2's ModelData schema. Keep the upstream source hash, full
  * player payload and all asset references. Only the player proto gains the
- * optional field defined by experimental/jolt 967b8cd.
+ * public physics["main"] entry, including its program sources.
  */
 public final class PhysicsMxcCompiler {
     private PhysicsMxcCompiler() {}
@@ -110,8 +110,9 @@ public final class PhysicsMxcCompiler {
             var model = ModelDataProto.parseFrom(ProtoSource.newInstance(original.nio()));
             var main = model.geoModels().get("main");
             if (main == null) throw new IOException("物理配置缺少 player/main 几何");
-            var pose = PhysicsBindPose.from(GeoModelProto.parseFrom(ProtoBytes.copy(main)));
-            var admitted = PhysicsRawParser.parse(json, pose);
+            var geo = GeoModelProto.parseFrom(ProtoBytes.copy(main));
+            var pose = PhysicsBindPose.from(geo);
+            var admitted = PhysicsCompiler.parse(name, json, pose, geo);
             var physics = admitted.definition();
             if (physics.getSerializedSize() > MAX_BYTES) throw new IOException("展开后物理定义超出限制");
 
@@ -142,11 +143,16 @@ public final class PhysicsMxcCompiler {
     private static final class Writer extends ModelFileWriter {
         void addPlayer(String type, ByteBuffer player, PhysicsModelProto physics) throws IOException {
             // Preserve the original map order and any other unknown fields.
-            int size = Math.addExact(player.remaining(), ProtoSink.computeMessageSize(FIELD, physics));
+            int entrySize = ProtoSink.computeStringSize(1, "main") + ProtoSink.computeMessageSize(2, physics);
+            int size = Math.addExact(player.remaining(),
+                ProtoSink.computeTagSize(FIELD) + ProtoSink.computeUInt32SizeNoTag(entrySize) + entrySize);
             try (var storage = ArrayBuffer.allocateWithScope(size)) {
                 var sink = ProtoSink.newInstance(storage.get().nio());
                 sink.writeRawBytes(player);
-                sink.writeMessage(FIELD, physics);
+                sink.writeTag(FIELD, 2);
+                sink.writeUInt32NoTag(entrySize);
+                sink.writeString(1, "main");
+                sink.writeMessage(2, physics);
                 sink.checkNoSpaceLeft();
                 addRawChunk(type, SharedBuffer.adopt(storage.release()), 16);
             }

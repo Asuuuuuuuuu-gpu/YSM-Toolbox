@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Base64;
 
 /** Retain Jolt input across the older snap2 normalization path. */
@@ -42,15 +43,20 @@ record PhysicsSource(String json, String compiled, Integer chains, Integer colli
         }
     }
 
-    // ModelData.physics = 4 on experimental/jolt. Scan only the top-level
+    // ModelData.physics = 4 in the public asset schema. Scan only the top-level
     // fields, then rewind so the stock reader can decode the rest as usual.
     static PhysicsSource fromModel(ProtoSource source) throws IOException {
+        return fromModel(source, true);
+    }
+
+    static PhysicsSource fromModel(ProtoSource source, boolean player) {
         try {
             var bytes = readCompiled(source);
+            if (bytes != null && !player) throw badEntry();
             return bytes == null ? null : new PhysicsSource(null, Base64.getEncoder().encodeToString(bytes),
                 null, null, null);
-        } catch (InvalidPhysics failure) {
-            return new PhysicsSource(null, null, null, null, failure.getMessage());
+        } catch (IOException failure) {
+            return new PhysicsSource(null, null, null, null, "物理配置读取失败 · " + failure.getMessage());
         }
     }
 
@@ -58,19 +64,78 @@ record PhysicsSource(String json, String compiled, Integer chains, Integer colli
         InvalidPhysics(String message) { super(message); }
     }
 
+    private static InvalidPhysics badEntry() {
+        return new InvalidPhysics("MXC 物理定义仅支持 player 下唯一的 main 键");
+    }
+
+    // An old bare PhysicsModel starts with optional gravity, a vector of
+    // fixed32 axes. An omitted axis can be provided by a program source.
+    private static boolean gravity(byte[] bytes, int start, int length) {
+        if (length % 5 != 0) return false;
+        for (int i = start; i < start + length; i += 5)
+            if (bytes[i] != 13 && bytes[i] != 21 && bytes[i] != 29) return false;
+        return true;
+    }
+
+    private static boolean rigidBody(byte[] bytes, int start, int length) throws IOException {
+        var body = ProtoSource.newInstance(bytes, start, length);
+        for (int tag; (tag = body.readTag()) != 0;) {
+            if (tag == 16) return Integer.compareUnsigned(body.readUInt32(), 2) <= 0;
+            if (!body.skipField(tag)) break;
+        }
+        return false;
+    }
+
+    private static byte[] definition(byte[] bytes, int parts) throws IOException {
+        var entry = ProtoSource.newInstance(bytes);
+        int keys = 0, values = 0, start = 0, length = 0;
+        boolean map = false, main = false, legacy = false;
+        for (int tag; (tag = entry.readTag()) != 0;) {
+            if (tag == 10 || tag == 18) {
+                int n = entry.readRawVarint32();
+                int pos = entry.getTotalBytesRead();
+                if (n < 0 || n > bytes.length - pos) throw badEntry();
+                entry.skipRawBytes(n);
+                if (tag == 10) {
+                    keys++;
+                    map |= !gravity(bytes, pos, n);
+                    main = n == 4 && "main".equals(new String(bytes, pos, n, StandardCharsets.UTF_8));
+                } else if (values++ == 0) {
+                    start = pos;
+                    length = n;
+                }
+            } else {
+                legacy |= tag == 26 || tag == 34 || tag == 42;
+                if (!entry.skipField(tag)) throw badEntry();
+            }
+        }
+        if (map) {
+            if (parts != 1 || keys != 1 || !main || values != 1) throw badEntry();
+            if (length > MAX_BYTES) throw new InvalidPhysics("物理配置长度超出限制");
+            return Arrays.copyOfRange(bytes, start, start + length);
+        }
+        // A missing key is not evidence of the old format. Its first body
+        // must contain the required mode varint, not another PhysicsModel.
+        if (values > 0 && !rigidBody(bytes, start, length)) throw badEntry();
+        if (keys == 0 && values == 0 && bytes.length != 0 && !legacy) throw badEntry();
+        if (bytes.length > MAX_BYTES) throw new InvalidPhysics("物理配置长度超出限制");
+        return bytes;
+    }
+
     static byte[] readCompiled(ProtoSource source) throws IOException {
         int start = source.getTotalBytesRead();
+        int parts = 0;
         byte[] bytes = null;
         ByteArrayOutputStream merged = null;
         try {
             for (int tag; (tag = source.readTag()) != 0;) {
                 if (tag == (PhysicsMxcCompiler.FIELD << 3 | 2)) {
                     int length = source.readRawVarint32();
-                    // An optional protobuf message can span multiple instances
-                    // of the same tag. Concatenation has the same merge semantics
-                    // as the upstream PhysicsModel builder.
+                    // Only legacy bare messages may span multiple instances.
+                    // The map framing must fit even for a 10 MiB definition.
+                    parts++;
                     int used = merged != null ? merged.size() : bytes == null ? 0 : bytes.length;
-                    if (length < 0 || length > MAX_BYTES - used)
+                    if (length < 0 || length > MAX_BYTES + 64 - used)
                         throw new InvalidPhysics("物理配置长度超出限制");
                     if (bytes != null && merged == null) {
                         merged = new ByteArrayOutputStream(used + length);
@@ -81,9 +146,10 @@ record PhysicsSource(String json, String compiled, Integer chains, Integer colli
                     if (merged != null) merged.writeBytes(bytes);
                     continue;
                 }
+                if ((tag >>> 3) == PhysicsMxcCompiler.FIELD) throw badEntry();
                 if (!source.skipField(tag)) break;
             }
-            return merged == null ? bytes : merged.toByteArray();
+            return bytes == null ? null : definition(merged == null ? bytes : merged.toByteArray(), parts);
         } finally {
             source.rewindTo(start);
         }

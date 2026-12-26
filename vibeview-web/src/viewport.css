@@ -43,15 +43,34 @@
   .stage:has(.touch-pad) .camera-ball { width:50px; bottom:141px }
 }
 @container (max-height:238px) {
-  .stage:has(.touch-pad) .camera-ball {
-    width:clamp(34px,calc(92cqw - 216px),50px); bottom:52px;
-    left:min(50%,calc(4cqw + 140px)); transform:translateX(-50%);
+  /* No room between tools and joystick. Share the top row, away from the model. */
+  .stage:has(.touch-pad) .camera-ball { width:46px; inset:4px auto auto 5px }
+  .stage:has(.touch-pad) .viewport-actions { left:56px }
+  @container (max-width:400px) {
+    .stage:has(.touch-pad) .wheel-pane:not(.open) .wheel-launch span { display:none }
+    .stage:has(.touch-pad) .wheel-pane:not(.open) .wheel-launch { padding-inline:5px; gap:4px }
+  }
+  @container (max-width:332px) {
+    .stage:has(.touch-pad) .wheel-pane:not(.open) .wheel-launch { width:35px; padding:0; gap:0; font-size:0 }
+  }
+  @container (max-width:284px) {
+    .stage:has(.touch-pad) .viewport-actions { gap:1px; padding:2px }
+    .stage:has(.touch-pad) .viewport-actions button { width:24px }
   }
 }
-@container (max-height:194px) {
-  .stage:has(.touch-pad) .camera-ball { width:44px; bottom:44px }
+@container (max-height:174px) {
+  .stage:has(.touch-pad) .camera-ball { width:40px; top:2px }
 }
-.stage:has(.wheel-pane.open) .camera-ball { bottom:6px; left:6px; transform:none }
+@container (max-height:230px) and (max-width:380px) {
+  .stage:not([data-mode=game]) .camera-ball { width:44px; bottom:3px }
+  .stage:not([data-mode=game]) .viewport-actions { top:3px }
+  .stage:not([data-mode=game]) .canvas { padding-block:36px 4px }
+  .stage:not([data-mode=game]) .canvas canvas { position:absolute; inset:0 }
+}
+@container (max-height:90px) and (min-width:240px) {
+  .stage:not([data-mode=game]) .viewport-actions { left:56px }
+}
+.stage:has(.wheel-pane.open) .camera-ball { inset:auto auto 6px 6px }
 @container (max-height:110px) {
   .stage:has(.wheel-pane.open) .camera-ball { width:44px }
 }

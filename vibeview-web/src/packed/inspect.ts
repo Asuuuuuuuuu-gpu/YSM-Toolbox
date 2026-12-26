@@ -3,6 +3,7 @@ import {bytesToHex} from '@noble/hashes/utils.js';
 import {MiB} from '../archive.ts';
 import type {Compatibility,Loss,LossPlan} from '../exportCompatibility.ts';
 import {modelJson} from '../modelJson.ts';
+import {emissivePath,resourcePath} from '../effectConfig.ts';
 import {animationGroups,groupKey} from './versions.ts';
 import {entries,nonempty,sourceDigest,sourceTree,utf8,type Raw} from './source.ts';
 
@@ -13,9 +14,28 @@ export function oggProfile(data:Uint8Array){
     if(head.startsWith('\x01vorbis'))return 'vorbis';
 }
 
+export function visualLosses(source:Pick<ReturnType<typeof sourceTree>,'targets'|'props'|'origin'|'has'>):Loss[]{
+    const v3:Loss[]=[];
+    for(const {spec,id} of source.targets){
+        if(!spec)continue;
+        if(Object.hasOwn(spec,'effects'))
+            v3.push({code:'effects',path:resourcePath(spec.effects),name:id,field:'effects'});
+        const skins=Array.isArray(spec.texture)?spec.texture:[spec.texture];
+        for(const texture of skins){
+            const uv=typeof texture==='string'?texture:texture?.uv;
+            if(!nonempty(uv))continue;
+            const glow=emissivePath(texture,uv,source.origin||'3.0.0',source.has);
+            if(glow)v3.push({code:'emissive',path:glow,name:id,field:'texture.emissive'});
+        }
+    }
+    for(const field of ['individual_extra_player_update','individual_shadow_player_update'])
+        if(Object.hasOwn(source.props,field))v3.push({code:'individualUpdate',path:'ysm.json',name:field,field});
+    return v3;
+}
+
 export function inspect(data:ReadonlyMap<string,Uint8Array>):Compatibility{
     const source=sourceTree(data),{player,declared}=source;
-    const mxc:Loss[]=[],v3:Loss[]=[];
+    const mxc:Loss[]=[],v3=visualLosses(source);
     const both=(item:Loss)=>{mxc.push(item);v3.push(item)};
     if(player.physics!=null){
         const path=player.physics;
@@ -76,6 +96,9 @@ export function inspect(data:ReadonlyMap<string,Uint8Array>):Compatibility{
 export function withoutLosses(data:ReadonlyMap<string,Uint8Array>,issues:Loss[]){
     const staged=new Map(data),changes=new Map<string,Raw>();
     for(const {code,path,name,field} of issues){
+        // The legacy writer has no fields for these resources. Leave original
+        // source bytes intact, including directories without a manifest.
+        if(code==='effects'||code==='emissive'||code==='individualUpdate')continue;
         if(code==='sound'||code==='audioFormat'){
             staged.delete(path);
             continue;

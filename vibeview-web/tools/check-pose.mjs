@@ -68,7 +68,7 @@ await withPreview(async(_call,url)=>{
     const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
     // Model bounds affect camera projection rounding at ~1e-13 CSS px.
     const sameLine=(a,b,reason)=>assert(a.every((p,i)=>distance(p,b[i])<1e-6),reason);
-    const drag=async(point,dx,dy,button='left')=>{
+    const drag=async(point,dx,dy,button='right')=>{
         await page.mouse.move(point.x,point.y);
         await page.mouse.down({button});
         await page.keyboard.down('Shift');
@@ -144,10 +144,18 @@ await withPreview(async(_call,url)=>{
         assert.equal(await panel.getByLabel('操作组').inputValue(),'wrist');
         await click('选择 shoulder');
         assert.equal(await panel.getByLabel('分支端点').count(),1);
-        await panel.getByLabel('包含子组').check();
+        assert(await panel.getByLabel('部件含子组').isChecked());
+        assert(!await panel.getByLabel('骨架含子组').isChecked());
+        await click('隐藏模型 shoulder 和子组');
+        assert.equal(await panel.locator('.pose-row[data-key=elbow] button[data-channel=model]').getAttribute('aria-pressed'),'false');
+        assert.equal(await panel.locator('.pose-row[data-key=wrist] button[data-channel=model]').getAttribute('aria-pressed'),'false');
+        await click('显示模型 shoulder 和子组');
+        assert.equal(await panel.locator('.pose-row[data-key=wrist] button[data-channel=model]').getAttribute('aria-pressed'),'true');
+        await panel.getByLabel('骨架含子组').check();
         await click('仅显选中骨架');
         await settle();
         assert.equal(await overlay.locator('[data-joint=body]').count(),0);
+        await panel.getByLabel('骨架含子组').uncheck();
         await click('全部显示');
         await panel.getByLabel('搜索骨骼').fill('wrist');
         assert.equal(await panel.locator('.pose-row').count(),1);
@@ -177,7 +185,7 @@ await withPreview(async(_call,url)=>{
         const rect=await canvas.boundingBox();
         await drag({x:rect.x+45,y:rect.y+55},60,2);
         assert(distance((await link())[0],start[0])>25,'empty space pans view');
-        await drag(mid(await link()),80,20,'right');
+        await drag(mid(await link()),80,20,'left');
         assert.notDeepEqual(await axis(),view);
         await screen('side');
         await click('适应视图');
@@ -185,12 +193,12 @@ await withPreview(async(_call,url)=>{
         await click('键鼠操作');
         const assign=button('改绑拖动骨骼或平移');
         await assign.click();
-        await assign.click({button:'right'});
+        await assign.click({button:'left'});
         await click('交换');
         await click('保存设置');
         await confirmPose();
         const beforeSwap=await link(),axes=await axis();
-        await drag(mid(beforeSwap),10,-55,'right');
+        await drag(mid(beforeSwap),10,-55,'left');
         assert(distance((await link())[1],beforeSwap[1])>10);
         assert.deepEqual(await axis(),axes);
         await click('撤销');
@@ -227,7 +235,7 @@ await withPreview(async(_call,url)=>{
             assert.deepEqual(await dimensions(),[],String(width));
             if(width===390)await screen('phone');
         }
-        console.log('Touch drag, empty-space pan, right orbit, swapped gestures and narrow controls passed');
+        console.log('Touch drag, empty-space pan, left orbit, swapped gestures and narrow controls passed');
         if(sample){
             await file.setInputFiles(resolve(sample));
             await page.getByLabel('动画点播').selectOption('main/idle');
@@ -244,7 +252,7 @@ await withPreview(async(_call,url)=>{
             for(const side of ['Left','Right']){
                 for(const [joint,end] of [['ForeArm','Hand'],['Arm','ForeArm'],['LowerLeg','Foot'],['Leg','LowerLeg']]){
                     const [,p]=await link(side+joint,side+end);
-                    await page.mouse.click(p.x,p.y);await settle();
+                    await page.mouse.click(p.x,p.y,{button:'right'});await settle();
                     const selected=overlay.locator('[data-active=selected]');
                     assert.equal(await selected.getAttribute('data-joint'),side+joint);
                     assert.equal(await selected.getAttribute('data-end'),side+end);
@@ -320,9 +328,9 @@ await withPreview(async(_call,url)=>{
             await click('撤销');sameLine(await ankle(),foot);
             await click('撤销');sameLine(await wrist(),original);
             const pos=original[1];
-            await page.mouse.move(pos.x,pos.y);await page.mouse.down();
+            await page.mouse.move(pos.x,pos.y);await page.mouse.down({button:'right'});
             await page.mouse.move(pos.x+30,pos.y-30,{steps:4});
-            await page.keyboard.press('Escape');await page.mouse.up();
+            await page.keyboard.press('Escape');await page.mouse.up({button:'right'});
             sameLine(await wrist(),original,'Escape cancels a drag');
             await click('切换 IK');
             await panel.getByLabel('锁定角度').check();
@@ -330,7 +338,8 @@ await withPreview(async(_call,url)=>{
             await drag(pos,30,-45);
             sameLine(await wrist(),original,'locked elbow must hold under FK drag');
             await panel.getByLabel('锁定角度').uncheck();
-            await panel.getByLabel('包含子组').check();
+            assert(await panel.getByLabel('部件含子组').isChecked());
+            await panel.getByLabel('骨架含子组').check();
             await click('隐藏模型 LeftArm 和子组');
             const hidden=await geometry('human-hidden');
             await click('隐藏骨架 LeftArm 和子组');
@@ -343,7 +352,7 @@ await withPreview(async(_call,url)=>{
             assert(distance((await ankle())[1],foot[1])>20,'hidden wrist should leave pan available');
             await click('适应视图');
             await click('全部显示');
-            await panel.getByLabel('包含子组').uncheck();
+            await panel.getByLabel('骨架含子组').uncheck();
             await click('完整骨架');
             await panel.getByRole('radio',{name:'取消角度锁定'}).check();
             assert.equal(await button('完整骨架').getAttribute('aria-pressed'),'true');

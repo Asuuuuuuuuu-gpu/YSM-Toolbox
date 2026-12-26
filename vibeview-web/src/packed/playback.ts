@@ -28,10 +28,12 @@ export function clip(data:AnimationData):Clip{
         bones[bone.name]=tracks;
     }
     return {
-        duration:data.duration>=0&&data.duration<3.4028234663852886e38?Math.fround(data.duration/20):last,
+        // Preserve an exact tick boundary across bones, commands and sounds.
+        // Rounding a second time would put tick 16 just after a seek to 0.8 s.
+        duration:data.duration>=0&&data.duration<3.4028234663852886e38?data.duration/20:last,
         loop:data.loop===1,hold:data.loop===3,blendWeight:data.blendWeight??undefined,bones,
-        timeline:data.timeline.filter(v=>valid(v)&&v.programs.length).map(v=>({...v,time:Math.fround(v.time/20)})).sort(byTime),
-        soundEffects:data.soundEffects.filter(v=>valid(v)&&v.effect.trim()).map(v=>({...v,time:Math.fround(v.time/20)})).sort(byTime),
+        timeline:data.timeline.filter(v=>valid(v)&&v.programs.length).map(v=>({...v,time:v.time/20})).sort(byTime),
+        soundEffects:data.soundEffects.filter(v=>valid(v)&&v.effect.trim()).map(v=>({...v,time:v.time/20})).sort(byTime),
     };
 }
 

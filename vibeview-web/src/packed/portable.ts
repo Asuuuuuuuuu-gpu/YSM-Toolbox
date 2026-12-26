@@ -13,7 +13,7 @@ export async function readPacked(job:PackedJob,signal?:AbortSignal):Promise<Pack
     signal?.throwIfAborted();
     if(mxc){
         const [{openContainer},{previewMxc}]=await Promise.all([import('./container.ts'),import('./mxcPreview.ts')]);
-        return previewMxc(openContainer(bytes,c),job.file.name);
+        return previewMxc(openContainer(bytes,c),job.file.name,c);
     }
     return previewV3(c.read(bytes),job.file.name);
 }

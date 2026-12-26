@@ -55,7 +55,7 @@
 .pose-panel button { padding:6px 7px; font-size:12px; min-width:0 }
 .pose-panel .icon { width:16px; height:16px }
 .pose-panel :is(select,input[type=search]) { display:block; min-width:0; width:100%; text-overflow:ellipsis }
-.pose-tools,.pose-header,.pose-selection,.pose-options,.pose-columns,.pose-fallback,.pose-scope,.pose-isolate,.pose-locked {
+.pose-tools,.pose-header,.pose-selection,.pose-options,.pose-fallback,.pose-scope,.pose-isolate,.pose-locked {
     display:flex; align-items:center; gap:6px;
 }
 .pose-tools { flex:none; padding:10px var(--pad); border-bottom:1px solid var(--line); background:var(--panel) }
@@ -124,14 +124,17 @@
 .pose-scope button { color:var(--sub); border-bottom:2px solid transparent }
 .pose-scope [aria-pressed=true] { color:var(--signal); border-color:var(--signal); font-weight:600 }
 .pose-scope span { margin-left:auto; color:var(--muted); text-overflow:ellipsis; overflow:hidden }
-.pose-search { position:relative }
+.pose-search { position:relative; display:flex; align-items:center; gap:6px }
+.pose-search button.pose-text { flex:none; margin:0; padding-block:2px }
 .pose-search .icon { position:absolute; top:50%; left:8px; transform:translateY(-50%); color:var(--muted); pointer-events:none }
 .inspector .pose-search input[type=search] { padding-left:30px; background:var(--field) }
 .pose-isolate { order:3; padding-top:4px; justify-content:space-evenly }
-.pose-columns { gap:0; color:var(--sub); margin-block:4px }
-.pose-columns button.pose-text { margin-left:6px }
-.pose-columns span { width:var(--column); flex:none; text-align:center }
-.pose-columns button+span { margin-left:auto }
+.pose-columns {
+    display:grid; grid-template-columns:minmax(0,1fr) var(--column) var(--column);
+    align-items:center; gap:2px 0; color:var(--sub); margin-block:4px; min-width:0;
+}
+.pose-cascade { display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px; min-width:0 }
+.pose-columns .pose-col { width:var(--column); text-align:center }
 .pose-tree { flex:1 0 calc(3 * var(--row) + 5px); min-height:0; overflow:auto; scroll-padding-block:12px; border-block:1px solid var(--line) }
 .pose-tree .stats { padding-inline:9px }
 .pose-row { display:grid; grid-template-columns:23px minmax(0,1fr) var(--column) var(--column); align-items:center; border-bottom:1px solid var(--fine) }
@@ -143,6 +146,13 @@
 .pose-row button:nth-child(2) { text-align:left; text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
 .pose-row button:nth-child(2) .icon { width:14px; height:14px; margin-right:4px; vertical-align:-2px; color:var(--signal) }
 .pose-extra { color:var(--signal); margin-right:3px; font-size:14px; font-weight:700 }
+.pose-row button[data-channel=model] { position:relative }
+.pose-row button[data-state=partial] { color:var(--signal) }
+.pose-row button[data-state=partial] .icon { opacity:.62 }
+.pose-partial-dot {
+    position:absolute; top:5px; right:6px; width:6px; height:6px;
+    border-radius:50%; background:var(--signal); pointer-events:none;
+}
 .pose-row button[aria-pressed=false] { color:var(--muted); opacity:.65 }
 .pose-row button[data-channel=skeleton][aria-pressed=true] { color:var(--signal) }
 .pose-row:focus-within,.pose-row:hover { background:var(--field) }
@@ -166,7 +176,7 @@
 @media(max-width:1200px),(max-height:899px) {
     .pose-panel .pose-tools button { gap:4px; padding-inline:4px }
     .pose-panel .pose-tools .pose-fold { padding-inline:0 }
-    .pose-columns { margin-block:1px }
+    .pose-columns { margin-block:1px; gap:0 }
     .pose-scope { margin-block:1px 5px }
 }
 @media(min-width:851px) and (max-height:779px) {
@@ -207,6 +217,7 @@ footer.pose-footer { min-height:45px }
   .pose-panel { --column:38px; --row:36px }
   .pose-row { grid-template-columns:30px minmax(0,1fr) var(--column) var(--column) }
   .pose-row button { padding-inline:6px }
+  .pose-partial-dot { top:7px; right:7px }
   .knee-angle input[type=range] { height:36px }
   .pose-selection { margin-block:4px }
   .knee-controls .pose-header { margin-block:0 }

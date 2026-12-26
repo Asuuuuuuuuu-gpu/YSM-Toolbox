@@ -1,6 +1,6 @@
 # YSM 工具箱技术说明
 
-本文说明 **YSM-Tools v0.2.1 源码**。Windows x64 的构建示例从已发布的 v0.1.7-r2 恢复相同的运行库。使用方法见 [README](README.md)，上游项目和许可见 [第三方项目清单](THIRD_PARTY.md)。
+本文说明 **YSM-Tools v0.2.2 源码**。Windows x64 恢复依赖时请核对物理模块版本，旧版包可仅恢复基础模型库。使用方法见 [README](README.md)，上游项目和许可见 [第三方项目清单](THIRD_PARTY.md)。
 
 ## 各端如何共用核心
 
@@ -48,14 +48,14 @@ Windows 宿主 ── WebView2 消息 ──┐
 
 使用 Windows x64、x64 JDK 17、Node.js 22.18 或更高版本和 npm。设置 `JAVA_HOME` 指向 JDK 根目录。Java 构建使用仓库的 Gradle Wrapper，前端使用 `package-lock.json` 固定依赖。首次构建需要下载依赖。
 
-**恢复运行库**时请先下载并解压 v0.1.7-r2 Windows 便携包，找到直接包含 `YSMToolbox.exe` 的文件夹。以下命令从源码仓库根目录执行，假设该文件夹名为 `YSMToolbox-v0.1.7-r2-Windows-x64`，位于仓库的同级目录。根据实际解压位置调整第一行。
+**恢复运行库**时请使用与当前物理接口匹配的 Windows 便携包，找到直接包含 `YSMToolbox.exe` 的文件夹。以下命令从源码仓库根目录执行，假设该文件夹名为 `YSMToolbox-Windows-x64`，位于仓库的同级目录。根据实际解压位置调整第一行。
 
 ```powershell
-$package = (Resolve-Path -LiteralPath '..\YSMToolbox-v0.1.7-r2-Windows-x64').Path
+$package = (Resolve-Path -LiteralPath '..\YSMToolbox-Windows-x64').Path
 node .\desktop\restore-dependencies.mjs --package $package
 ```
 
-[恢复脚本](desktop/restore-dependencies.mjs)核对四份文件的 SHA-256，遇到不同版本的已有文件会中止，可在干净的源码目录中恢复。处理其他版本时应同时核对 Java 类接口、原生 ABI 与物理协议。发行包使用精简后的 YSM 类库，保留运行所需的类和许可，省去内置模型、游戏资源和重复的原生文件。处理规则见 [runtime.mjs](desktop/runtime.mjs)。
+[恢复脚本](desktop/restore-dependencies.mjs)核对四份文件的 SHA-256，遇到不同版本的已有文件会中止，可在干净的源码目录中恢复。旧发行包的物理库不能与本版混用。如仅有之前版本的包，给上述命令加 `--base-only` 仅恢复 snap2 和 ysm.dll。先安装前端依赖，再按[物理模块说明](physics/README.md)执行 `node physics/prepare.mjs` 和 `.\physics\build-native.cmd`，之后构建共享模块。发行包使用精简后的 YSM 类库，保留运行所需的类和许可，省去内置模型、游戏资源和重复的原生文件。处理规则见 [runtime.mjs](desktop/runtime.mjs)。
 
 | 发行包内位置 | 源码树中的位置 | 用途 |
 | --- | --- | --- |
@@ -91,7 +91,7 @@ $sample = (Resolve-Path -LiteralPath '.\sample.ysm').Path
 还需 Visual Studio 的 x64 C++ 桌面开发工具、Windows SDK 和本机 WebView2 运行时。先完成上节编译并停止开发服务。使用未占用的输出名称。
 
 ```powershell
-$name = 'YSMToolbox-v0.2.1-Windows-x64-local'
+$name = 'YSMToolbox-v0.2.2-Windows-x64-local'
 node .\desktop\build.mjs --java-home $env:JAVA_HOME --name $name
 $built = (Resolve-Path -LiteralPath ".\releases\$name").Path
 node .\desktop\test.mjs --package $built --registration --recovery
@@ -184,19 +184,21 @@ ZIP 标明 UTF-8 的文件名由 fflate 解码。未标记编码的文件名优�
 
 **合并绘制**　[rigidBatch.ts](vibeview-web/src/rigidBatch.ts) 按材质合并至少八个可合批的刚性网格。顶点带有骨骼索引，每个世界矩阵占用浮点纹理中的四个像素。渲染前更新可见骨骼的矩阵，只有可见集合改变时才重排提交的索引。脚本独立着色、淡出或变换翻转绕序的网格保留单独绘制，避免影响相邻骨骼的材质或面朝向。
 
+**组显隐**　[boneVisibility.ts](vibeview-web/src/boneVisibility.ts) 提供共享骨骼树构建、后代遍历、三态计算（`visible` / `partial` / `hidden`）和显隐切换纯逻辑，支持默认连同子组级联、取消级联单组微调、独显以及空容器父组下含网格子组全隐藏时一键恢复。[scene.ts](vibeview-web/src/scene.ts) 通过 `isPartVisible` 在 `buildMeshes`、`updatePartVisibility` 和 `applyEffects` 中统一判定每个网格的可见性，避免 `ysm.bone_transparency` 等脚本效果覆写手动隐藏；显隐只修改骨骼直属网格的 `mesh.visible`（保持 `Group` 节点可见），使“隐藏父组但单独打开某子组”与 `RigidBatches` / `LastDraw` 的 `traverseVisible` 保持一致，并在更新后刷新包围盒与重绘而不移动镜头。[PartVisibilityPanel.tsx](vibeview-web/src/PartVisibilityPanel.tsx) 为非姿态模式提供带祖先路径过滤的树形显隐面板，[Viewer.tsx](vibeview-web/src/Viewer.tsx) 按 `[target.id, geometry]` 隔离保存隐藏集，与 `PoseEditor` 双向同步，并在 `F5` 刷新时按新几何骨骼名过滤保留。
+
 **键鼠设置**　[Settings](vibeview-web/src/Settings.tsx) 默认展开当前工作模式，搜索跨全部模式，清空后恢复原分组。[bindings.ts](vibeview-web/src/bindings.ts) 保留旧操作标识，按同一事件能到达的操作范围检查冲突。自由录制保留模型操作，暂时停用工作区命令。「同步鼠标到各模式」只复制平移、旋转、拖动缩放对应的三项，键盘和旋转球保持原绑定。见[偏好和冲突用例](vibeview-web/test/settings.test.mjs)及[设置回归](vibeview-web/tools/check-settings.mjs)。
 
-**相机操作**　[canvas 事件处理](vibeview-web/src/scene.ts) 在按下时匹配当前模式和修饰键，优先使用明确指定的组合。默认右键旋转。左键在物理模式下抓取模型，在姿态模式下拖动骨骼或平移，其余模式平移。[旋转球](vibeview-web/src/CameraBall.tsx) 根据相机姿态投影三个坐标点，沿坐标轴对齐时保留目标点和轨道半径。
+**相机操作**　[canvas 事件处理](vibeview-web/src/scene.ts) 在按下时匹配当前模式和修饰键，优先使用明确指定的组合。默认左键旋转。右键在物理模式下抓取模型，在姿态模式下拖动骨骼或平移，其余模式平移。[旋转球](vibeview-web/src/CameraBall.tsx) 根据相机姿态投影三个坐标点，沿坐标轴对齐时保留目标点和轨道半径。
 
 **原版光照近似**　[scene.ts](vibeview-web/src/scene.ts) 在透明裁剪前用世界坐标的屏幕导数求几何面法线。两束方向光与固定环境光在显示色空间调制 RGB，保留贴图 Alpha、骨骼染色、UV 边界和深度规则。开关使用视口独立的 uniform，预览卡片与导出缩略图保持原样。它不模拟全局光照、区块遮挡或第三方光影。
 
 ### 姿态编辑
 
-[PoseRig](vibeview-web/src/poseRig.ts) 从绑定姿势、名称与层级识别人体。识别不足时，[姿态面板](vibeview-web/src/PosePanel.tsx) 回退到完整骨架，提供手动指派入口。[高级设置](vibeview-web/src/PoseAdvanced.tsx) 可逐项修改和恢复自动指派。[poseSettings.ts](vibeview-web/src/poseSettings.ts) 在 `posePresets` 中保存手工对应关系和四肢角度参数，按模型路径、目标 ID、几何键和骨架拓扑标识组合索引，保留最近修改的 80 组。姿势、显隐和关节锁仅随本次姿态编辑保留。见[界面和同名异骨架回归](vibeview-web/tools/check-pose-controls.mjs)。
+[PoseRig](vibeview-web/src/poseRig.ts) 从绑定姿势、名称与层级识别人体。识别不足时，[姿态面板](vibeview-web/src/PosePanel.tsx) 回退到完整骨架，提供手动指派入口。[高级设置](vibeview-web/src/PoseAdvanced.tsx) 可逐项修改和恢复自动指派。[poseSettings.ts](vibeview-web/src/poseSettings.ts) 在 `posePresets` 中保存手工对应关系和四肢角度参数，按模型路径、目标 ID、几何键和骨架拓扑标识组合索引，保留最近修改的 80 组。姿势、骨架显隐和关节锁仅在本次姿态编辑期间保留。退出姿态时，部件显隐同步回原模式。见[界面和同名异骨架回归](vibeview-web/tools/check-pose-controls.mjs)。
 
-[PoseEditor](vibeview-web/src/poseEditor.ts)在进入时复制当前局部变换及层级，包括已合成的动画、转头和物理结果。编辑期间视口停止推进动画，阻止迟到的 Jolt 结果覆盖编辑。退出后重绘原运行时。显隐只改变实际部件网格，避免隐藏单组时连带隐藏子组。[叠加层](vibeview-web/src/poseOverlay.ts)按相机投影到 CSS 坐标并自行拾取，不插入模型节点。
+[PoseEditor](vibeview-web/src/poseEditor.ts)在进入时复制当前局部变换、层级与已隐藏的部件集合（记入初始定格快照），包括已合成的动画、转头和物理结果。编辑期间视口停止推进动画，阻止迟到的 Jolt 结果覆盖编辑。退出后同步部件显隐并重绘原运行时。显隐只改变实际部件网格，避免隐藏单组时连带隐藏子组，同时通过 `boneVisibility.ts` 支持默认级联与三态计算。[叠加层](vibeview-web/src/poseOverlay.ts)按相机投影到 CSS 坐标并自行拾取，不插入模型节点。
 
-[骨骼树](vibeview-web/src/PoseBrowser.tsx)分开记录部件显隐和骨架范围。搜索可从完整层级加选，恢复预设保留部件显隐。[姿态布局](vibeview-web/src/posePanel.css)按面板实际高度切换滚动方式，达到 480px 时微调区可单独滚动。较矮的面板可用「骨骼树」跳到搜索框。窄视口下端点菜单折叠计数或移到底部，拾取测试需在切换名称、IK 或镜头后重新读取投影坐标。
+[骨骼树](vibeview-web/src/PoseBrowser.tsx)分开记录部件显隐和骨架范围，并将级联开关拆分为「部件含子组」（默认开启，支持三态眼睛显示）和「骨架含子组」（默认关闭）。搜索可从完整层级加选，恢复预设保留部件显隐。[姿态布局](vibeview-web/src/posePanel.css)按面板实际高度切换滚动方式，达到 480px 时微调区可单独滚动。较矮的面板可用「骨骼树」跳到搜索框。窄视口下端点菜单折叠计数或移到底部，拾取测试需在切换名称、IK 或镜头后重新读取投影坐标。
 
 FK 只旋转近端。开启 IK 和人体限角后，[关节求解器](vibeview-web/src/poseJoints.ts)对已映射、层级相连且两段有效的肩肘腕、髋膝踝在肩或髋的父坐标系内解三角形。相邻两段的夹角在伸直时为 0°，默认范围为 0° 至 150°。肘默认向后、膝向前，可绕上段轴调节方向。接近伸直时沿用上一帧弯曲平面。肩髋的摆动锥和轴向扭转以绑定姿为基准。负缩放通过矩阵换算，拖动只改旋转。祖先有非等比缩放时，世界坐标中的段长可随朝向改变。
 
@@ -212,7 +214,7 @@ FK 只旋转近端。开启 IK 和人体限角后，[关节求解器](vibeview-w
 
 [取景面板](vibeview-web/src/CaptureFraming.tsx)按视口比例存储选区。[LastDraw](vibeview-web/src/capture.ts)在绘制完成后保留相机、矩阵、材质、部件显隐和物理姿势。截图从该帧离屏分块渲染，读回后转换透明度，不调用时间轴或物理步进。卡片按 52∶90 合成，人物区域为 52∶70。
 
-[单动画](vibeview-web/src/captureTimeline.ts)使用独立采样器，按输出帧号计算时间。终点可执行脚本，不写重复帧。[自由录制](vibeview-web/src/captureSource.ts)只接收完成绘制的画面，使用实际时间戳。[编码器](vibeview-web/src/recordEncoder.ts)限制待处理帧，繁忙时统计跳过的画面。PNG 序列 ZIP 包含时间表。GIF 按厘秒计时。支持 WebCodecs 的设备还会检查 H.264 与 VP8 的编码和播放能力，分别封装无声 MP4 和 WebM。
+[单动画](vibeview-web/src/captureTimeline.ts)使用独立采样器与离屏视口，按输出帧号计算时间并同步当前隐藏的组。终点可执行脚本，不写重复帧。[自由录制](vibeview-web/src/captureSource.ts)只接收完成绘制的画面，使用实际时间戳。[编码器](vibeview-web/src/recordEncoder.ts)限制待处理帧，繁忙时统计跳过的画面。PNG 序列 ZIP 包含时间表。GIF 按厘秒计时。支持 WebCodecs 的设备还会检查 H.264 与 VP8 的编码和播放能力，分别封装无声 MP4 和 WebM。
 
 两种录制窗口共用[回放保护](vibeview-web/src/RecordingActions.tsx)。Windows 检查本机页面的 `record.guard`，网页使用离开页面提示。两端发起下载后继续保护回放，直到用户点「我已保存」或确认放弃。安卓返回键检查相同状态，文档分块写入成功后自动清除保护。选位后中断写入会提示检查不完整文件，回放或截图预览保留供重试。
 
@@ -260,7 +262,7 @@ FK 只旋转近端。开启 IK 和人体限角后，[关节求解器](vibeview-w
 
 键盘 `F`、视口按钮和触控按钮按当前状态切换创造飞行、鞘翅飞行、地面。创造飞行 `fly` 的悬停目标为视口内玩家参考高度的 9%。鞘翅飞行 `elytra_fly` 设置 `query.is_gliding`，默认以水平 12 格/秒、垂直 −2 格/秒滑翔。临时鞘翅只在胸甲栏未设置时提供给装备查询和动作控制器。匍匐与游泳分别驱动 `climbing` / `climb` 和 `swim_stand` / `swim`，匍匐保留接地状态。趴姿低于地网时由渲染层校正，重新取景时保留起身所需的空间。
 
-**物理模式。** 鼠标左键按下或触屏射线命中模型包围盒后，视口暂停轨道相机操作，将屏幕位移投影到通过模型中心、朝向相机的平面。`physics.ts` 求解阻尼弹簧，松手时保留速度并逐步回中。模型局部平移经身体偏航变换到世界坐标，提供位置、位置差、地速与垂直速度。拖动不会改变角色朝向。鼠标右键或触屏滑动包围盒以外的空白处可转动相机。
+**物理模式**　默认鼠标在视口内任意位置按右键抓取模型，按左键旋转相机。单指触屏只在按下时的射线命中模型包围盒时抓取，从包围盒以外起滑则旋转相机。抓取时视口暂停轨道相机操作，将屏幕位移投影到通过模型中心、朝向相机的平面。`physics.ts` 求解阻尼弹簧，松手时保留速度并逐步回中。模型局部平移经身体偏航变换到世界坐标，提供位置、位置差、地速与垂直速度。拖动不会改变角色朝向。
 
 ### Jolt 帧协议
 
@@ -272,6 +274,7 @@ Vite 只在用户进入相应模式时加载独立 Worker。TeaVM 编译的 `Phy
 | --- | --- | --- |
 | 输入帧头 | 5 | 秒为单位的步长、根平移 XYZ、调试开关 |
 | 输入骨骼 | 每骨骼 14 | 前 9 项为欧拉旋转、动画平移和缩放，余下位置保留上游布局 |
+| 物理参数 | 每个源 1，无源时 0 | 按声明顺序追加，初始值由会话保存，动态值在动画采样后求得。上游参数计划负责展开和限值检查 |
 | 基础返回 | 每动态骨骼 7 | 局部平移 XYZ、旋转四元数 XYZW |
 | 调试附加数据 | 每刚体 11 | 形状标识、尺寸、模型空间位置和四元数 |
 
@@ -310,11 +313,16 @@ Vite 只在用户进入相应模式时加载独立 Worker。TeaVM 编译的 `Phy
 
 两种编译格式均会检查玩家几何、动作分组、`anim_time_update` 和音效编码。当前支持 Ogg Opus 和 Vorbis。MXC 还会检查 `start_delay`、`loop_delay` 和 `override_previous_animation`。详见[共享格式实现与检查](formats/README.md)。
 
+**带 Jolt 物理的 MXC**　网页和 Java 导出器均按上游 `ModelData.proto` 将第 4 字段写成 `map<string, PhysicsModel>`，仅在玩家目标写入 `main` 键。预览会把内层定义交给求解器。键名不受支持、出现多个条目或其他目标携带物理时，会显示该目标的物理诊断，仍可查看其余有效内容。
+
+本工具仍可读取旧版直接把物理定义写在第 4 字段的 MXC。若要在采用上述映射的上游版本中使用这类文件，请从原始模型目录或 ZIP 重新导出 MXC。没有物理定义的 MXC 不受此项变更影响。
+
 ## 9. 测试与定位问题
 
 | 要验证的改动 | 对应检查 |
 | --- | --- |
 | 表达式、控制器、移动、轮盘与导出交互 | `npm.cmd --prefix vibeview-web test` 运行 Node 测试，`run build` 另做类型检查与打包 |
+| 模型特效、透明截图、部件显隐 | `node vibeview-web/tools/check-visual.mjs` 串行运行三项浏览器回归 |
 | Java 文件桥、表达式、编译回读、物理 | Gradle `check` 包含 `checkDesktopFiles`、`checkPreviewExpression`、`checkModelExport`、`checkJolt` |
 | 发行包启动、校验、配置恢复 | `desktop/test.mjs` 使用独立工作目录，检查包内文件和桌面进程 |
 | 用户提供的物理样本 | Gradle 任务可传 `"-PphysicsSample=$physicsZip"`，其中 `$physicsZip` 是含单个模型、有效物理定义和动态骨骼的 ZIP 绝对路径。额外断言可能依赖样本结构 |
@@ -330,6 +338,20 @@ $env:NODE_PATH = (Resolve-Path -LiteralPath '.build-tools/browser/node_modules')
 node --experimental-strip-types vibeview-web/tools/check-start.mjs .build-tools/browser/start
 node --experimental-strip-types vibeview-web/tools/check-design.mjs .build-tools/browser/home home
 ```
+
+### 图形回归
+
+完成第 2.2 节的前端依赖、共享模块和 Java `installDist` 构建，确认 `JAVA_HOME` 指向 JDK 17，已安装支持 WebGL 2 和半浮点颜色缓冲的 Microsoft Edge，并按上文准备 Playwright Core。可从仓库根目录运行以下命令，也可在其它目录用脚本绝对路径调用。
+
+```powershell
+node vibeview-web/tools/check-visual.mjs
+```
+
+[统一入口](vibeview-web/tools/check-visual.mjs)自动查找 `.build-tools/browser/node_modules`，运行期间无需安装依赖或下载浏览器。它依次检查[模型特效与截图](vibeview-web/tools/check-effect-render.mjs)、[自定义着色器、透明边缘与高分屏](vibeview-web/tools/check-effect-shaders.mjs)、[部件显隐、取景、录制和刷新](vibeview-web/tools/check-part-visibility.mjs)。任一项失败即停止并返回非零退出码。Node 单元测试仍用 `npm.cmd --prefix vibeview-web test` 单独运行。
+
+每次运行在 `.build-tools/browser/visual-*` 新建目录，保留截图、检查结果和本次构建的网页。部件显隐检查使用本机开发服务及这份网页，统一入口忽略 `YSM_TEST_PACKAGE`，不读取或覆盖已有的 `dist`。开始和结束时均校验网页与源码是否一致。需要集中存放结果时，可将 `YSM_VISUAL_OUTPUT` 设为仓库 `.build-tools` 内的子目录。
+
+### 故障定位
 
 排查时先记录输入格式、目标、几何、动作名、行为版本、复现时间和 UI 中的诊断信息。建议将同一套源文件分别导出后回读，对比第一处出现差异的状态、变量和骨骼，避免仅凭画面猜测原因。
 

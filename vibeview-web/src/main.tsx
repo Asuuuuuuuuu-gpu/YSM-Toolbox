@@ -15,7 +15,7 @@ import {Icon,ToolboxMark} from './icons';
 import {evict,scanLibrary,refreshLibrary,readEntry,reconcile,single,type Collection,type Contents,type Entry} from './library';
 import {choose,defaultSettings,desktop,invoke,loadPreferences,modelPath,release,replacePreset,savePreferences,type FileGrant,type Preferences} from './desktop';
 import {revealModel} from './modelLocation';
-import {modelLabel} from './modelLabel';
+import {modelTitle} from './modelLabel';
 import {fromDrop,fromGrant,fromHandle,pickHandles,refreshedEntries,refreshedModel,scanSource,snapshot,type Source} from './sources';
 import {RefreshButton} from './RefreshButton';
 import type {Bundle} from './types';
@@ -157,11 +157,11 @@ function App(){
         const info={id,entry,source,origin:origin?.id,archive:entry.container?origin?.entry?.path:undefined};
         const resolve=(result?:Contents):Tab=>result && 'entries' in result?
             {...info,type:'library',title:result.pack?.name||entry.label,...result}:
-            {...info,type:'model',bundle:result,title:modelLabel(result?.name||'')||entry.label};
+            {...info,type:'model',bundle:result,title:modelTitle(result?.name,entry.label)};
         add(resolve(contents));
         if(contents)return;
         readEntry(entry).then(result=>replace(resolve(result)),
-            reason=>replace({...info,type:'model',title:entry.label,error:message(reason)}));
+            reason=>replace({...info,type:'model',title:modelTitle(undefined,entry.label),error:message(reason)}));
     }
     function evictUnused(entries:Entry[]){
         // Closing or refreshing a gallery must not cancel a pending child tab.
