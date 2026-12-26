@@ -1,0 +1,1 @@
+function a(p){return p.map(({name:f,parent:i,pivot:l,rotation:u,cubes:s})=>{const n={name:f,parent:i,pivot:l,rotation:u};if(!s?.length)return n;const c=[0,0,0];let o=0;for(const t of s)for(let r=0;r<t.pos.length;r+=3){for(let e=0;e<3;e++)c[e]+=t.pos[r+e];o++}return o?{...n,center:c.map(t=>t/o)}:n})}export{a as p};
